@@ -153,12 +153,12 @@ impl<'a> Statistic<'a> {
         }
     }
 
-    fn expand(self, expr: &Expr) -> Option<Scalar> {
+    fn raw(self, expr: &Expr) -> Option<Scalar> {
         let scope = Scope {
             statistic: Some(self),
             ..Scope::default()
         };
-        let value = expand_expr(
+        expand_expr(
             &self.program.resolved,
             None,
             None,
@@ -166,8 +166,15 @@ impl<'a> Statistic<'a> {
             expr,
             Expansion::Reading,
         )
-        .ok()?;
-        deep(&value, Reduction::Reading, &mut CallArguments::new())
+        .ok()
+    }
+
+    fn expand(self, expr: &Expr) -> Option<Scalar> {
+        deep(
+            &self.raw(expr)?,
+            Reduction::Reading,
+            &mut CallArguments::new(),
+        )
     }
 }
 
@@ -258,6 +265,67 @@ pub(crate) fn stationary_centres(
         }
     }
     Some(())
+}
+
+// Keep each independent input symbolic. Two reductions of equal-valued
+// counts need not be the same estimate, even when their formulas agree.
+pub(crate) fn repeats_estimate(
+    program: &ElaboratedProgram,
+    estimate: &Expr,
+    expressions: &[&Expr],
+    decision: bool,
+) -> bool {
+    let statistic = Statistic {
+        program,
+        is_reading: &|_, _| false,
+        level: 0,
+    };
+    let Some(centre) = statistic.expand(estimate) else {
+        return false;
+    };
+    let mut measured = false;
+    centre.visit(&mut |node| {
+        measured |= matches!(node, Scalar::Variable(name) if name.starts_with("@input:"));
+    });
+    if !measured {
+        return false;
+    }
+    let mut pending = expressions.to_vec();
+    while let Some(expr) = pending.pop() {
+        // Test a calibration before normalization distributes surrounding
+        // coefficients through its sum and loses the intermediate quantity.
+        if let Some(value) = statistic.raw(expr) {
+            let mut found = false;
+            value.visit_while(&mut |part| {
+                if !found && !matches!(part, Scalar::Number(_)) {
+                    found = identical(part, &centre);
+                }
+                decision && !found
+            });
+            if found {
+                return true;
+            }
+        } else if decision {
+            // A fit output or a validity guard can have a local input with
+            // no scalar expansion. Keep the separately decidable operands.
+            match &expr.kind {
+                ExprKind::Chain { first, links } => {
+                    pending.push(first);
+                    pending.extend(links.iter().map(|(_, term)| term));
+                }
+                ExprKind::Binary { lhs, rhs, .. } => pending.extend([lhs.as_ref(), rhs.as_ref()]),
+                ExprKind::Unary { operand, .. } => pending.push(operand),
+                ExprKind::Call { args, .. } => pending.extend(args.iter().map(|arg| &arg.value)),
+                ExprKind::Array(items) => pending.extend(items),
+                ExprKind::If { guard, yes, no } => {
+                    pending.extend([guard.as_ref(), yes.as_ref(), no.as_ref()])
+                }
+                ExprKind::Let { value, .. } => pending.push(value),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 fn global_ranges(

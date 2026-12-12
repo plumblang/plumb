@@ -5,7 +5,8 @@ use plumb_syntax::ir::EmpiricalSources;
 /// Stop at a stochastic operand. Crossing its boundary would treat the named
 /// inputs of a correctly propagated measurement as extra, exact scalar reads.
 #[derive(Default)]
-struct Inputs {
+struct Inputs<'p> {
+    roots: Vec<&'p Expr>,
     scalars: BTreeMap<SymbolId, String>,
     operands: BTreeSet<String>,
     fixed: BTreeSet<String>,
@@ -19,8 +20,8 @@ enum Purpose<'a> {
     Propagate,
 }
 
-impl Inputs {
-    fn collect<'p>(
+impl<'p> Inputs<'p> {
+    fn collect(
         program: &'p ElaboratedProgram,
         mut todo: Vec<Step<'p>>,
         purpose: Purpose<'_>,
@@ -29,8 +30,21 @@ impl Inputs {
         let declaring = matches!(purpose, Purpose::Declare);
         let mut seen = BTreeSet::new();
         let mut inputs = Self::default();
+        let recording = matches!(purpose, Purpose::Project(_));
+        if recording {
+            inputs
+                .roots
+                .extend(todo.iter().filter_map(|s| s.expression));
+            inputs.roots.dedup_by(|a, b| std::ptr::eq(*a, *b));
+        }
         while let Some(step) = todo.pop() {
             let target = &step.target;
+            if recording
+                && let Target::Shared(s) = target
+                && let Some((expr, _)) = shared_expression(p, s)
+            {
+                inputs.roots.push(expr);
+            }
             // An interpolation shares its grid with other ordinates. The grid
             // remains a dependency, but does not itself supply the ordinate.
             let grid = declaring && matches!(step.usage, NameUse::InterpolationCoordinate(_));
@@ -79,7 +93,7 @@ impl Inputs {
         inputs
     }
 
-    fn value<'p>(
+    fn value(
         program: &'p ElaboratedProgram,
         expr: &'p Expr,
         locals: &[&str],
@@ -301,7 +315,7 @@ fn supplies_statistic<'p>(
     program: &'p ElaboratedProgram,
     reading: &str,
     usage: Usage,
-    supplies: impl Fn(&'p Expr) -> bool,
+    mut supplies: impl FnMut(&'p Expr) -> bool,
 ) -> bool {
     let p = &program.resolved;
     if usage.describes(p, reading) {
@@ -310,17 +324,29 @@ fn supplies_statistic<'p>(
     let obs = &p.observables[reading];
     let supplied = obs.stages.iter().any(|stage| match &stage.node {
         Stage::Value(v) => !row_formula(p, obs, v) && supplies(v),
-        Stage::Noise { model, .. } => interval_endpoints(model).any(&supplies),
+        Stage::Noise { model, .. } => interval_endpoints(model).any(&mut supplies),
         _ => false,
     });
     if supplied
         && let Usage::Declaration(declaring, _) = usage
-        && let Some(original) = plain_measurement(program, obs)
         && program.observable_shapes.get(reading) == program.observable_shapes.get(declaring)
-        && Some(original) == plain_measurement(program, &p.observables[declaring])
-        && !crate::ledger::observation_has_premises(program, reading)
     {
-        return false;
+        let other = &p.observables[declaring];
+        let stages = |o: &ResolvedObservable| {
+            o.stages
+                .iter()
+                .map(|s| plumb_syntax::parser::dump_stage(&s.node))
+                .collect::<Vec<_>>()
+        };
+        if obs.layer == other.layer && stages(obs) == stages(other) {
+            return false;
+        }
+        if let Some(original) = plain_measurement(program, obs)
+            && Some(original) == plain_measurement(program, other)
+            && !crate::ledger::observation_has_premises(program, reading)
+        {
+            return false;
+        }
     }
     supplied
 }
@@ -361,12 +387,20 @@ fn trace<'p>(
     let mut todo = BTreeSet::new();
     let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>, usage: Usage<'_>| {
         observed.extend(inputs.operands);
+        let mut compared = BTreeSet::new();
         for (id, scalar) in inputs.scalars {
             if let Some(readings) = source.definitions.get(&id) {
                 for reading in readings {
                     if !matches!(usage, Usage::Projection)
                         && !supplies_statistic(program, reading, usage, |e| {
                             returns_reading(program, e, &id)
+                                || (compared.insert((reading, e.span.file.0, e.span.start))
+                                    && crate::claims::derivative::repeats_estimate(
+                                        program,
+                                        e,
+                                        &inputs.roots,
+                                        matches!(usage, Usage::Decision(_)),
+                                    ))
                         })
                     {
                         continue;

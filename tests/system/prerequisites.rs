@@ -742,3 +742,93 @@ compare conflict: second ~ trial accept chi2 <= 4 by gaussian_ldlt
     checked.assert_class("independent", "compared");
     checked.assert_class("conflict", "conflict");
 }
+
+#[test]
+fn repeating_the_estimate_requires_its_premises_but_reusing_a_weight_does_not() {
+    let source = r#"
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+assumption stat.local: StatisticalModel "Local reduction."
+def low = 3
+def high = 6
+def replacement = 3
+def reading = (2 * low + high) / 3
+def again = (high + low * 2) / 3
+inference anchor: lab.signal = reading +- 10 {
+  conditioned on instrument requires ontology.instrument
+}
+def nominal = reading fixed from anchor assuming stat.hold
+measurement second: lab.signal = 5 +- 1
+theory trial { predict lab.signal = 0 }
+inference replaced: lab.signal = again +- 1
+measurement uncertain: lab.signal = 8 +- ((2 * low + high) / 3)
+inference doubled: lab.signal = 8 +- (2 * again)
+inference window: lab.signal = 4 +- 1 {
+    conditioned on local_fit requires stat.local valid when abs(predicted - again) <= 6
+}
+inference within_limits: lab.signal = 4 +- 1 {
+  conditioned on local_fit requires stat.local valid when predicted <= (2 * low + high) / 3
+}
+nuisance gain: Dimensionless ~ gaussian(sigma = (2 * low + high) / 3)
+measurement scaled: lab.signal { value 6 shared gain along 1 noise gaussian(sigma = 1) }
+compare replacement_test: replaced ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare noise_test: uncertain ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare nested_noise: doubled ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare window_test: window ~ trial assuming stat.local accept chi2 <= 9 by gaussian_ldlt
+compare validity_test: within_limits ~ trial assuming stat.local accept chi2 <= 9 by gaussian_ldlt
+compare scale_test: scaled ~ trial accept chi2 <= 9 by bounded_gaussian
+fit accepted: raw ~ linear(design)
+  emit (value_out: lab.signal = q["p"])
+  accept q["p"] <= (2 * low + high) / 3 by validated_gls
+fit rejected: raw ~ linear(design)
+  accept q["p"] > again by validated_gls
+inference held: lab.signal = 8 +- nominal
+measurement different: lab.signal = 8 +- ((2 * replacement + high) / 3)
+measurement part: lab.signal = 12 +- low
+compare conditional_test: held ~ trial assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+compare independent_test: different ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare conflict_test: part ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#;
+    let checked = lab(source).check();
+    checked.assert_clean();
+    for name in [
+        "replacement_test",
+        "noise_test",
+        "nested_noise",
+        "window_test",
+        "validity_test",
+        "scale_test",
+        "accepted",
+        "rejected",
+    ] {
+        let f = &checked.report.findings[name];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::UnspecifiedUncertainty
+                        | RefusalReason::IncompatibleConditioning
+                        | RefusalReason::CircularCalibration,
+                    ..
+                }
+            ),
+            "{name}: {f:?}"
+        );
+        assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+        assert!(!f.measures.keys().any(|key| key.starts_with("chi2")));
+    }
+    assert!(checked.report.emitted.is_empty());
+    let held = checked.assert_class("conditional_test", "compared");
+    assert!(held.assumptions.contains("stat.hold"));
+    assert_eq!(held.measures["chi2"], "4");
+    assert_eq!(
+        checked
+            .assert_class("independent_test", "compared")
+            .measures["chi2"],
+        "4"
+    );
+    assert_eq!(
+        checked.assert_class("conflict_test", "conflict").measures["chi2"],
+        "16"
+    );
+}

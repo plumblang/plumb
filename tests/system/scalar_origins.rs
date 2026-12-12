@@ -1505,3 +1505,32 @@ compare duplicate: one ~ same accept chi2 <= 9 by gaussian_ldlt
     }
     circular(&report.findings["duplicate"]);
 }
+
+#[test]
+fn identical_conditioned_residuals_can_be_used_once_but_are_not_two_measurements() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.printed: StatisticalModel "Use the printed exposure with its own published variance."
+def level = 4
+measurement exposure: lab.signal = level +- 1
+def nominal = level fixed from exposure assuming stat.printed
+def a = 5
+inference one: lab.signal = (a - nominal) +- 1 { assuming stat.printed }
+inference two: lab.signal = (a - nominal) +- 1 { assuming stat.printed }
+theory zero { predict lab.signal = 0 }
+compare pair: one, two ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare single: one ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare contrast: one ~ two accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    let single = &report.findings["single"];
+    assert_eq!(single.disposition.class_key(), "compared", "{single:?}");
+    assert_eq!(single.measures["chi2"], "1");
+    assert!(single.assumptions.contains("stat.printed"));
+    assert!(matches!(
+        report.findings["pair"].disposition,
+        Disposition::Blocked { .. }
+    ));
+    circular(&report.findings["contrast"]);
+}

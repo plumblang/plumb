@@ -641,7 +641,7 @@ fn dump_pin(pin: &Pin) -> String {
     }
 }
 
-fn dump_stage(stage: &Stage) -> String {
+pub fn dump_stage(stage: &Stage) -> String {
     match stage {
         Stage::Value(expr) => sexpr("value", [dump_expr(expr)]),
         Stage::Transform { var, body } => sexpr("transform", [var.text.clone(), dump_expr(body)]),

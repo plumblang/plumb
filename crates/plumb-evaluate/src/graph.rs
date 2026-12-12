@@ -845,6 +845,7 @@ pub fn bridge_theory<'p>(
 
 #[derive(Clone)]
 struct Step<'p> {
+    expression: Option<&'p Expr>,
     target: Target<'p>,
     usage: NameUse<'p>,
     /// Whether reaching data through this edge makes the parent observable data-derived.
@@ -868,6 +869,7 @@ fn expr_steps<'p>(
         &mut |path, usage| {
             if let Some(target) = resolve(p, lex, path, usage) {
                 out.push(Step {
+                    expression: Some(e),
                     target,
                     usage,
                     counts,
@@ -886,6 +888,7 @@ fn shift_steps<'p>(
         expr_steps(p, &shift.along, Lexical::default(), &[], true, out);
         if let Some(target) = resolve_global(p, &shift.systematic.dotted()) {
             out.push(Step {
+                expression: None,
                 target,
                 usage: NameUse::Value,
                 counts: true,
@@ -908,6 +911,7 @@ fn prop_steps<'p>(
         &mut |path, usage| {
             if let Some(target) = resolve(p, lex, path, usage) {
                 out.push(Step {
+                    expression: None,
                     target,
                     usage,
                     counts: true,
@@ -1002,6 +1006,7 @@ fn model_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let step = |target| Step {
+        expression: None,
         target,
         usage: NameUse::Value,
         counts: true,
@@ -1171,6 +1176,7 @@ fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut V
             continue;
         };
         out.push(Step {
+            expression: None,
             target,
             usage: NameUse::Value,
             counts: true,
@@ -1195,6 +1201,7 @@ fn fit_input_steps<'p>(
     for path in fit.observations_with_pins() {
         if let Some(target) = resolve_global(p, &path.dotted()) {
             out.push(Step {
+                expression: None,
                 target,
                 usage: NameUse::Value,
                 counts: true,
@@ -1300,6 +1307,7 @@ fn decision_stage_steps<'p>(p: &'p ResolvedProgram, stage: &'p Stage, out: &mut 
         Stage::Shared { nuisance, along } => {
             if let Some(target) = resolve_global(p, &nuisance.dotted()) {
                 out.push(Step {
+                    expression: None,
                     target,
                     usage: NameUse::Value,
                     counts: false,
@@ -1342,6 +1350,7 @@ fn children<'p>(
     match target {
         Target::FitOutput(fit, member) => {
             out.push(Step {
+                expression: None,
                 target: Target::Node(Node::Fit(fit.name.text.clone())),
                 usage: NameUse::Value,
                 counts: true,
@@ -1354,6 +1363,7 @@ fn children<'p>(
             };
             if let Some((_, fit, member)) = p.fit_target(o) {
                 out.push(Step {
+                    expression: None,
                     target: Target::FitOutput(&fit.decl, member),
                     usage: NameUse::Value,
                     counts: true,
@@ -1379,6 +1389,7 @@ fn children<'p>(
                                     .then_some(Target::Opaque(path))
                             }) {
                                 out.push(Step {
+                                    expression: None,
                                     target,
                                     usage: NameUse::Value,
                                     counts: false,
@@ -1400,11 +1411,13 @@ fn children<'p>(
             let def = &p.defs[d].def;
             if let Some(fixed) = &def.fixed {
                 out.push(Step {
+                    expression: None,
                     target: Target::Node(Node::Observable(fixed.source.dotted())),
                     usage: NameUse::Value,
                     counts: true,
                 });
                 out.push(Step {
+                    expression: None,
                     target: Target::Premise(&def.name.text, &fixed.premise),
                     usage: NameUse::Value,
                     counts: false,
@@ -1475,6 +1488,7 @@ fn children<'p>(
             }
             for d in t.defs.keys() {
                 out.push(Step {
+                    expression: None,
                     target: Target::Node(Node::TheoryDef(t.name.clone(), d.clone())),
                     usage: NameUse::Value,
                     counts: true,
@@ -1484,6 +1498,7 @@ fn children<'p>(
         Target::Bridge(b) => {
             for arm in &b.arms {
                 out.push(Step {
+                    expression: None,
                     target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.dotted())),
                     usage: NameUse::Value,
                     counts: true,
@@ -1493,6 +1508,7 @@ fn children<'p>(
         Target::Reduction(r) => {
             for arm in &r.arms {
                 out.push(Step {
+                    expression: None,
                     target: Target::Node(Node::ReductionArm(r.name.clone(), arm.label.dotted())),
                     usage: NameUse::Value,
                     counts: true,
@@ -1503,6 +1519,7 @@ fn children<'p>(
             for included in &p.artifacts[*a].includes {
                 if let Some(target @ Target::Shared(_)) = resolve_global(p, &included.dotted()) {
                     out.push(Step {
+                        expression: None,
                         target,
                         usage: NameUse::Value,
                         counts: false,
@@ -2156,6 +2173,7 @@ impl<'p> Leaves<'p> {
     fn observable(&mut self, name: &str, visit: impl FnMut(&str)) -> bool {
         self.run(
             vec![Step {
+                expression: None,
                 target: resolve_global(self.p, name)
                     .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
                 usage: NameUse::Value,
