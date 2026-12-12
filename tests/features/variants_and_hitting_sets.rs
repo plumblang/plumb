@@ -1,5 +1,7 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules, check, check_with_modules};
-use plumb::domain::{AdmissionStatus, AuditStatus, Disposition, RefusalReason};
+use plumb::domain::{
+    AdmissionStatus, AuditStatus, Disposition, EmpiricalResult, LimitMetric, RefusalReason,
+};
 use plumb::evidence::sha256_hex;
 use plumb::report::render_terminal_summary;
 use plumb::syntax::diag::{Code, Severity};
@@ -169,6 +171,11 @@ scope frozen {
             AuditStatus::Consistent,
         ),
         (
+            "theory proposal extends base { rate in [1, 1] }",
+            0,
+            AuditStatus::Consistent,
+        ),
+        (
             "theory proposal extends base { rate in [2, 2] }",
             1,
             AuditStatus::Contradicted,
@@ -186,6 +193,56 @@ scope frozen {
             "{proposal}"
         );
         assert_eq!(summary.status, expected, "{proposal}");
+    }
+}
+
+#[test]
+fn a_fixed_value_only_changes_a_baseline_box_for_an_inherited_parameter() {
+    let library = r#"
+role signal
+role control
+measurement datum: signal = 6 +- 1
+measurement local: control = 0 +- 1
+theory family { predict control = 0 }
+theory base extends family { x in [0,1] predict signal = x }
+scope frozen {
+  baseline base
+  limit price <= 1, free_parameters <= 0
+  check probe: datum accept chi2 <= 1
+}
+"#;
+    let linked = library.replace("scope frozen", "scope companion")
+        + "scope frozen { share witness with companion check local: local accept chi2 <= 1 }";
+    for lib in [library, &linked] {
+        for (parent, name, bounds, free, literal) in [
+            ("", "x", "[6,6]", 0, 1),
+            ("", "y", "[6,6]", 0, 1),
+            ("extends family", "x", "[6,6]", 0, 1),
+            ("extends base", "x", "[6,6]", 1, 1),
+            ("extends base", "y", "[6,6]", 0, 1),
+            ("", "x", "[5,7]", 1, 0),
+            ("", "y", "[5,7]", 1, 0),
+        ] {
+            let proposal = format!(
+                "theory proposal {parent} {{ {name} in {bounds} predict signal = {name} predict control = 0 }}"
+            );
+            let summary = audit(lib, &proposal).audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            assert_eq!(summary.complexity.numeric_literals, literal, "{proposal}");
+            assert_eq!(summary.study_admission.limits.len(), 2);
+            for limit in &summary.study_admission.limits {
+                let expected = match limit.metric {
+                    LimitMetric::FreeParameters => free,
+                    LimitMetric::Price => free + literal,
+                };
+                assert_eq!(limit.actual, expected, "{proposal}");
+            }
+            assert_eq!(
+                summary.study_admission.status == AdmissionStatus::WithinLimits,
+                free == 0,
+                "{proposal}"
+            );
+        }
     }
 }
 

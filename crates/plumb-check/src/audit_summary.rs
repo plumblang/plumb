@@ -995,19 +995,24 @@ pub(super) fn summarize(
             .collect::<BTreeSet<_>>()
     };
     let priced_free_parameters = |base: Option<&ResolvedTheory>, added: &BTreeSet<&str>| {
-        let widened = base
-            .into_iter()
-            .flat_map(|base| {
-                theory.params.iter().filter(move |param| {
-                    let name = &param.name.text;
-                    base.params.iter().any(|prior| {
+        let Some((base, ancestor)) = base.zip(base.and_then(common_ancestor)) else {
+            return added.len();
+        };
+        // Moving an inherited coordinate outside the reference box is a relaxation
+        // even at a point. Independently introduced names share no such restriction.
+        let widened = theory
+            .params
+            .iter()
+            .filter(|param| {
+                let name = &param.name.text;
+                !added.contains(name.as_str())
+                    && ancestor.params.iter().any(|p| p.name.text == *name)
+                    && base.params.iter().any(|prior| {
                         prior.name.text == *name && !box_narrowed(program, param, prior)
                     })
-                })
             })
-            .map(|param| param.name.text.as_str())
-            .collect::<BTreeSet<_>>();
-        added.union(&widened).count()
+            .count();
+        added.len() + widened
     };
     let baselines = || {
         p.active_scopes()
