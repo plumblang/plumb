@@ -963,6 +963,10 @@ pub(super) fn box_quadrature(
 fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalError>>) -> Option<T> {
     match sample {
         Ok(value) => Some(value),
+        Err(error @ EvalError::AxisMismatch(_)) => {
+            failure.replace(Some(error));
+            None
+        }
         Err(
             error @ (EvalError::DefGuard(_)
             | EvalError::Domain(_)
@@ -973,7 +977,8 @@ fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalErro
             if matches!(
                 *failure,
                 None | Some(EvalError::Failed(_) | EvalError::WorkLimit(_))
-            ) || matches!(error, EvalError::Domain(_) | EvalError::Unsupported(_))
+            ) || (!matches!(*failure, Some(EvalError::AxisMismatch(_)))
+                && matches!(error, EvalError::Domain(_) | EvalError::Unsupported(_)))
             {
                 *failure = Some(error);
             }
@@ -1064,6 +1069,15 @@ pub(super) fn root_value<T: Field>(
     };
     let sampled = Cell::new(false);
     let invalid_residual = RefCell::new(None);
+    let record = |error, replace| {
+        let mut invalid = invalid_residual.borrow_mut();
+        if invalid.is_none()
+            || matches!(error, EvalError::AxisMismatch(_))
+            || (replace && !matches!(*invalid, Some(EvalError::AxisMismatch(_))))
+        {
+            *invalid = Some(error);
+        }
+    };
     let root = crate::num::certified_root(
         &lo,
         &hi,
@@ -1071,12 +1085,16 @@ pub(super) fn root_value<T: Field>(
             sampled.set(true);
             match sample(x) {
                 Ok(value) => Some(value),
-                Err(error @ (EvalError::Domain(_) | EvalError::DefGuard(_))) => {
-                    invalid_residual.replace(Some(error));
+                Err(
+                    error @ (EvalError::AxisMismatch(_)
+                    | EvalError::Domain(_)
+                    | EvalError::DefGuard(_)),
+                ) => {
+                    record(error, true);
                     None
                 }
                 Err(error @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_))) => {
-                    invalid_residual.borrow_mut().get_or_insert(error);
+                    record(error, false);
                     None
                 }
                 Err(_) => None,
@@ -1097,16 +1115,15 @@ pub(super) fn root_value<T: Field>(
                     })
                 }
                 Err(
-                    error @ (EvalError::DefGuard(_)
+                    error @ (EvalError::AxisMismatch(_)
+                    | EvalError::DefGuard(_)
                     | EvalError::Domain(_)
                     | EvalError::Unresolved(_)
                     | EvalError::WorkLimit(_)
                     | EvalError::Unsupported(_)),
                 ) => {
-                    let mut invalid = invalid_residual.borrow_mut();
-                    if invalid.is_none() || matches!(error, EvalError::Domain(_)) {
-                        *invalid = Some(error);
-                    }
+                    let replace = matches!(error, EvalError::Domain(_));
+                    record(error, replace);
                     None
                 }
                 Err(_) => None,
@@ -1114,17 +1131,23 @@ pub(super) fn root_value<T: Field>(
         },
     )
     .map_err(|e| {
+        let invalid = invalid_residual.into_inner();
+        if let Some(error @ EvalError::AxisMismatch(_)) = invalid {
+            return error;
+        }
         if let crate::num::RootFailure::Domain(e) = e {
             return EvalError::Domain(format!("certified_root: {e}"));
         }
-        if let Some(error) = invalid_residual.into_inner() {
+        if let Some(error) = invalid {
             return error;
         }
         // Derivative certification can fail before the first residual sample.
         if !sampled.get()
             && lo.hi < hi.lo
-            && let Err(error @ (EvalError::Domain(_) | EvalError::DefGuard(_))) =
-                sample(Interval::new(lo.lo.clone(), hi.hi.clone()))
+            && let Err(
+                error
+                @ (EvalError::AxisMismatch(_) | EvalError::Domain(_) | EvalError::DefGuard(_)),
+            ) = sample(Interval::new(lo.lo.clone(), hi.hi.clone()))
         {
             return error;
         }

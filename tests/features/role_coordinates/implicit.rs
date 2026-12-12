@@ -351,3 +351,30 @@ theory model { predict demo.length(z) = read }"#,
         axis_refusal(&evaluate(&source, &store), THREE);
     }
 }
+
+#[test]
+fn numerical_callbacks_preserve_an_axis_failure_from_their_integrand_or_residual() {
+    for expr in [
+        r#"integral(u in range(0, 1), template["mean"])"#,
+        r#"certified_root(u in range(0, 4), u - template["mean"] / 1 m) * 1 m"#,
+        "sum(i in range(0, 1), sample)",
+    ] {
+        let src = SOURCE.replace(r#"template["mean"]"#, expr).replace(
+            "theory model",
+            "def sample: m = template[\"mean\"]\ntheory model",
+        );
+        for (values, outcome) in [([0.5, 3.0], "compared"), ([3.0, 0.5], "conflict")] {
+            let report = evaluate(&src, &fixture([A, B], values));
+            assert!(
+                report.diagnostics.is_empty(),
+                "{expr}: {:?}",
+                report.diagnostics
+            );
+            for id in THREE {
+                let f = &report.findings[*id];
+                assert_eq!(f.disposition.class_key(), outcome, "{expr}: {f:?}");
+            }
+        }
+        axis_refusal(&evaluate(&src, &fixture([B, A], [0.5, 3.0])), THREE);
+    }
+}
