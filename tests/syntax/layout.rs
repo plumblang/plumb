@@ -319,3 +319,26 @@ fn layout_refuses_to_reflow_a_module_with_syntax_errors() {
     assert!(!parsed.diagnostics.is_empty());
     assert_eq!(format(&parsed.module, &file), source);
 }
+
+#[test]
+fn coordinate_signatures_and_declared_axis_labels_keep_their_comments() {
+    let source = r#"roles survey {
+ radial_speed(
+  radius: sky.projected_radius, -- at the adopted distance
+  epoch: sky.observed_epoch
+ ): km/s "Measured radial speed as a function of projected galactocentric radius and time."
+}
+role survey.temperature(radius: sky.projected_radius, epoch: sky.observed_epoch, channel: sky.spectroscopic_channel): K
+artifact rings: Axes from "rings.json" rows 8
+ coordinates (radius: sky.projected_radius from "R(kpc)",
+ -- The release quotes observation times relative to the reference epoch.
+ epoch: sky.observed_epoch from "t-t0")
+"#;
+    let formatted = canonical(source);
+    assert!(formatted.contains("radius: sky.projected_radius from \"R(kpc)\""));
+    assert!(formatted.contains("epoch: sky.observed_epoch from \"t-t0\""));
+    assert!(
+        formatted.lines().all(|line| line.len() <= WIDTH),
+        "{formatted}"
+    );
+}

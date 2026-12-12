@@ -569,6 +569,14 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
             .any(|r| r["role"] == "cosmo.hubble_constant" && r["unit"] == "km/s/Mpc")
     );
     assert!(roles.iter().all(|r| r.to_string().contains("hubble")));
+    let coordinates = list("roles", "cosmo.redshift");
+    assert!(coordinates.as_array().unwrap().iter().any(|r| {
+        r["role"] == "cc.bc03_rate"
+            && r["coordinates"] == "(z: cosmo.redshift)"
+            && r["unit"] == "km/s/Mpc"
+    }));
+    let plain = ok(root, &["list", "roles", "--filter", "cc.bc03_rate"]);
+    assert!(String::from_utf8_lossy(&plain.stdout).contains("cc.bc03_rate(z: cosmo.redshift)"));
     let scopes = list("scopes", "cosmo");
     assert!(
         scopes

@@ -894,6 +894,23 @@ fn opening_a_cached_standard_module_uses_embedded_dependencies() {
 }
 
 #[test]
+fn coordinate_signatures_are_visible_on_role_hover() {
+    let root = tempfile::tempdir().unwrap();
+    let uri = uri(&root.path().join("roles.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = "role lab.time: s\nrole lab.distance(t: lab.time): m \"Distance.\"\n";
+    assert_empty(client.open(&uri, source));
+    let hover = client.hover(&uri, 1, 11);
+    assert!(
+        hover.contains("role lab.distance(t: lab.time): m"),
+        "{hover}"
+    );
+    assert!(hover.contains("Distance."), "{hover}");
+    client.finish(true);
+}
+
+#[test]
 fn document_symbols_are_hierarchical_and_formatting_is_safe() {
     let root = tempfile::tempdir().unwrap();
     let uri = uri(&root.path().join("outline.plumb"));
