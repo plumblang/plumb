@@ -8,6 +8,15 @@ fn run(
     seed: Option<&BTreeMap<String, String>>,
     fixed: Option<&BTreeMap<String, String>>,
 ) -> Report {
+    run_with_store(referee, seed, fixed, &MemoryStore::default())
+}
+
+fn run_with_store(
+    referee: &str,
+    seed: Option<&BTreeMap<String, String>>,
+    fixed: Option<&BTreeMap<String, String>>,
+    store: &MemoryStore,
+) -> Report {
     audit_with_modules_and_fixed(
         &[SourceFile::new(
             "candidate.plumb",
@@ -17,7 +26,7 @@ fn run(
             "std.referee".into(),
             SourceFile::with_id(FileId(1), "referee.plumb", referee),
         )]),
-        &MemoryStore::default(),
+        store,
         "model",
         "frozen",
         seed,
@@ -155,6 +164,56 @@ fn a_local_coordinate_does_not_hide_a_different_shared_parameter() {
         invalid.audit_summary.unwrap().empirical,
         EmpiricalResult::Undetermined
     );
+}
+
+#[test]
+fn a_supplied_row_coordinate_leaves_a_namesake_model_axis_available_in_either_order() {
+    let study = r#"
+role distance: m
+role first(z: distance): m
+role second: m
+artifact samples: Axes from "axis.json" rows 1 coordinates (z: distance from "Z")
+measurement a: Vector[samples,m] { value 6 m noise gaussian(sigma = 1 m) }
+measurement b: second = 2 +- 1 m
+theory model { param z in [0,1000] cm predict first(z) = z predict second = z }
+compare probe: a, b ~ model at z in [0,1000] cm accept chi2 <= 1 by consistency_graph
+scope frozen { check probe }
+"#;
+    for source in [study.to_owned(), study.replace("a, b ~", "b, a ~")] {
+        let check = |coordinate: &str| {
+            let axis = serde_json::json!({
+                "schema_version": "plumb.axis_manifest/v1", "id": "axis",
+                "items": [{"id": "row", "role": "first", "unit": "m", "coordinate": coordinate}]
+            });
+            let mut store = MemoryStore::default();
+            store.insert_hashed("axis.json", serde_json::to_vec(&axis).unwrap());
+            run_with_store(&source, None, None, &store)
+        };
+        let pass = check("Z=600 cm");
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        assert_eq!(
+            pass.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        let probe = &pass.findings["probe"];
+        assert_eq!(probe.measures["witness.z"], "200");
+        assert_eq!(probe.measures["witness.z.unit"], "cm");
+        assert!(probe.assumptions.contains("probe::box.z"));
+        let conflict = check("Z=9 m");
+        assert_eq!(
+            conflict.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+        assert_eq!(conflict.findings["probe"].measures["conflict_core"], "a");
+        let refusal = check("Z=6 s");
+        assert!(refusal.audit_summary.is_none());
+        assert!(
+            refusal
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("requires length"))
+        );
+    }
 }
 
 #[test]
