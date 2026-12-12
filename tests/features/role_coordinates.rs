@@ -764,6 +764,26 @@ artifact samples: Axes from "axis.json" rows 1
     };
     let pass = check(src, "radius=1 m");
     assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    let repeated = format!(
+        r#"
+release grid: "Lookup radius"
+role lab.wavelength: m
+{}
+artifact copy: Axes from "axis.json" release grid coordinates (R: lab.radius from "radius")
+"#,
+        src.replace("rows 1", "rows 1 release grid")
+    );
+    let pass = check(&repeated, "radius=1 m");
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    let retyped = repeated.replace(
+        "grid coordinates (R: lab.radius",
+        "grid coordinates (R: lab.wavelength",
+    );
+    diagnostic(
+        &check(&retyped, "radius=1 m"),
+        Code::ReleaseRowConflict,
+        "catalogue/1",
+    );
     diagnostic(
         &check(src, "radius=1 s"),
         Code::DimensionMismatch,

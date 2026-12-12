@@ -1,13 +1,13 @@
 //! Parse the manifest number and unit once, retaining the release's original label.
 use crate::ast::Coordinate;
 use crate::ir::{
-    AxesArtifact, AxesItem, DimRatVec, ElaboratedProgram, Frac, LoadedArtifact, ResolvedProgram,
-    Units,
+    AxesArtifact, AxesItem, AxesRoleError, DimRatVec, ElaboratedProgram, LoadedArtifact,
+    ResolvedProgram, Units,
 };
 use num_rational::BigRational;
 use num_traits::{One, Zero};
 use plumb_domain::data::rational::q_from_str;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
@@ -94,10 +94,7 @@ pub fn parse(units: &Units, text: &str, declared: &[Coordinate]) -> Result<Vec<V
 }
 
 /// A coordinate's exact coherent scale, retaining powers of pi symbolically.
-pub fn unit_scale(
-    units: &Units,
-    text: &str,
-) -> Option<(BigRational, i32)> {
+pub fn unit_scale(units: &Units, text: &str) -> Option<(BigRational, i32)> {
     plumb_domain::units::fold_unit_text(text, (BigRational::one(), 0_i32), |(q, pi), sym, exp| {
         let unit = units.get(sym)?;
         Some((
@@ -176,7 +173,12 @@ impl ResolvedProgram {
     }
 
     pub fn same_row_unit(&self, left: &str, right: &str) -> bool {
-        let spec = |text| Some((DimRatVec::from_unit_text(&self.units, text)?, unit_scale(&self.units, text)?));
+        let spec = |text| {
+            Some((
+                DimRatVec::from_unit_text(&self.units, text)?,
+                unit_scale(&self.units, text)?,
+            ))
+        };
         left == right || matches!((spec(left), spec(right)), (Some(a), Some(b)) if a == b)
     }
 
@@ -186,9 +188,12 @@ impl ResolvedProgram {
             || (left.id == right.id
                 && left.object == right.object
                 && self.same_row_unit(&left.unit, &right.unit)
-                && self
-                    .axis_item_role(left)
-                    .is_ok_and(|role| self.axis_item_role(right) == Ok(role))
+                && match (self.axis_item_role(left), self.axis_item_role(right)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    // A lookup grid can have coordinates without a measured role.
+                    (Err(AxesRoleError::Missing), Err(AxesRoleError::Missing)) => true,
+                    _ => false,
+                }
                 && self.same_physical_coordinates(Some(left), Some(right)))
     }
 
