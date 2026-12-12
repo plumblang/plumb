@@ -8,6 +8,7 @@ struct Inputs {
     scalars: BTreeMap<SymbolId, String>,
     operands: BTreeSet<String>,
     fixed: BTreeSet<String>,
+    tables: BTreeSet<DataLeaf>,
 }
 
 impl Inputs {
@@ -32,6 +33,18 @@ impl Inputs {
                     continue;
                 }
                 Target::Node(Node::Convention(_)) if declaring => continue,
+                Target::Artifact(_) | Target::InlineRows(_) => {
+                    let mut data = Leaves::new(program);
+                    data.terminal(target, step.column, step.counts);
+                    inputs.tables.extend(data.out.leaves.into_keys());
+                    continue;
+                }
+                Target::InlineTable(name, column) => {
+                    inputs.tables.insert(DataLeaf::LiteralTable {
+                        table: symbol_id(p, name),
+                        column: column.map(str::to_owned),
+                    });
+                }
                 _ => {}
             }
             if let Some(key) = node_key(p, target)
@@ -173,6 +186,12 @@ fn trace<'p>(
                 Stage::Transform { var, body } => {
                     record(Inputs::value(program, body, &[&var.text], false), &mut todo);
                 }
+                Stage::Select { mode, predicate } => {
+                    record(
+                        Inputs::value(program, predicate, mode.predicate_locals(), false),
+                        &mut todo,
+                    );
+                }
                 _ => {}
             }
         }
@@ -180,13 +199,16 @@ fn trace<'p>(
     result
 }
 
-fn conditioned_on_itself(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<String> {
+// Keep uncertain operands separate from fixed calibration paths, even when
+// the subtraction is split across several named observations.
+fn reused_input(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<(String, String)> {
     let p = &program.resolved;
-    if !p.defs.values().any(|d| d.def.fixed.is_some()) {
-        return None;
-    }
     let mut pending = cmp.observed.iter().map(Path::dotted).collect::<Vec<_>>();
     let mut seen = BTreeSet::new();
+    let mut readings = BTreeSet::new();
+    let mut held = BTreeSet::new();
+    let mut measured_tables = BTreeMap::new();
+    let mut adjustments = BTreeSet::new();
     while let Some(name) = pending.pop() {
         if !seen.insert(name.clone()) {
             continue;
@@ -194,30 +216,48 @@ fn conditioned_on_itself(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> 
         let Some(obs) = p.observables.get(&name) else {
             continue;
         };
-        let mut operands = BTreeSet::new();
-        let mut held = BTreeSet::new();
         for stage in &obs.stages {
             let inputs = match &stage.node {
                 Stage::Value(expr) => Inputs::value(program, expr, &[], false),
                 Stage::Transform { var, body } => Inputs::value(program, body, &[&var.text], false),
                 _ => continue,
             };
-            for id in inputs.scalars.keys() {
-                if let Some(readings) = owners(program).get(id) {
-                    operands.extend(readings.iter().cloned());
+            if matches!(stage.node, Stage::Value(_))
+                && inputs.operands.is_empty()
+                && obs.layer != Layer::Prediction
+            {
+                if inputs.fixed.is_empty() {
+                    readings.insert(name.clone());
                 }
+                for table in inputs.tables {
+                    measured_tables.insert(table, name.clone());
+                }
+            } else {
+                adjustments.extend(inputs.tables);
             }
-            pending.extend(inputs.operands.iter().cloned());
-            operands.extend(inputs.operands);
+            pending.extend(inputs.operands);
             held.extend(inputs.fixed);
         }
-        for source in held {
-            if operands
-                .iter()
-                .any(|input| pin_overlap(program, &source, input).is_some())
-            {
-                return Some(source);
-            }
+    }
+    for source in held {
+        if readings
+            .iter()
+            .any(|input| pin_overlap(program, &source, input).is_some())
+        {
+            return Some((
+                source.clone(),
+                format!("an observed value conditions on its own input `{source}`"),
+            ));
+        }
+    }
+    for (column, name) in measured_tables {
+        if adjustments.iter().any(|other| column.overlaps(other)) {
+            return Some((
+                name.clone(),
+                format!(
+                    "a derived value reuses a table input of `{name}` without propagating its uncertainty"
+                ),
+            ));
         }
     }
     None
@@ -228,12 +268,8 @@ pub(crate) fn discarded_uncertainty(
     cmp: &ResolvedCompare,
 ) -> Option<(plumb_domain::RefusalReason, String, String)> {
     use plumb_domain::RefusalReason;
-    if let Some(source) = conditioned_on_itself(program, cmp) {
-        return Some((
-            RefusalReason::CircularCalibration,
-            source.clone(),
-            format!("an observed value conditions on its own input `{source}`"),
-        ));
+    if let Some((source, detail)) = reused_input(program, cmp) {
+        return Some((RefusalReason::CircularCalibration, source, detail));
     }
     let inputs = projections(program, cmp);
     let (&owner, scalar) = inputs.first_key_value()?;

@@ -713,7 +713,6 @@ impl Kernel<'_> {
                 ),
             ));
         }
-        gate_empirical_inputs(self.prog, self.cmp)?;
         if let Some(hit) = detect_aliased_data_leaves(self.prog, self.cmp) {
             self.measures.extend(hit.measures);
             return Err(Halt::Blocked(
@@ -724,6 +723,7 @@ impl Kernel<'_> {
         }
         self.gate_conditioning(&observed, &None)?;
         self.gate_covariate_masks(&observed, None)?;
+        gate_empirical_inputs(self.prog, self.cmp)?;
         let ctx = self.comparison_context();
         let mut runs = Vec::new();
         for obs in &observed {

@@ -752,3 +752,74 @@ compare conflict_test: shifted ~ excluded accept chi2 <= 9 by gaussian_ldlt
         assert_eq!(report.findings["conflict_test"].measures["chi2"], "16");
     }
 }
+
+#[test]
+fn hiding_a_fixed_subtraction_in_a_second_observation_cannot_restore_variance() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.hold: StatisticalModel "Hold the calibration centre at its published value."
+def center = 4
+measurement raw: lab.signal = center +- 1
+measurement other: lab.signal = 4 +- 1
+def nominal = center fixed from raw assuming stat.hold
+inference shift: lab.signal { value other - nominal }
+inference nested: lab.signal { value raw + shift }
+inference direct: lab.signal { value raw + (other - nominal) }
+inference propagated: lab.signal { value raw + (other - raw) }
+theory trial { predict lab.signal = 0 }
+compare nested_test: nested ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare direct_test: direct ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare propagated_test: propagated ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare shift_test: shift ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["nested_test"]);
+    circular(&report.findings["direct_test"]);
+    assert_eq!(report.findings["propagated_test"].measures["chi2"], "16");
+    assert_eq!(report.findings["shift_test"].measures["chi2"], "0");
+}
+
+#[test]
+fn a_new_fold_of_the_same_column_is_still_the_same_reading() {
+    use crate::support::Case;
+    let rows = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[{"id":"raw","role":"lab.signal","unit":"1","coordinate":""}]}"#.to_vec();
+    let data = serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.table/v1", "id": "sample",
+        "axis_manifest_sha256": crate::support::fixtures::sha256_hex(&rows),
+        "columns": ["v", "z"],
+        "rows": [{"label": "raw", "values": {"v": "4", "z": "4"}}]
+    }))
+    .unwrap();
+    let checked = Case::inline(
+        "referee.plumb",
+        r#"
+role lab.signal: Dimensionless
+artifact rows_axis: Axes from "rows.json"
+artifact samples: Table[Dimensionless,Dimensionless] from "values.json" axes rows_axis
+artifact mirror: Table[Dimensionless,Dimensionless] from "mirror.json" axes rows_axis
+def center = sum(row in samples, row["v"])
+measurement raw: lab.signal = center +- 1
+inference refold: lab.signal { value raw - sum(row in samples, row["v"]) }
+inference translated: lab.signal { value raw transform x => x - sum(row in mirror, row["v"]) }
+inference named: lab.signal { value raw - center }
+inference sibling: lab.signal { value raw - sum(row in samples, row["z"]) }
+theory trial { predict lab.signal = 0 }
+compare refold_test: refold ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare translated_test: translated ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare named_test: named ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare sibling_test: sibling ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare raw_test: raw ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .with_artifact("rows_axis", rows)
+    .with_artifact("samples", data.clone())
+    .with_artifact("mirror", data)
+    .check();
+    checked.assert_clean();
+    for key in ["refold_test", "translated_test", "named_test"] {
+        checked.assert_blocked(key, RefusalReason::CircularCalibration);
+    }
+    checked.assert_class("sibling_test", "compared");
+    checked.assert_class("raw_test", "conflict");
+}

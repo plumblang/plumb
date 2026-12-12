@@ -1170,7 +1170,6 @@ impl<'a> Kernel<'a> {
                 detail,
             ));
         }
-        gate_empirical_inputs(self.prog, self.cmp)?;
         if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
             self.measures.extend(detail.measures);
             return Err(Halt::Blocked(
@@ -1193,6 +1192,7 @@ impl<'a> Kernel<'a> {
         }
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, Some(&model))?;
+        gate_empirical_inputs(self.prog, self.cmp)?;
         ctx.model_coordinates = self.model_coordinates(&observed, &model, |cmp, plan, role| {
             rule_validity::check_model_coordinate(&ctx, cmp, plan, role)?;
             rule_validity::model_coordinate(&ctx, plan, role)
