@@ -906,3 +906,89 @@ compare held_excluded: held ~ excluded accept chi2 <= 9 by gaussian_ldlt
     );
     assert_eq!(report.findings["held_excluded"].measures["chi2"], "16");
 }
+
+#[test]
+fn an_unused_reanalysis_cannot_change_the_original_score_or_conditioning() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption ontology.instrument: PhysicalOntology "Used only by the reanalysis."
+assumption stat.fit: StatisticalModel "Reanalysed summary."
+def reading = 4
+def alias = reading
+measurement original: lab.signal = reading +- 10
+inference alternate: lab.signal = alias +- 1 {
+  derived from original
+  assuming stat.fit
+  conditioned on revised_analysis requires ontology.instrument
+}
+inference further: lab.signal = reading +- 2 { derived from alternate }
+theory near { predict lab.signal = 0 }
+theory far { predict lab.signal = 40 }
+compare within: original ~ near accept chi2 <= 9 by gaussian_ldlt
+compare outside: original ~ far accept chi2 <= 9 by gaussian_ldlt
+compare replaced: further ~ near accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    for (id, verdict, score) in [
+        ("within", "compared", "4/25"),
+        ("outside", "conflict", "324/25"),
+    ] {
+        let f = &report.findings[id];
+        assert_eq!(f.disposition.class_key(), verdict, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+        assert!(!f.assumptions.contains("ontology.instrument"));
+        assert!(!f.assumptions.contains("stat.fit"));
+    }
+    assert_eq!(
+        report.findings["replaced"].disposition.class_key(),
+        "blocked"
+    );
+}
+
+#[test]
+fn transparent_names_and_interval_endpoints_do_not_hide_a_calibration() {
+    for center in ["reading", "alias", "identity(alias)"] {
+        for (original, derived, checker) in [
+            (
+                "value CENTER noise gaussian(sigma = 10)",
+                "value reading + 0 noise gaussian(sigma = 1)",
+                "accept chi2 <= 9 by gaussian_ldlt",
+            ),
+            (
+                "noise published_interval(lower = CENTER, upper = 6, level = 0.9)",
+                "value reading + 0 noise gaussian(sigma = 1)",
+                "accept chi2 <= 9 by gaussian_ldlt",
+            ),
+            (
+                "value CENTER noise gaussian(sigma = 10)",
+                "noise published_interval(lower = alias, upper = 6, level = 0.9)",
+                "by exclusion_contour",
+            ),
+        ] {
+            let original = original.replace("CENTER", center);
+            let report = evaluate(&format!(
+                r#"
+role lab.signal: Dimensionless
+assumption ontology.instrument: PhysicalOntology "Original instrument."
+assumption stat.fit: StatisticalModel "Published calibration."
+assumption stat.other: StatisticalModel "Independent claimed error."
+def reading = 4
+def alias = reading
+def identity(x) = x
+inference anchor: lab.signal {{
+  {original} assuming stat.fit
+  conditioned on calibration_model requires ontology.instrument
+}}
+inference derived_value: lab.signal {{ {derived} assuming stat.other }}
+theory trial {{ predict lab.signal = 4 }}
+compare attempted: derived_value ~ trial {checker}
+"#
+            ));
+            let f = &report.findings["attempted"];
+            assert_eq!(f.disposition.class_key(), "blocked", "{f:?}");
+            assert!(f.assumptions.contains("stat.fit"), "{f:?}");
+            assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+        }
+    }
+}

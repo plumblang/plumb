@@ -104,8 +104,44 @@ fn owners(program: &ElaboratedProgram) -> &BTreeMap<SymbolId, BTreeSet<String>> 
                 }
             }
         }
+        // A reanalysis inherits an existing input. Registering it must not
+        // push its own conditions back into the original measurement.
+        for readings in result.values_mut().filter(|v| v.len() > 1) {
+            let ids: BTreeSet<_> = readings
+                .iter()
+                .map(|name| symbol_id(&program.resolved, name))
+                .collect();
+            readings.retain(|name| !derived_from_peer(&program.resolved, name, &ids));
+        }
         result
     })
+}
+
+fn derived_from_peer(p: &ResolvedProgram, name: &str, ids: &BTreeSet<SymbolId>) -> bool {
+    let own = symbol_id(p, name);
+    let mut pending = vec![name.to_owned()];
+    let mut seen = BTreeSet::new();
+    while let Some(n) = pending.pop() {
+        let Some(obs) = p.observables.get(&n) else {
+            continue;
+        };
+        if !seen.insert(n) {
+            continue;
+        }
+        for stage in &obs.stages {
+            if let Stage::DerivedFrom(paths) = &stage.node {
+                for path in paths {
+                    let source = path.dotted();
+                    let id = symbol_id(p, &source);
+                    if id != own && ids.contains(&id) {
+                        return true;
+                    }
+                    pending.push(source);
+                }
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn projections<'p>(
@@ -168,9 +204,48 @@ fn row_formula(p: &ResolvedProgram, obs: &ResolvedObservable, value: &Expr) -> b
 
 // A second noise clause cannot remove conditioning from a named centre or
 // endpoint. Do not treat every calculation that uses it as a new owner.
-fn supplies_statistic(p: &ResolvedProgram, reading: &str, id: &SymbolId) -> bool {
-    let supplies =
-        |e: &Expr| matches!(&e.kind, ExprKind::Name(v) if symbol_id(p, &v.dotted()) == *id);
+fn supplies_statistic<'p>(p: &'p ResolvedProgram, reading: &str, id: &SymbolId) -> bool {
+    let supplies = |mut e: &'p Expr| {
+        let mut seen = BTreeSet::new();
+        loop {
+            match &e.kind {
+                ExprKind::Name(v) => {
+                    let name = v.dotted();
+                    if symbol_id(p, &name) == *id {
+                        return true;
+                    }
+                    let Some(def) = p.defs.get(&name) else {
+                        return false;
+                    };
+                    if def.def.fixed.is_some() || !seen.insert(name) {
+                        return false;
+                    }
+                    e = &def.def.body;
+                }
+                ExprKind::Call { callee, args } => {
+                    let Some(def) = p.defs.get(&callee.dotted()) else {
+                        return false;
+                    };
+                    let ExprKind::Name(ret) = &def.def.body.kind else {
+                        return false;
+                    };
+                    let Some(index) = def
+                        .def
+                        .params
+                        .iter()
+                        .position(|v| v.name.text == ret.dotted())
+                    else {
+                        return false;
+                    };
+                    let Some(arg) = args.get(index) else {
+                        return false;
+                    };
+                    e = &arg.value;
+                }
+                _ => return false,
+            }
+        }
+    };
     let obs = &p.observables[reading];
     obs.stages.iter().any(|stage| match &stage.node {
         Stage::Value(v) => supplies(v) && !row_formula(p, obs, v),
@@ -227,6 +302,15 @@ fn trace<'p>(
                     let declaring = (inputs.operands.is_empty() && obs.layer != Layer::Prediction)
                         .then_some(name.as_str());
                     record(inputs, &mut todo, declaring);
+                }
+                Stage::Noise { model, .. } => {
+                    for endpoint in interval_endpoints(model) {
+                        record(
+                            Inputs::value(program, endpoint, &[], false),
+                            &mut todo,
+                            Some(&name),
+                        );
+                    }
                 }
                 Stage::Transform { var, body } => {
                     record(
