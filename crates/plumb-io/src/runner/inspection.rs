@@ -59,7 +59,13 @@ impl Selection<'_> {
                     "a named audit supplies its own theory and scope".into(),
                 ));
             }
-            experiment_in(target, case, options, cache, inspect)?
+            experiment_in(
+                target,
+                super::NamedAudit::Scope(case),
+                options,
+                cache,
+                inspect,
+            )?
         } else if self.theory.is_some() || self.scope.is_some() {
             let selection = AuditSelection {
                 theory: self.theory,

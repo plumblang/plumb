@@ -40,6 +40,7 @@
           "properties": {
             "theory": {"type": "string"},
             "scope": {"type": "string"},
+            "entry_checks": {"type": "boolean"},
             "witness_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
             "fix_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
           }

@@ -53,6 +53,75 @@ fn refuses(root: &Path, args: &[&str], why: &str) {
 }
 
 #[test]
+fn named_file_checks_keep_independent_expectations_outside_the_referee() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("lab.plumb"),
+        "role signal\nmeasurement reading: signal = 0 +- 1\nscope lab.test { check left: reading accept chi2 <= 1 }\n").unwrap();
+    let source = "theory trial { predict signal = 0 }\nclaim identity: 1 == 2 expect conditional_result by exact_rational\naudit run: trial against lab.test\n";
+    let write = |source: &str| {
+        fs::write(root.join("trial.plumb"), source).unwrap();
+        plumb::runner::lock_dir(root).unwrap();
+    };
+    write(source);
+    let scoped = || {
+        run(
+            root,
+            &[
+                "audit",
+                "trial.plumb",
+                "--case",
+                "run",
+                "--locked",
+                "--json",
+            ],
+        )
+    };
+    let control = scoped();
+    assert_eq!(control["audit_summary"]["empirical"], "agreement");
+    assert!(control["findings"].get("identity").is_none());
+    let checked = run(root, &["check", "trial.plumb", "--locked", "--json"]);
+    assert_eq!(checked["expectations"]["identity"], false);
+    assert_eq!(checked["audit_summary"]["empirical"], "agreement");
+    assert_eq!(scoped(), control);
+    let denied = cli(
+        root,
+        &[
+            "check",
+            "trial.plumb",
+            "--locked",
+            "--deny",
+            "conflict",
+            "--json",
+        ],
+    );
+    assert_eq!(denied.status.code(), Some(1));
+    refuses(root, &["validate", ".", "--json"], "identity");
+    let saved = run(
+        root,
+        &[
+            "check",
+            "trial.plumb",
+            "--locked",
+            "--out",
+            "saved",
+            "--json",
+        ],
+    );
+    assert_eq!(saved["envelope"]["audit"]["entry_checks"], true);
+    let replay = run(
+        root,
+        &["replay", "saved", "--target", "trial.plumb", "--json"],
+    );
+    assert_eq!(replay["scientific"], json!([]));
+    let many = format!("{source}audit twin: trial against lab.test\n");
+    write(&many);
+    refuses(root, &["validate", ".", "--json"], "identity");
+    write(&many.replace("1 == 2", "1 == 1"));
+    run(root, &["validate", ".", "--json"]);
+}
+
+#[test]
 fn discovery_and_execution_agree_across_cached_cases() {
     let dir = tempdir().unwrap();
     let root = dir.path();

@@ -351,7 +351,13 @@ fn check_in(
     }) {
         experiments::check_parse(target, &loaded.entry_file, &entry)?;
         if let Some(plan) = experiments::select(&entry, None, false)? {
-            return experiment_in(target, &plan.name, options, cache, inspect);
+            return experiment_in(
+                target,
+                NamedAudit::Entry(&plan.name),
+                options,
+                cache,
+                inspect,
+            );
         }
     }
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
@@ -430,12 +436,26 @@ pub fn run_experiment_in(
     options: RunOptions,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
-    experiment_in(target, name, options, cache, None)
+    experiment_in(target, NamedAudit::Scope(name), options, cache, None)
+}
+
+#[derive(Clone, Copy)]
+enum NamedAudit<'a> {
+    Entry(&'a str),
+    Scope(&'a str),
+}
+
+impl<'a> NamedAudit<'a> {
+    fn name(self) -> &'a str {
+        match self {
+            Self::Entry(name) | Self::Scope(name) => name,
+        }
+    }
 }
 
 fn experiment_in(
     target: &Path,
-    name: &str,
+    case: NamedAudit<'_>,
     options: RunOptions,
     cache: &mut modules::CheckCache,
     inspect: Option<&mut inspection::Requirements>,
@@ -446,7 +466,7 @@ fn experiment_in(
         scope: None,
         witness: None,
     };
-    let mut run = audit_in(target, selection, Some(name), options, cache, inspect)?;
+    let mut run = audit_in(target, selection, Some(case), options, cache, inspect)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
@@ -463,16 +483,23 @@ impl AuditRequest {
         target: &Path,
         loaded: &mut LoadedProgram,
         selection: AuditSelection<'_>,
-        case: Option<&str>,
+        case: Option<NamedAudit<'_>>,
         options: RunOptions,
     ) -> Result<Self, RunnerError> {
         let entry = loaded.parses.get(&loaded.entry_file);
         experiments::check_parse(target, &loaded.entry_file, &entry)?;
         let experiment = experiments::select(
             &entry,
-            case,
+            case.map(NamedAudit::name),
             selection.theory.is_some() && selection.scope.is_some(),
         )?;
+        let entry_checks = matches!(case, Some(NamedAudit::Entry(_)))
+            && entry.module.items.iter().any(|item| {
+                matches!(
+                    item.kind,
+                    ItemKind::Claim { .. } | ItemKind::Compare { .. } | ItemKind::Fit(_)
+                )
+            });
         let (theory, scope) = if let Some(plan) = &experiment {
             if selection.theory.is_some()
                 || selection.scope.is_some()
@@ -486,7 +513,11 @@ impl AuditRequest {
             }
             loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&(
                 &loaded.inputs_sha256,
-                "experiment",
+                if entry_checks {
+                    "experiment_with_entry_checks"
+                } else {
+                    "experiment"
+                },
                 &plan.name,
             ))?);
             (
@@ -546,6 +577,7 @@ impl AuditRequest {
         let inputs = AuditInputs {
             theory: theory.to_owned(),
             scope: scope.to_owned(),
+            entry_checks,
             witness_sha256: witness_sha,
             fix_sha256: fix_sha,
         };
@@ -571,7 +603,7 @@ impl AuditRequest {
 fn audit_in(
     target: &Path,
     selection: AuditSelection<'_>,
-    case: Option<&str>,
+    case: Option<NamedAudit<'_>>,
     options: RunOptions,
     cache: &mut modules::CheckCache,
     inspect: Option<&mut inspection::Requirements>,
@@ -588,7 +620,7 @@ fn audit_in(
         target,
         std_root,
         selection.scope,
-        case,
+        case.map(NamedAudit::name),
         locked,
         offline,
         cache.artifacts(),
@@ -675,7 +707,12 @@ fn audit_in(
             return finish(loaded, plumb_check::empty_report(d), Vec::new());
         }
     };
-    let mut prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
+    let preparation = if request.inputs.entry_checks {
+        parsed.prepare_entry_check(&loaded.store, &audit)
+    } else {
+        parsed.prepare(&loaded.store, Some(&audit))
+    };
+    let mut prepared = match preparation {
         Ok(p) => p,
         Err(d) => {
             return finish(loaded, plumb_check::empty_report(d), Vec::new());
@@ -713,6 +750,7 @@ fn audit_in(
     let session = warm.session();
     let selection = serde_json::to_string(&(
         "audit",
+        request.inputs.entry_checks,
         theory,
         scope,
         witness_sha.as_deref(),
@@ -1126,9 +1164,9 @@ pub fn validate_dir_with_options(
             let mut worker = modules::CheckCache::default();
             let mut count = 0;
             for plan in plans {
-                let run = run_experiment_in(
+                let run = experiment_in(
                     &root.join(path),
-                    &plan.name,
+                    NamedAudit::Entry(&plan.name),
                     RunOptions {
                         locked: true,
                         offline,
@@ -1136,10 +1174,17 @@ pub fn validate_dir_with_options(
                         ..RunOptions::default()
                     },
                     &mut worker,
+                    None,
                 )?;
-                if run.report.audit_summary.is_none()
-                    || run.report.expectations.values().any(|passed| !passed)
+                if let Some((name, _)) =
+                    run.report.expectations.iter().find(|(_, passed)| !**passed)
                 {
+                    return Err(RunnerError::Validation(format!(
+                        "`{mod_name}`: declared expectation on `{name}` did not hold in audit `{}`",
+                        plan.name
+                    )));
+                }
+                if run.report.audit_summary.is_none() {
                     return Err(RunnerError::Validation(format!(
                         "`{mod_name}`: audit `{}` did not complete as declared",
                         plan.name

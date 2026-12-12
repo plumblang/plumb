@@ -932,8 +932,11 @@ audit null: light_time against std.gravity.cassini {
 Save this as `test.plumb`. Run `plumb experiments test.plumb` to see the
 questions, then `plumb audit test.plumb --case null`. Use the same
 `--case` with `plumb goals` or `plumb axioms`. A file with one experiment
-also works with `plumb check`. In a locked library, `plumb validate` runs
-every named experiment.
+also works with `plumb check`. This checks the file's own claims, comparisons
+and fits alongside the experiment. In a locked library, `plumb validate` runs
+every named experiment and verifies those independent expectations.
+`plumb audit --case` reports the selected scope alone. A passing scope
+cannot establish a separate claim in the candidate file.
 
 - `fix` restricts the trial within the theory's declared bounds. A conflict at
   that point alone cannot exclude the entire mechanism.

@@ -172,8 +172,18 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
             scope: case.is_none().then_some(record.scope.as_str()),
             witness: options.witness,
         };
-        let request = AuditRequest::read(target, &mut loaded, selection, case, run)?;
+        let named = case.map(if record.entry_checks {
+            super::NamedAudit::Entry
+        } else {
+            super::NamedAudit::Scope
+        });
+        let request = AuditRequest::read(target, &mut loaded, selection, named, run)?;
         let actual = &request.inputs;
+        if actual.entry_checks != record.entry_checks {
+            return Err(RunnerError::Validation(
+                "audit entry checks do not match the selected experiment".into(),
+            ));
+        }
         require_match("audit theory", &record.theory, &actual.theory)?;
         require_match("audit scope", &record.scope, &actual.scope)?;
         for (field, expected, found) in [
@@ -211,7 +221,10 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
         audit.is_some(),
         &mut loaded.parses,
     );
-    let report = match parsed.and_then(|p| p.prepare(&loaded.store, audit.as_ref())) {
+    let report = match parsed.and_then(|p| match (&request, &audit) {
+        (Some(r), Some(a)) if r.inputs.entry_checks => p.prepare_entry_check(&loaded.store, a),
+        _ => p.prepare(&loaded.store, audit.as_ref()),
+    }) {
         Err(diagnostics) => plumb_check::empty_report(diagnostics),
         Ok(prepared) => {
             if has_lean_claims(&prepared) {

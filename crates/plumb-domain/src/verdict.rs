@@ -793,6 +793,8 @@ pub struct AuditBody {
 pub struct AuditInputs {
     pub theory: String,
     pub scope: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub entry_checks: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub witness_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

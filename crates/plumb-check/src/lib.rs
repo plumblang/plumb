@@ -479,9 +479,12 @@ impl<'a> ParitySession<'a> {
                 prepared.set_parity_point(&self.names, &audit)?;
                 prepared
             }
-            None => {
-                parsed.prepare_with_witness_scope(store, Some(&audit), Some(&mut self.names))?
-            }
+            None => parsed.prepare_with_witness_scope(
+                store,
+                Some(&audit),
+                Some(&mut self.names),
+                false,
+            )?,
         };
         Ok(self.prepared.insert(prepared))
     }
@@ -729,7 +732,16 @@ impl ParsedProgram {
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
     ) -> Result<Prepared, Vec<Diagnostic>> {
-        self.prepare_with_witness_scope(store, audit, None)
+        self.prepare_with_witness_scope(store, audit, None, false)
+    }
+
+    /// A named file check retains independent entry obligations just like an inline audit.
+    pub fn prepare_entry_check(
+        &self,
+        store: &dyn ArtifactStore,
+        audit: &audit::Audit<'_>,
+    ) -> Result<Prepared, Vec<Diagnostic>> {
+        self.prepare_with_witness_scope(store, Some(audit), None, true)
     }
 
     pub(crate) fn prepare_with_witness_scope(
@@ -737,6 +749,7 @@ impl ParsedProgram {
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
         witness_scope: Option<&mut WitnessScope>,
+        entry_check: bool,
     ) -> Result<Prepared, Vec<Diagnostic>> {
         let Self {
             entry_modules,
@@ -755,7 +768,7 @@ impl ParsedProgram {
             fixed: None,
             mode: AuditMode::Search,
         });
-        let include_entry_claims = audit.is_none() && inline.is_some();
+        let include_entry_claims = entry_check || (audit.is_none() && inline.is_some());
         let audit = audit.or(inline.as_ref());
         let mut candidate_files = BTreeSet::new();
         let mut referee_symbols = BTreeSet::new();
