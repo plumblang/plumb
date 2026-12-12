@@ -1,3 +1,4 @@
+mod controls;
 mod evidence;
 mod surplus;
 
@@ -861,6 +862,19 @@ fn common_coordinates(blocks: &[&ResolvedCompare]) -> bool {
     coordinates.all(|other| other == first)
 }
 
+fn refit_eligible(finding: &Finding) -> bool {
+    jointly_eligible(finding)
+        && !matches!(
+            finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::SystematicsLimited {
+                    evidence: SystematicsEvidence::CutoffCrossing,
+                    ..
+                }
+            }
+        )
+}
+
 /// Observations of the certified conflict cores of the baseline against the active scope blocks.
 fn baseline_conflict_core(
     program: &ElaboratedProgram,
@@ -881,6 +895,7 @@ fn baseline_conflict_core(
     super::assign_fit_scopes(&mut replay.resolved, &plan);
     let program = &replay;
     let p = &program.resolved;
+    let controls = controls::required(program, baseline);
     let (order, deps) = plan;
     let mut blocks = BTreeMap::new();
     let mut evaluated = BTreeMap::new();
@@ -912,7 +927,18 @@ fn baseline_conflict_core(
             continue;
         }
         if !selected.effective.contains_key(id.as_str()) {
-            if let Some(finding) = findings.get(&id) {
+            if let Some(control) = controls.get(id.as_str()) {
+                let mut finding = super::evaluate_with_discharged_premises(
+                    program,
+                    control.compare,
+                    &evaluated,
+                    memo,
+                    &factors,
+                );
+                finding.assumptions.extend_from(&upstream);
+                super::record_discharges(program, &evaluated, &mut finding.assumptions);
+                evaluated.insert(id, finding);
+            } else if let Some(finding) = findings.get(&id) {
                 let mut finding = finding.clone();
                 finding.assumptions.extend_from(&upstream);
                 evaluated.insert(id, finding);
@@ -928,17 +954,7 @@ fn baseline_conflict_core(
             continue;
         }
         let mut finding = evaluate_routed_block(program, compare, &evaluated, memo, &factors);
-        if jointly_eligible(&finding)
-            && !matches!(
-                finding.disposition,
-                Disposition::Evaluated {
-                    outcome: Outcome::SystematicsLimited {
-                        evidence: SystematicsEvidence::CutoffCrossing,
-                        ..
-                    }
-                }
-            )
-        {
+        if refit_eligible(&finding) {
             blocks.insert(id.clone(), compare);
         } else {
             core.mark_possible(&[compare]);
@@ -1036,6 +1052,13 @@ fn baseline_conflict_core(
         if incomplete_shared {
             core.mark_possible(&shared);
         }
+    }
+    // Controls constrain the common assignment without becoming likelihoods in the
+    // selected partition or readers of the candidate's parameters.
+    if !controls.is_empty() {
+        controls::check(
+            program, &mut core, &blocks, &controls, &evaluated, memo, factors,
+        );
     }
     core
 }
