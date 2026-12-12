@@ -13,14 +13,33 @@ fn manifest<'a>(
     }
 }
 
-// An affine combination need not have the coordinate of any one of its terms.
-// Only projection of a named parameter of the same role preserves that row.
+// A signed output needs a direct projection of the declared role. Dropping
+// the signature cannot erase a location shared by the parameters of an emission.
 fn projected_row<'a>(
     p: &ResolvedProgram,
     params: &'a AxesArtifact,
     f: &FitDecl,
     e: &Emission,
 ) -> Option<&'a AxesItem> {
+    if p.roles.get(&e.role.dotted())?.coordinates.is_empty() {
+        let binder = f.parameter_name();
+        let mut located = Vec::new();
+        crate::ast::free_names(&e.expr, &mut Vec::new(), &mut |path, column| {
+            if path.dotted() == binder
+                && let Some(id) = column
+                && let Some(row) = params.items.iter().find(|r| r.id == id)
+                && (row.typed_coordinates.is_some()
+                    || crate::coordinates::parse(&row.coordinate, &[]).is_ok_and(|v| !v.is_empty()))
+            {
+                located.push(row);
+            }
+        });
+        let first = *located.first()?;
+        return located
+            .iter()
+            .all(|other| p.same_physical_coordinates(Some(first), Some(other)))
+            .then_some(first);
+    }
     let ExprKind::Index { base, column } = &e.expr.kind else {
         return None;
     };

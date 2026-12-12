@@ -601,3 +601,21 @@ measurement observed_again: Vector[moved, m]"#,
     axis_refusal(&run(&src, &[far]), THREE);
     axis_refusal(&run(&src, &[near, far]), THREE);
 }
+
+#[test]
+fn an_unsigned_fit_export_cannot_discard_the_design_location() {
+    let source = relay_source().replace("near: demo.length =", "near: demo.unsigned =");
+    let store = fit_data(["z=0.5", "z=3"]);
+    for expr in [r#"q["release/A"]"#, r#"q["release/A"] + 0 m"#] {
+        let src = source.replace(r#"q["release/A"]"#, expr);
+        score(
+            &evaluate(&src.replace("1.5 m / z", "z * 1 m"), &store),
+            THREE,
+            "compared",
+            "0",
+        );
+        score(&evaluate(&src, &store), THREE, "conflict", "25/4");
+        let mismatch = src.replace("intermediate: demo.proxy", "intermediate: demo.other");
+        axis_refusal(&evaluate(&mismatch, &store), THREE);
+    }
+}
