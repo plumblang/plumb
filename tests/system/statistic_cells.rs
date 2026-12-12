@@ -190,3 +190,41 @@ fn identity_analysis_does_not_authorise_invalid_selections() {
         assert!(!f.measures.contains_key("chi2"));
     }
 }
+
+#[test]
+fn finite_sums_keep_their_identity_across_exact_linear_rewrites() {
+    let total = r#"sum(r in samples, r["z"])"#;
+    for expr in [
+        r#"sum(s in mirror, 2 * s["z"]) / 2"#,
+        r#"sum(s in mirror, s["z"] + s["z"]) / 2"#,
+        r#"-3 * sum(s in mirror, relay(s["z"]) / -3)"#,
+    ] {
+        refused(total, expr);
+    }
+    refused(
+        r#"sum(r in samples, r["v"] + r["z"])"#,
+        r#"sum(s in mirror, s["v"]) + sum(t in mirror, t["z"])"#,
+    );
+    refused(
+        r#"sum(r in samples, r["v"])"#,
+        r#"sum(s in scaled, s["v"]) / 2"#,
+    );
+}
+
+#[test]
+fn changing_a_weight_moment_or_product_still_changes_the_statistic() {
+    let total = r#"sum(r in samples, r["z"])"#;
+    scored(total, r#"sum(s in mirror, s["z"]) / 2"#, "compared", "4");
+    scored(
+        total,
+        r#"sum(s in mirror, s["z"]^2) * 2/5"#,
+        "conflict",
+        "16",
+    );
+    scored(
+        r#"prod(r in samples, r["z"])"#,
+        r#"prod(s in mirror, 2 * s["z"]) / 2"#,
+        "conflict",
+        "36",
+    );
+}

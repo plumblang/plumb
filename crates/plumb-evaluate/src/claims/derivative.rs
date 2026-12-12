@@ -410,6 +410,24 @@ enum Reduction {
     Reading,
 }
 
+// Sum is linear in its body. Keep each monomial under the same row binder
+// and dataset, moving only its exact rational coefficient outside.
+fn linear_sum(f: &Function, body: Scalar) -> Scalar {
+    let fold = |term| Scalar::call(f.clone(), vec![term]);
+    let Some(poly) = Ratio::normalize(&body, true).and_then(Ratio::into_poly) else {
+        return fold(body);
+    };
+    let terms = poly
+        .0
+        .into_iter()
+        .map(|(monomial, coefficient)| {
+            let term = Poly::term(monomial, q_one()).expression();
+            mul(Scalar::Number(coefficient), fold(term))
+        })
+        .collect();
+    Scalar::balanced(BinOp::Add, terms).unwrap_or_else(|| Scalar::int(0))
+}
+
 fn deep(s: &Scalar, mode: Reduction, arguments: &mut CallArguments) -> Option<Scalar> {
     let mut simplify = |s: &Scalar| deep(s, mode, arguments);
     let folded = match s {
@@ -492,6 +510,11 @@ fn deep(s: &Scalar, mode: Reduction, arguments: &mut CallArguments) -> Option<Sc
         }
         Scalar::Call(Function::CheckDomain, args) if mode == Reduction::Reading => {
             simplify(args.last()?)?
+        }
+        Scalar::Call(f @ Function::Opaque(name), args)
+            if mode == Reduction::Reading && name.starts_with("@sum:") =>
+        {
+            linear_sum(f, simplify(args.first()?)?)
         }
         Scalar::Call(f, args) => {
             Scalar::call(f.clone(), args.iter().map(simplify).collect::<Option<_>>()?)
