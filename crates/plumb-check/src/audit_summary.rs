@@ -27,7 +27,7 @@ use plumb_evaluate::roles::{
     surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
 };
 use plumb_syntax::ast::{
-    BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
+    BinOp, Binding, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
 };
 use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, symbol_id,
@@ -734,29 +734,92 @@ fn scope_blocks(scope: &ResolvedScope) -> impl Iterator<Item = String> {
     })
 }
 
-pub(super) fn scope_baseline<'p>(
-    p: &'p ResolvedProgram,
-    scope: &ResolvedScope,
-) -> Option<&'p ResolvedTheory> {
+// Decide which comparisons test the candidate before replacing its model in any replay.
+// One named comparison can be required by more than one linked scope.
+struct SelectedComparisons<'a> {
+    theory: &'a ResolvedTheory,
+    by_scope: BTreeMap<&'a str, Vec<&'a str>>,
+    effective: BTreeMap<&'a str, &'a ResolvedCompare>,
+}
+
+impl<'a> SelectedComparisons<'a> {
+    fn new(audit: &Audit<'_>, p: &'a ResolvedProgram, routed: &'a Routed) -> Self {
+        let mut effective = BTreeMap::new();
+        let mut by_scope = BTreeMap::new();
+        for scope in p.active_scopes() {
+            let mut ids = Vec::new();
+            for entry in &scope.entries {
+                if let Some(id) = scope.obligation_id(&entry.node)
+                    && let Some(compare) = p.compares.get(&id)
+                    && audit.selects(p, compare)
+                {
+                    ids.push(compare.name.as_str());
+                    effective.insert(compare.name.as_str(), block(p, routed, &id));
+                }
+            }
+            by_scope.insert(scope.name.as_str(), ids);
+        }
+        Self {
+            theory: &p.theories[audit.theory],
+            by_scope,
+            effective,
+        }
+    }
+
+    fn in_scope(&self, scope: &ResolvedScope) -> impl Iterator<Item = &'a str> {
+        self.by_scope[scope.name.as_str()].iter().copied()
+    }
+}
+
+pub(super) fn scope_baseline<'p>(p: &'p ResolvedProgram, scope: &ResolvedScope) -> Option<&'p ResolvedTheory> {
     scope.entries.iter().find_map(|entry| match &entry.node {
         ScopeEntry::Policy(ScopePolicy::Baseline(name)) => p.theories.get(&name.dotted()),
         _ => None,
     })
 }
 
-fn baseline_block(block: &ResolvedCompare, baseline: &ResolvedTheory) -> ResolvedCompare {
+fn baseline_block(
+    block: &ResolvedCompare,
+    candidate: &ResolvedTheory,
+    baseline: &ResolvedTheory,
+) -> ResolvedCompare {
     let mut compare = block.clone();
     compare.model.kind = ExprKind::Name(Path::named(&baseline.name, block.span));
+    compare.judges.retain_mut(|judge| match &mut judge.node {
+        Judge::Accept(_) | Judge::Assuming(_) => true,
+        Judge::At(bindings) => {
+            // A named check can also bind a scalar role coordinate. Only the candidate's
+            // parameter bindings and search seed are superseded by the baseline domain.
+            bindings.retain(|b| !candidate.params.iter().any(|p| p.name.text == b.name.text));
+            !bindings.is_empty()
+        }
+        Judge::Witness(_) | Judge::Expect { .. } => false,
+    });
     compare
-        .judges
-        .retain(|judge| matches!(judge.node, Judge::Accept(_)));
-    compare
+}
+
+fn refit_coordinates(compare: &ResolvedCompare) -> impl Iterator<Item = &Binding> {
+    compare.judges.iter().flat_map(|judge| match &judge.node {
+        Judge::At(bindings) => bindings.as_slice(),
+        _ => &[],
+    })
+}
+
+// The joint kernel takes a single set of scalar coordinates from its first block.
+fn common_coordinates(blocks: &[&ResolvedCompare]) -> bool {
+    let mut coordinates = blocks.iter().map(|block| {
+        refit_coordinates(block)
+            .map(plumb_syntax::parser::dump_binding)
+            .collect::<BTreeSet<_>>()
+    });
+    let first = coordinates.next().unwrap_or_default();
+    coordinates.all(|other| other == first)
 }
 
 /// Observations of the certified conflict cores of the baseline against the active scope blocks.
 fn baseline_conflict_core(
     program: &ElaboratedProgram,
-    routed: &Routed,
+    selected: &SelectedComparisons<'_>,
     scope: &ResolvedScope,
     baseline: &ResolvedTheory,
     findings: &BTreeMap<String, Finding>,
@@ -765,17 +828,9 @@ fn baseline_conflict_core(
     let mut replay = program.clone();
     let p = &mut replay.resolved;
     p.audit_theory = Some(baseline.name.clone());
-    let block_ids: BTreeSet<_> = p.active_scopes().flat_map(scope_blocks).collect();
-    for id in &block_ids {
-        // Refit the baseline on the same observations and cuts the candidate faced.
-        let compare = p.compares.get_mut(id).expect("scope block");
-        if let Some(routed) = routed.get(id) {
-            compare.clone_from(routed);
-        }
-        compare.model.kind = ExprKind::Name(Path::named(&baseline.name, compare.span));
-        compare
-            .judges
-            .retain(|judge| matches!(judge.node, Judge::Accept(_)));
+    for (&id, compare) in &selected.effective {
+        *p.compares.get_mut(id).expect("selected comparison") =
+            baseline_block(compare, selected.theory, baseline);
     }
     let plan = super::obligation_plan(&replay);
     super::assign_fit_scopes(&mut replay.resolved, &plan);
@@ -791,7 +846,7 @@ fn baseline_conflict_core(
         let (upstream, blocker) =
             super::upstream_evidence(program, &id, None, &factors, &deps[&id], &evaluated);
         if let Some(blocker) = blocker {
-            if block_ids.contains(&id) {
+            if selected.effective.contains_key(id.as_str()) {
                 core.mark_possible(&[&p.compares[&id]]);
             }
             evaluated.insert(id.clone(), super::blocked_upstream(&id, upstream, blocker));
@@ -811,7 +866,7 @@ fn baseline_conflict_core(
             evaluated.insert(id, finding);
             continue;
         }
-        if !block_ids.contains(&id) {
+        if !selected.effective.contains_key(id.as_str()) {
             if let Some(finding) = findings.get(&id) {
                 let mut finding = finding.clone();
                 finding.assumptions.extend_from(&upstream);
@@ -820,6 +875,13 @@ fn baseline_conflict_core(
             continue;
         }
         let compare = &p.compares[&id];
+        if refit_coordinates(compare)
+            .any(|b| baseline.params.iter().any(|p| p.name.text == b.name.text))
+        {
+            // A role coordinate must never pin an unrelated parameter of the reference.
+            core.mark_possible(&[compare]);
+            continue;
+        }
         let mut finding = evaluate_routed_block(program, compare, &evaluated, memo, &factors);
         if jointly_eligible(&finding)
             && !matches!(
@@ -854,21 +916,25 @@ fn baseline_conflict_core(
         }
     }
     let mut shared = Vec::new();
+    let mut shared_ids = BTreeSet::new();
     let mut scopes_with_likelihoods = 0;
     let mut incomplete_shared = false;
     for member in p.active_scopes() {
         let mut complete = true;
-        let covered: Vec<_> = scope_blocks(member)
-            .filter(|id| p.compares[id].method.name.text != "exclusion_contour")
+        let covered: Vec<_> = selected
+            .in_scope(member)
+            .filter(|id| p.compares[*id].method.name.text != "exclusion_contour")
             .filter_map(|id| {
-                let block = blocks.get(&id).copied();
+                let block = blocks.get(id).copied();
                 complete &= block.is_some();
                 block
             })
             .collect();
         incomplete_shared |= !complete;
         let limit = member.q_dmap_limit();
-        if covered.len() >= 2 {
+        if !common_coordinates(&covered) {
+            complete = false;
+        } else if covered.len() >= 2 {
             let joint_id = member.block_id("global_joint");
             let (joint, skipped) = global_joint(
                 program, &joint_id, &covered, &evaluated, false, memo, factors,
@@ -902,10 +968,12 @@ fn baseline_conflict_core(
             core.mark_possible(&covered);
         }
         scopes_with_likelihoods += usize::from(!complete || !covered.is_empty());
-        shared.extend(covered);
+        shared.extend(covered.into_iter().filter(|b| shared_ids.insert(&b.name)));
     }
     if scopes_with_likelihoods > 1 {
-        if shared.len() >= 2 {
+        if !common_coordinates(&shared) {
+            incomplete_shared = true;
+        } else if shared.len() >= 2 {
             let (joint, skipped) = global_joint(
                 program,
                 &scope.block_id("shared_witness"),
@@ -940,7 +1008,8 @@ pub(super) fn summarize(
     has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;
-    let theory = &p.theories[audit.theory];
+    let selected = SelectedComparisons::new(audit, p, routed);
+    let theory = selected.theory;
     let scope = &p.scopes[audit.scope];
     let baseline = scope_baseline(p, scope);
     let free = free_parameters(program, theory);
@@ -1037,7 +1106,7 @@ pub(super) fn summarize(
             let mut replay = program.clone();
             replay.resolved.audit_theory = Some(base.name.clone());
             for id in p.active_scopes().flat_map(scope_blocks) {
-                let compare = baseline_block(&p.compares[&id], base);
+                let compare = baseline_block(&p.compares[&id], theory, base);
                 replay.resolved.compares.insert(id, compare);
             }
             let plan = super::plan_for(&replay, &super::audit::scope_obligations(&replay.resolved));
@@ -1145,7 +1214,7 @@ pub(super) fn summarize(
                     Some(&replayed.findings),
                 )
             } else {
-                unplayed = baseline_block(&p.compares[&id], t);
+                unplayed = baseline_block(&p.compares[&id], theory, t);
                 (program, &unplayed, None)
             };
             let plan = compare_plan(&pricing_program.resolved, Some(pricing_program), compare);
@@ -1213,7 +1282,11 @@ pub(super) fn summarize(
     };
     let complexity = price(scope, baseline, primary_free_parameters);
     let mut assessed = Vec::new();
-    let mut candidate = BTreeSet::new();
+    let mut candidate: BTreeSet<_> = selected
+        .effective
+        .keys()
+        .map(|id| (*id).to_owned())
+        .collect();
     let mut limits = Vec::new();
     for member in p.active_scopes() {
         let primary = member.name == scope.name;
@@ -1233,11 +1306,6 @@ pub(super) fn summarize(
         for entry in &member.entries {
             if let Some(id) = member.obligation_id(&entry.node) {
                 assessed.push(&findings[&id]);
-                if matches!(entry.node, ScopeEntry::AuditBlock { .. })
-                    || p.compares.get(&id).is_some_and(|cmp| audit.selects(p, cmp))
-                {
-                    candidate.insert(id);
-                }
             } else if let ScopeEntry::Policy(policy) = &entry.node {
                 let (metric, maximum, actual) = match policy {
                     ScopePolicy::Price(max) => (LimitMetric::Price, *max, own_complexity.price),
@@ -1263,11 +1331,7 @@ pub(super) fn summarize(
             }
         }
     }
-    let named = candidate
-        .iter()
-        .filter(|id| p.audit_obligation_scopes.contains_key(*id))
-        .filter_map(|id| p.compares.get(id));
-    let readers = surplus::Readers::collect(program, routed, named, domain.as_ref(), memo, &added);
+    let readers = surplus::Readers::collect(program, &selected, domain.as_ref(), memo, &added);
     let mentioned = &readers.mentioned;
     let mut unused: BTreeSet<_> = added
         .iter()
@@ -1324,7 +1388,7 @@ pub(super) fn summarize(
         program,
         &readers,
         baselines().map(|base| (base, added_parameters(Some(base)))),
-        |base| baseline_conflict_core(program, routed, scope, base, findings, memo),
+        |base| baseline_conflict_core(program, &selected, scope, base, findings, memo),
     );
     let unused = !unused_parameters.is_empty() && observed.compared;
     let (status, secondary_statuses) = observed.statuses(

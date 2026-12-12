@@ -1,0 +1,184 @@
+use plumb::check::{MemoryStore, Report, audit_with_modules_and_fixed};
+use plumb::domain::{AuditStatus, EmpiricalResult, SurplusStatus};
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
+
+fn audit(library: &str, candidate: &str, fixed: Option<&BTreeMap<String, String>>) -> Report {
+    let report = audit_with_modules_and_fixed(
+        &[SourceFile::new("candidate.plumb", candidate)],
+        &BTreeMap::from([(
+            "std.referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", library),
+        )]),
+        &MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+        fixed,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+#[test]
+fn selected_checks_refit_the_baseline_on_the_frozen_cut() {
+    let referee = r#"
+role signal
+measurement b: signal = 6 +- 1
+theory reference { predict signal = 5 }
+theory model { x in [0,8] predict signal = x }
+compare probe: b ~ model accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check probe }
+"#;
+    for check in ["check probe", "check right: b accept chi2 <= 1"] {
+        let source = referee.replace("check probe", check);
+        for (reference, cut, expected) in [
+            (
+                "predict signal = 5",
+                "<=",
+                SurplusStatus::NoBaselineConflict,
+            ),
+            ("predict signal = 5", "<", SurplusStatus::Accommodation),
+            ("", "<=", SurplusStatus::Inconclusive),
+        ] {
+            let library = source
+                .replace("predict signal = 5", reference)
+                .replace("<=", cut);
+            let report = audit(&library, "import std.referee (model as proposal)", None);
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+            let baseline = &summary.predictive_surplus.baselines["reference"];
+            assert_eq!(baseline.status, expected, "{library}");
+            assert_eq!(baseline.readers["x"], ["b".to_owned()].into());
+            assert_eq!(
+                baseline.conflict_core.contains("b"),
+                expected == SurplusStatus::Accommodation
+            );
+            assert_eq!(
+                baseline.possible_core.contains("b"),
+                expected == SurplusStatus::Inconclusive
+            );
+        }
+    }
+}
+
+#[test]
+fn a_named_refit_keeps_its_conditioning_and_respects_after() {
+    let library = r#"
+assumption regime.reading: RegimeApproximation
+role first
+role second
+measurement a: first = 0 +- 1
+inference b: second = 6 +- 1 { conditioned on calibrated requires regime.reading }
+theory reference { predict first = 6 predict second = 0 }
+theory proposal { x in [0,8] predict first = 0 predict second = x }
+compare prerequisite: a ~ proposal accept chi2 <= 1 by consistency_graph
+compare probe: b ~ proposal assuming regime.reading accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check prerequisite check probe }
+"#;
+    let open = audit(library, "", None).audit_summary.unwrap();
+    assert_eq!(open.status, AuditStatus::Accommodation);
+    let baseline = &open.predictive_surplus.baselines["reference"];
+    assert_eq!(
+        baseline.conflict_core,
+        ["a".to_owned(), "b".to_owned()].into()
+    );
+    assert!(baseline.relabeled_assumptions.contains("regime.reading"));
+    let gated = audit(
+        &library.replace("check probe", "check probe after prerequisite"),
+        "",
+        None,
+    )
+    .audit_summary
+    .unwrap();
+    assert_eq!(gated.empirical, EmpiricalResult::Agreement);
+    let baseline = &gated.predictive_surplus.baselines["reference"];
+    assert_eq!(baseline.status, SurplusStatus::Inconclusive);
+    assert_eq!(baseline.conflict_core, ["a".to_owned()].into());
+    assert_eq!(baseline.possible_core, ["b".to_owned()].into());
+}
+
+#[test]
+fn a_linked_named_refit_shares_the_baseline_coordinate_but_excludes_controls() {
+    let library = r#"
+role first
+role second
+role other
+measurement a: first = 0 +- 1
+measurement b: second = 6 +- 1
+measurement c: other = 9 +- 1
+theory reference { y in [0,8] predict first = y predict second = y }
+theory proposal { x in [0,8] predict first = 0 predict second = x }
+theory control { predict other = 9 }
+compare probe: b ~ proposal accept chi2 <= 1 by consistency_graph
+compare extra: c ~ control accept chi2 <= 1 by consistency_graph
+scope companion {
+  check probe
+  check extra
+}
+scope frozen {
+  baseline reference
+  check left: a accept chi2 <= 1
+  share witness with companion
+}
+"#;
+    for check in ["check probe", "check right: b accept chi2 <= 1"] {
+        let summary = audit(&library.replace("check probe", check), "", None)
+            .audit_summary
+            .unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        let baseline = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(baseline.status, SurplusStatus::Accommodation);
+        assert_eq!(
+            baseline.conflict_core,
+            ["a".to_owned(), "b".to_owned()].into()
+        );
+        assert!(baseline.possible_core.is_empty());
+        assert_eq!(baseline.readers["x"], ["b".to_owned()].into());
+    }
+}
+
+#[test]
+fn a_named_refit_keeps_scalar_coordinates_local_to_their_observations() {
+    let library = r#"
+role epoch
+role first(z: epoch)
+role second(z: epoch)
+measurement a: first = 2 +- 1
+measurement b: second = 6 +- 1
+theory reference { predict first(z) = z predict second(z) = z }
+theory proposal { x in [0,8] predict first(z) = z predict second(z) = z + x }
+compare early: a ~ proposal at z = 2 accept chi2 <= 1 by consistency_graph
+compare late: b ~ proposal at z = 6 accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check late }
+"#;
+    for (z, conflict) in [(6, false), (2, true)] {
+        let source = library.replace("at z = 6", &format!("at z = {z}"));
+        let summary = audit(&source, "", None).audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        let baseline = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(
+            baseline.conflict_core.contains("b"),
+            conflict,
+            "{baseline:?}"
+        );
+        assert!(baseline.possible_core.is_empty(), "{baseline:?}");
+    }
+    let source = library.replace("check late", "check early check late");
+    let summary = audit(&source, "", None).audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert!(baseline.conflict_core.is_empty(), "{baseline:?}");
+    assert_eq!(
+        baseline.possible_core,
+        ["a".to_owned(), "b".to_owned()].into()
+    );
+    let collision = library.replace(
+        "predict first(z) = z predict second(z) = z }",
+        "z in [0,1] predict first(z) = z predict second(z) = z }",
+    );
+    let summary = audit(&collision, "", None).audit_summary.unwrap();
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert!(baseline.conflict_core.is_empty());
+    assert_eq!(baseline.possible_core, ["b".to_owned()].into());
+}

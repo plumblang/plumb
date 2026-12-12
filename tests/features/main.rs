@@ -18,6 +18,7 @@ mod quantified_quadrature;
 mod role_coordinates;
 mod scaled_columns;
 mod scope_completeness;
+mod selected_observations;
 mod table_primitives;
 mod taylor_escalation;
 mod theory_composition;

@@ -1,47 +1,43 @@
-use super::{CoreMembership, Routed, baseline_block, block, scope_blocks};
+use super::{CoreMembership, SelectedComparisons, baseline_block};
 use plumb_domain::{
     Accommodation, BaselineAssessment, EmpiricalResult, PredictiveSurplus, SurplusStatus,
 };
 use plumb_evaluate::compare::ComparisonMemo;
 use plumb_evaluate::consistency::readers::{ReaderDomain, Reads};
 use plumb_evaluate::{ledger::collect_compare_ledger, roles::compare_plan};
-use plumb_syntax::ast::Path;
-use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedTheory};
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedTheory};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
 pub(super) struct Readers<'a> {
+    selected: &'a SelectedComparisons<'a>,
     by_parameter: BTreeMap<String, BTreeSet<String>>,
     uncertain: BTreeMap<String, BTreeSet<String>>,
     unplanned: BTreeSet<String>,
     pub(super) mentioned: BTreeSet<String>,
-    paths: BTreeMap<String, &'a Path>,
-    template: Option<&'a ResolvedCompare>,
 }
 
 impl<'a> Readers<'a> {
     pub(super) fn collect(
-        program: &'a ElaboratedProgram,
-        routed: &'a Routed,
-        named: impl Iterator<Item = &'a ResolvedCompare>,
+        program: &ElaboratedProgram,
+        selected: &'a SelectedComparisons<'a>,
         domain: Option<&ReaderDomain>,
         memo: &ComparisonMemo<'_>,
         added: &BTreeSet<&str>,
     ) -> Self {
         let p = &program.resolved;
-        let mut readers = Self::default();
+        let mut readers = Self {
+            selected,
+            by_parameter: BTreeMap::new(),
+            uncertain: BTreeMap::new(),
+            unplanned: BTreeSet::new(),
+            mentioned: BTreeSet::new(),
+        };
         if added.is_empty() {
             return readers;
         }
-        let blocks = p
-            .active_scopes()
-            .flat_map(scope_blocks)
-            .map(|id| block(p, routed, &id));
-        for block in blocks.chain(named) {
-            readers.template.get_or_insert(block);
+        for &block in selected.effective.values() {
             for observed in &block.observed {
                 let name = observed.dotted();
-                readers.paths.insert(name.clone(), observed);
                 let mut single = block.clone();
                 single.observed = vec![observed.clone()];
                 let Some(Ok(plan)) = compare_plan(p, Some(program), &single) else {
@@ -133,13 +129,14 @@ impl<'a> Readers<'a> {
             SurplusStatus::OutsideCore
         };
         let mut relabeled_assumptions = BTreeSet::new();
-        if !touched.is_empty() {
-            let mut reduced =
-                baseline_block(self.template.expect("a reader has a scope block"), baseline);
-            reduced.observed = touched
-                .iter()
-                .map(|name| self.paths[name].clone())
-                .collect();
+        for block in self
+            .selected
+            .effective
+            .values()
+            .filter(|block| block.observed.iter().any(|o| touched.contains(&o.dotted())))
+        {
+            let mut reduced = baseline_block(block, self.selected.theory, baseline);
+            reduced.observed.retain(|o| touched.contains(&o.dotted()));
             relabeled_assumptions.extend(
                 collect_compare_ledger(program, &reduced)
                     .assumptions
