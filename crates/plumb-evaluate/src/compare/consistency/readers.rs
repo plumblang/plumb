@@ -670,6 +670,13 @@ impl Slice {
                     }
                     true
                 });
+                if deterministic
+                    && !candidates.is_empty()
+                    && let Some(axis) = self.quadratic_witness(&prediction, &globals, body)
+                    && candidates.remove(&axis)
+                {
+                    live.insert(axis);
+                }
             }
             if deterministic
                 && !candidates.is_empty()

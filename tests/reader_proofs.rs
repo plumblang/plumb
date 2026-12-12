@@ -358,3 +358,39 @@ theory model extends reference {
     assert_eq!(result.readers["x"], ["b".into()].into());
     assert_eq!(result.unverified_observations, ["a".into()].into());
 }
+
+#[test]
+fn quadratic_guard_witnesses_need_an_admissible_interval_and_distinct_outputs() {
+    for term in [
+        "if (x-4)^2 == 2 then 1 else 0",
+        "if 2 != (4-x)*(4-x) then 0 else 1",
+        "if x*x - 8*x + 14 == 0 then x/8 else 0",
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] where 0 < x < 8 predict r = {term} predict s = x }}"
+        );
+        for (seed, fixed) in [(&[("x", "6")][..], &[][..]), (&[], &[("x", "6")])] {
+            let summary = audit(PAIR, &proposal, seed, fixed);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert_eq!(result.status, SurplusStatus::OutsideCore, "{proposal}");
+            assert_eq!(result.readers["x"], ["a".into(), "b".into()].into());
+            assert!(result.unverified_observations.is_empty());
+        }
+    }
+
+    for (domain, exceptional) in [
+        ("where (x-4)^2 != 2", "1"),
+        ("where x >= 6", "1"),
+        ("", "(x-4)^2 - 2"),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] {domain}
+             predict r = if (x-4)^2 == 2 then {exceptional} else 0 predict s = x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert!(!result.readers["x"].contains("a"), "{proposal}");
+    }
+}

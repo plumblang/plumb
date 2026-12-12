@@ -32,15 +32,7 @@ impl Slice {
     }
 
     fn guard(&self, row: &Row<'_>, globals: &Env<MPoly>, guard: &Expr) -> Option<Guard> {
-        let ExprKind::Chain { first, links } = &guard.kind else {
-            return None;
-        };
-        let [(op, right)] = links.as_slice() else {
-            return None;
-        };
-        let diff = row
-            .evaluate(globals, first)?
-            .sub(&row.evaluate(globals, right)?)?;
+        let (op, diff) = difference(row, globals, guard)?;
         let admitted = |axis: usize, at: &Q| {
             let mut edge = self.outer.clone();
             edge[axis] = Interval::point(at.clone());
@@ -58,9 +50,9 @@ impl Slice {
                 .map(|i| (i, q_zero()))
                 .collect();
             return Some(if cuts.is_empty() {
-                Guard::Decided(*op == CmpOp::Ne)
+                Guard::Decided(op == CmpOp::Ne)
             } else {
-                Guard::Split(*op, cuts)
+                Guard::Split(op, cuts)
             });
         }
         let (constant, terms) = affine(&diff)?;
@@ -68,11 +60,11 @@ impl Slice {
             return diff
                 .constant()?
                 .iv()
-                .compare(*op, &Interval::zero())
+                .compare(op, &Interval::zero())
                 .map(Guard::Decided);
         };
         let range = affine_range(&self.outer[*axis], &constant, slope);
-        if let Some(truth) = range.compare(*op, &Interval::zero()) {
+        if let Some(truth) = range.compare(op, &Interval::zero()) {
             return Some(Guard::Decided(truth));
         }
         let at = -constant / slope;
@@ -82,7 +74,7 @@ impl Slice {
                 && range.lo.is_negative()
                 && range.hi.is_positive())
         {
-            return Some(Guard::Split(*op, vec![(*axis, at)]));
+            return Some(Guard::Split(op, vec![(*axis, at)]));
         }
         Some(Guard::Decided(match op {
             CmpOp::Eq => false,
@@ -126,12 +118,74 @@ impl Slice {
         if branch.op == CmpOp::Eq { no } else { yes }
     }
 
-    pub(super) fn varies(&self, row: &Row<'_>, axis: usize, cuts: &[Cut]) -> bool {
-        let mut point: Vec<_> = self
-            .inner
+    // Two distinct interior roots and the vertex witness both outcomes of
+    // an equality, even if neither root can be represented as a rational.
+    pub(super) fn quadratic_witness(
+        &self,
+        row: &Row<'_>,
+        globals: &Env<MPoly>,
+        body: &Expr,
+    ) -> Option<usize> {
+        let ExprKind::If { guard, yes, no } = &body.kind else {
+            return None;
+        };
+        let (CmpOp::Eq | CmpOp::Ne, diff) = difference(row, globals, guard)? else {
+            return None;
+        };
+        let axis = diff.0.keys().flatten().next()?.0;
+        let (mut a, mut b, mut c) = (None, q_zero(), q_zero());
+        for (m, coefficient) in diff.0 {
+            match m.as_slice() {
+                [(i, 2)] if *i == axis => a = Some(coefficient),
+                [(i, 1)] if *i == axis => b = coefficient,
+                [] => c = coefficient,
+                _ => return None,
+            }
+        }
+        let a = a?;
+        let axis = axis as usize;
+        let center = -b / (q_int(2) * &a);
+        let squared = &center * &center - c / a;
+        let bounds = &self.inner[axis];
+        let room = (&center - &bounds.lo).min(&bounds.hi - &center);
+        if !squared.is_positive() || !room.is_positive() || &room * &room <= squared {
+            return None;
+        }
+        // The arithmetic mean is strictly between the root distance and
+        // the nearer endpoint, including when that endpoint is excluded.
+        let radius = (&room + squared / &room) / q_int(2);
+        let mut segment = self.midpoint();
+        segment[axis] = Interval::new(&center - &radius, center + radius);
+        let values = self.admissible(row, &segment)?;
+        let image = |expr| Some(row.evaluate(&values, expr)?.into_real().ok()?.iv());
+        image(yes)?
+            .intersection(&image(no)?)
+            .is_none()
+            .then_some(axis)
+    }
+
+    fn midpoint(&self) -> Vec<Interval> {
+        self.inner
             .iter()
             .map(|iv| Interval::point(iv.midpoint()))
-            .collect();
+            .collect()
+    }
+
+    fn admissible(&self, row: &Row<'_>, axes: &[Interval]) -> Option<Env<'static, V>> {
+        let values = self.values(axes);
+        (values
+            .iter()
+            .zip(&self.params.inner)
+            .all(|(value, bound)| value.lo >= bound.lo && value.hi <= bound.hi)
+            && self
+                .params
+                .domain_truth(row.ev.cx, Some(row.theory), &values)
+                == Some(true))
+        .then(|| self.bindings(&values))
+    }
+
+    pub(super) fn varies(&self, row: &Row<'_>, axis: usize, cuts: &[Cut]) -> bool {
+        let mut point = self.midpoint();
         let cut = cuts.iter().find_map(|(i, at)| (*i == axis).then_some(at));
         if self.varies_at(row, axis, cut, &mut point) {
             return true;
@@ -169,19 +223,9 @@ impl Slice {
             (&bounds.hi + pivot) / q_int(2),
         ] {
             point[axis] = Interval::point(value);
-            let values = self.values(point);
-            if !values
-                .iter()
-                .zip(&self.params.inner)
-                .all(|(value, bound)| value.lo >= bound.lo && value.hi <= bound.hi)
-                || self
-                    .params
-                    .domain_truth(row.ev.cx, Some(row.theory), &values)
-                    != Some(true)
+            if let Some(values) = self.admissible(row, point)
+                && let Some(result) = row.enclosure(&values)
             {
-                continue;
-            }
-            if let Some(result) = row.enclosure(&self.bindings(&values)) {
                 if previous
                     .as_ref()
                     .is_some_and(|a| a.intersection(&result).is_none())
@@ -193,6 +237,19 @@ impl Slice {
         }
         false
     }
+}
+
+fn difference(row: &Row<'_>, globals: &Env<MPoly>, guard: &Expr) -> Option<(CmpOp, MPoly)> {
+    let ExprKind::Chain { first, links } = &guard.kind else {
+        return None;
+    };
+    let [(op, right)] = links.as_slice() else {
+        return None;
+    };
+    let diff = row
+        .evaluate(globals, first)?
+        .sub(&row.evaluate(globals, right)?)?;
+    Some((*op, diff))
 }
 
 fn vanishes(poly: &MPoly, axis: usize, at: &Q) -> bool {
