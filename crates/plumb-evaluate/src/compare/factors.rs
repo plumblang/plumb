@@ -271,7 +271,6 @@ impl Kernel<'_> {
                 views.push((label.text.clone(), ids));
             }
         }
-        let identity = crate::graph::fit_identity(self.prog, &f.name.text);
         let inputs: BTreeMap<_, _> = self
             .measures
             .iter()
@@ -384,7 +383,7 @@ impl Kernel<'_> {
                 omitted_validity_coordinates,
                 gaussianity_defect_bound,
                 inputs: inputs.clone(),
-                identity: identity.clone(),
+                identity: crate::graph::fit_identity(self.prog, &key),
                 conditioning: runs
                     .iter()
                     .flat_map(|r| r.conditioning.iter().cloned())
@@ -401,7 +400,7 @@ impl Kernel<'_> {
                             .flat_map(|v| v.conditioning.iter().cloned()),
                     )
                     .collect(),
-                assumptions: crate::ledger::own_obligation_ledger(self.prog, &f.name.text),
+                assumptions: crate::ledger::own_obligation_ledger(self.prog, &key),
             };
             output.insert(key, std::sync::Arc::new(value));
         }

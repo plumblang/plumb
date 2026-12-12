@@ -1018,7 +1018,14 @@ pub(super) fn evaluate_routed_block(
     factors: &Factors,
 ) -> Finding {
     let deps = route_dependencies(program, compare);
-    let (upstream, blocker) = super::upstream_evidence(&deps, findings);
+    let (upstream, blocker) = super::upstream_evidence(
+        program,
+        &compare.name,
+        Some(compare),
+        factors,
+        &deps,
+        findings,
+    );
     let mut finding = if let Some(blocker) = blocker {
         let ledger = plumb_evaluate::ledger::collect_compare_ledger(program, compare);
         super::blocked_upstream(&compare.name, ledger, blocker)
@@ -1568,9 +1575,10 @@ impl Audit<'_> {
                     });
                 } else if let Some(fit) = p.fits.get(&id) {
                     let inputs: &mut CheckInputs = named_inputs.entry(id).or_default();
-                    for path in fit.decl.observations_with_pins() {
-                        inputs.observe(program, path);
-                    }
+                    inputs.observe(
+                        program,
+                        &Path::named(&fit.decl.name.text, fit.decl.name.span),
+                    );
                 }
             }
         }

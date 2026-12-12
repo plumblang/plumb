@@ -229,6 +229,14 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 
 `validated_gls` is the method for a linear `fit`. P0316 flags an emission that cannot be expressed as an affine function of the named fitted coordinates with exact rational coefficients.
 
+Every output inherits the observations, pins and offset used in the fit.
+A view also inherits the inputs and assumptions of the emissions it selects.
+For example, `q["p"] + reading` carries the calibration `reading` into any
+comparison or pin that uses this output. If `reading` supplies the centre of
+an observation already in the fit, using it again in the offset or an
+emission blocks the fit with `circular_calibration`. Use the fitted coordinate
+to propagate the measurement and its uncertainty.
+
 A linear fit reports a certified interval for the minimum chi-square and its
 degrees of freedom. With zero Gaussianity defect, the `qhat` receipt measures
 and `q["axis_id"]` in acceptance conditions use the same Gaussian-marginalized

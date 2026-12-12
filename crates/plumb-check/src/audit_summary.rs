@@ -801,7 +801,8 @@ fn baseline_conflict_core(
     let mut evaluated = BTreeMap::new();
     let mut core = CoreMembership::default();
     for id in order {
-        let (upstream, blocker) = super::upstream_evidence(&deps[&id], &evaluated);
+        let (upstream, blocker) =
+            super::upstream_evidence(program, &id, None, factors, &deps[&id], &evaluated);
         if let Some(blocker) = blocker {
             if block_ids.contains(&id) {
                 core.mark_possible(&[&p.compares[&id]]);

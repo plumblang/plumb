@@ -1114,7 +1114,16 @@ fn ontology_inputs(
             &mut |path, column| inputs.push((path.dotted(), column.column().map(str::to_owned))),
         );
     };
-    if let Some(obs) = resolved.observables.get(name) {
+    if let Some((_, fit, member)) = resolved.fit_target(name) {
+        let fit = &fit.decl;
+        if judges_ontology(&fit.judges, &[fit.parameter_name(), "chi2", "dof"], inputs) {
+            return true;
+        }
+        inputs.extend(fit.observations_with_pins().map(whole));
+        for (expr, binder) in fit.output_expressions(member) {
+            reads(expr, binder.as_slice(), inputs);
+        }
+    } else if let Some(obs) = resolved.observables.get(name) {
         for stage in &obs.stages {
             let paths: &[Path] = match &stage.node {
                 Stage::Conditioned { requires, .. } => requires,

@@ -959,6 +959,27 @@ impl FitDecl {
             })
             .flatten()
     }
+
+    /// The offset is evaluated outside the fitted coordinate's scope. Each view reads
+    /// only its own emissions, but every view uses the same fitted inputs and offset.
+    pub fn output_expressions<'a>(
+        &'a self,
+        member: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a Expr, Option<&'a str>)> {
+        let view = self.clauses.iter().find_map(|clause| match &clause.node {
+            FitClause::View(id, labels) if Some(id.text.as_str()) == member => Some(labels),
+            _ => None,
+        });
+        let emissions = self.emissions().filter(move |e| {
+            member.is_none_or(|name| e.label.text == name)
+                || view.is_some_and(|labels| labels.iter().any(|id| id.text == e.label.text))
+        });
+        self.offset
+            .iter()
+            .map(|expr| (expr, None))
+            .chain(emissions.map(|e| (&e.expr, Some(self.parameter_name()))))
+    }
+
     pub fn parameter_name(&self) -> &str {
         self.binder.as_ref().map_or("q", |id| &id.text)
     }

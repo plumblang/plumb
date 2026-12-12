@@ -13,6 +13,7 @@ mod data_cache;
 mod data_formats;
 mod docs;
 mod examples;
+mod fit_lineage;
 mod gls;
 mod hubble_scopes;
 mod includes_double_count;

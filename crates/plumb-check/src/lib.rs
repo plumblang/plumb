@@ -1220,17 +1220,18 @@ fn discharged_premises(
 }
 
 fn upstream_evidence<'a>(
+    program: &ElaboratedProgram,
+    name: &str,
+    compare: Option<&plumb_syntax::ir::ResolvedCompare>,
+    factors: &plumb_evaluate::compare::Factors,
     deps: impl IntoIterator<Item = &'a String>,
     findings: &BTreeMap<String, Finding>,
 ) -> (AssumptionLedger, Option<(String, &'static str)>) {
-    let mut upstream_ledger = AssumptionLedger::default();
     let mut blocker: Option<(String, &'static str)> = None;
-    for dep in deps {
-        let state = match findings.get(dep) {
-            Some(prev) => {
-                upstream_ledger.extend_from(&prev.assumptions);
-                upstream_state(&prev.disposition)
-            }
+    let upstream = deps.into_iter().filter_map(|dep| {
+        let previous = findings.get(dep);
+        let state = match previous {
+            Some(prev) => upstream_state(&prev.disposition),
             None => Some("has not been evaluated"),
         };
         if blocker.is_none()
@@ -1238,8 +1239,11 @@ fn upstream_evidence<'a>(
         {
             blocker = Some((dep.clone(), state));
         }
-    }
-    (upstream_ledger, blocker)
+        previous
+    });
+    let ledger =
+        plumb_evaluate::ledger::inherited_ledger(program, name, compare, factors, upstream);
+    (ledger, blocker)
 }
 
 fn blocked_upstream(
@@ -1287,8 +1291,14 @@ pub fn evaluate_obligations(
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
-        let (upstream_ledger, blocker) =
-            upstream_evidence(deps.get(name).into_iter().flatten(), &findings);
+        let (upstream_ledger, blocker) = upstream_evidence(
+            elaborated,
+            name,
+            None,
+            factors,
+            deps.get(name).into_iter().flatten(),
+            &findings,
+        );
         if let Some(blocker) = blocker {
             let mut ledger = own_obligation_ledger(elaborated, name);
             ledger.extend_from(&upstream_ledger);
@@ -1343,15 +1353,46 @@ pub fn evaluate_obligations(
         }
         finding.assumptions.extend_from(&upstream_ledger);
         record_discharges(elaborated, &findings, &mut finding.assumptions);
-        if elaborated.resolved.fits.contains_key(name) {
-            for factor in factors.values_mut().filter(|f| f.fit == *name) {
-                Arc::make_mut(factor).assumptions = finding.assumptions.clone();
-            }
+        if let Some(fit) = elaborated.resolved.fits.get(name) {
+            record_fit_evidence(elaborated, &fit.decl, &findings, &upstream_ledger, factors);
         }
         findings.insert(name.clone(), finding);
     }
 
     findings
+}
+
+fn record_fit_evidence(
+    program: &ElaboratedProgram,
+    fit: &plumb_syntax::ast::FitDecl,
+    findings: &BTreeMap<String, Finding>,
+    upstream: &AssumptionLedger,
+    factors: &mut plumb_evaluate::compare::Factors,
+) {
+    let name = &fit.name.text;
+    let mut selected = BTreeMap::new();
+    // A proof of one emission's premise may itself carry assumptions.
+    if !upstream.assumptions.is_empty() && fit.emissions().nth(1).is_some() {
+        let after = scope_predecessors(&program.resolved);
+        for (key, factor) in factors.iter() {
+            if factor.fit == *name && key != name {
+                let deps = predecessors(program, key, after.get(name));
+                let ledger = plumb_evaluate::ledger::inherited_ledger(
+                    program,
+                    key,
+                    None,
+                    factors,
+                    deps.iter().filter_map(|dep| findings.get(dep)),
+                );
+                selected.insert(key.clone(), ledger);
+            }
+        }
+    }
+    for (key, factor) in factors.iter_mut().filter(|(_, f)| f.fit == *name) {
+        let ledger = &mut Arc::make_mut(factor).assumptions;
+        ledger.extend_from(selected.get(key).unwrap_or(upstream));
+        record_discharges(program, findings, ledger);
+    }
 }
 
 /// Marks each premise of `ledger` whose discharging claim passed with the proof that discharged it.
@@ -1418,6 +1459,23 @@ pub fn obligation_plan(
     plan_for(elaborated, &elaborated.resolved.entry_obligations)
 }
 
+fn predecessors(
+    elaborated: &ElaboratedProgram,
+    name: &str,
+    after: Option<&Vec<String>>,
+) -> Vec<String> {
+    let mut list = after.cloned().unwrap_or_default();
+    for dep in derived_upstreams(elaborated, name)
+        .into_iter()
+        .chain(discharge_suppliers(elaborated, name))
+    {
+        if !list.contains(&dep) {
+            list.push(dep);
+        }
+    }
+    list
+}
+
 fn plan_for(
     elaborated: &ElaboratedProgram,
     entry_names: &BTreeSet<String>,
@@ -1432,15 +1490,7 @@ fn plan_for(
         if !needed.insert(name.clone()) {
             continue;
         }
-        let mut list = after.get(&name).cloned().unwrap_or_default();
-        for dep in derived_upstreams(elaborated, &name)
-            .into_iter()
-            .chain(discharge_suppliers(elaborated, &name))
-        {
-            if !list.contains(&dep) {
-                list.push(dep);
-            }
-        }
+        let list = predecessors(elaborated, &name, after.get(&name));
         let mut predecessors = list.clone();
         predecessors.extend(optional.remove(&name).into_iter().flatten());
         predecessors.sort();

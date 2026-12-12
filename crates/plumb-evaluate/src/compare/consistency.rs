@@ -4588,9 +4588,14 @@ fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
                 .iter()
                 .filter_map(|id| Some(kernel.p.assumptions.get(id)?.discharging_claim()?.dotted())),
         );
-        for finding in deps.iter().filter_map(|dep| findings.get(dep)) {
-            assumptions.extend(finding.assumptions.assumptions.keys().cloned());
-        }
+        let inherited = crate::ledger::inherited_ledger(
+            program,
+            &reduced.name,
+            Some(&reduced),
+            kernel.factors,
+            deps.iter().filter_map(|dep| findings.get(dep)),
+        );
+        assumptions.extend(inherited.assumptions.into_keys());
     }
     assumptions
 }

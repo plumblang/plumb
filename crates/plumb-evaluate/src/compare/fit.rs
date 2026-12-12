@@ -702,6 +702,17 @@ impl Kernel<'_> {
             .map(|v| p.observables.get(&v.dotted()).ok_or_else(axis_error))
             .collect::<Run<Vec<_>>>()?;
         self.gate_assets(&observed, &None)?;
+        if let Some(hit) = crate::graph::fit_calibration_overlap(self.prog, f) {
+            self.measures.extend(hit.measures);
+            return Err(Halt::Blocked(
+                RefusalReason::CircularCalibration,
+                None,
+                format!(
+                    "the offset or an emission of fit `{}` reuses {} from its observations or pins",
+                    f.name.text, hit.detail
+                ),
+            ));
+        }
         if let Some(hit) = detect_aliased_data_leaves(self.prog, self.cmp) {
             self.measures.extend(hit.measures);
             return Err(Halt::Blocked(

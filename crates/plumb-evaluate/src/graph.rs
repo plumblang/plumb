@@ -8,7 +8,7 @@ use crate::roles::{
 pub use identity::OverlapRefusal;
 pub use identity::audit_observation;
 use identity::{Identity, overlap};
-use plumb_syntax::ast::{Def, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
+use plumb_syntax::ast::{Def, Expr, ExprKind, FitDecl, Goal, Judge, NameUse, Path, Prop, Stage};
 use plumb_syntax::diag::{Code, Diagnostic, Label};
 use plumb_syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -66,6 +66,7 @@ impl Node {
 #[derive(Clone)]
 pub enum Target<'p> {
     Node(Node),
+    FitOutput(&'p FitDecl, Option<&'p str>),
     Artifact(&'p str),
     InlineTable(&'p str, Option<&'p str>),
     InlineRows(&'p str),
@@ -84,6 +85,7 @@ impl Target<'_> {
     fn node(self) -> Option<Node> {
         match self {
             Target::Node(n) => Some(n),
+            Target::FitOutput(fit, _) => Some(Node::Fit(fit.name.text.clone())),
             Target::InlineTable(name, _) => Some(Node::Table(name.into())),
             Target::Theory(t) => Some(Node::Theory(t.name.clone())),
             Target::Bridge(b) => Some(Node::Bridge(b.name.clone())),
@@ -192,8 +194,8 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
         Some(Target::Node(Node::Def(n.into())))
     } else if p.conventions.contains_key(n) {
         Some(Target::Node(Node::Convention(n.into())))
-    } else if let Some((k, _, _)) = p.fit_target(n) {
-        Some(Target::Node(Node::Fit(k.clone())))
+    } else if let Some((_, fit, member)) = p.fit_target(n) {
+        Some(Target::FitOutput(&fit.decl, member))
     } else if p.observables.contains_key(n) {
         Some(Target::Node(Node::Observable(n.into())))
     } else if p.claims.contains_key(n) || p.compares.contains_key(n) {
@@ -430,8 +432,8 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 _ => {}
             }
         }
-        if let Some(e) = &f.offset {
-            g.expr(p, &node, none, e, &[]);
+        for (expr, binder) in f.output_expressions(None) {
+            g.expr(p, &node, none, expr, binder.as_slice());
         }
         g.judges(p, &node, &f.judges, &[f.parameter_name(), "chi2", "dof"]);
     }
@@ -602,18 +604,23 @@ pub fn check_cycles(program: &ResolvedProgram) -> Vec<Diagnostic> {
 pub fn discharge_cycles(program: &ElaboratedProgram) -> Vec<Diagnostic> {
     let p = &program.resolved;
     let mut edges = structural_edges(p);
-    for (name, span) in p
+    for (name, node, span) in p
         .claims
         .iter()
-        .map(|(n, c)| (n, c.span))
-        .chain(p.compares.iter().map(|(n, c)| (n, c.span)))
+        .map(|(n, c)| (n, Node::Obligation(n.clone()), c.span))
+        .chain(
+            p.compares
+                .iter()
+                .map(|(n, c)| (n, Node::Obligation(n.clone()), c.span)),
+        )
+        .chain(
+            p.fits
+                .iter()
+                .map(|(n, f)| (n, Node::Fit(n.clone()), f.span)),
+        )
     {
         for supplier in crate::ledger::discharge_suppliers(program, name) {
-            edges.add(
-                &Node::Obligation(name.clone()),
-                Node::Obligation(supplier),
-                span,
-            );
+            edges.add(&node, Node::Obligation(supplier), span);
         }
     }
     cycles_in(edges)
@@ -1064,44 +1071,56 @@ fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut V
         });
     }
 }
+
+fn fit_input_steps<'p>(p: &'p ResolvedProgram, fit: &'p FitDecl, out: &mut Vec<Step<'p>>) {
+    use plumb_syntax::ast::FitClause;
+    for path in fit.observations_with_pins() {
+        if let Some(target) = resolve_global(p, &path.dotted()) {
+            out.push(Step {
+                target,
+                column: None,
+                counts: true,
+            });
+        }
+    }
+    let lex = Lexical::default();
+    for clause in &fit.clauses {
+        match &clause.node {
+            FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
+                for expr in [lo, hi] {
+                    expr_steps(p, expr, lex, &[], true, out);
+                }
+            }
+            FitClause::Projected {
+                rounding: Some(bound),
+                ..
+            }
+            | FitClause::Defect(bound) => expr_steps(p, bound, lex, &[], true, out),
+            _ => {}
+        }
+    }
+}
+
+fn fit_output_steps<'p>(
+    p: &'p ResolvedProgram,
+    fit: &'p FitDecl,
+    member: Option<&'p str>,
+    out: &mut Vec<Step<'p>>,
+) {
+    for (expr, binder) in fit.output_expressions(member) {
+        expr_steps(p, expr, Lexical::default(), binder.as_slice(), true, out);
+    }
+}
+
 fn obligation_steps<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
     name: &str,
     out: &mut Vec<Step<'p>>,
 ) {
-    if let Some(fit) = p.fits.get(name) {
-        for path in fit.decl.observations_with_pins() {
-            if let Some(target) = resolve_global(p, &path.dotted()) {
-                out.push(Step {
-                    target,
-                    column: None,
-                    counts: true,
-                });
-            }
-        }
-        let lex = Lexical::default();
-        if let Some(offset) = &fit.decl.offset {
-            expr_steps(p, offset, lex, &[], true, out);
-        }
-        for clause in &fit.decl.clauses {
-            use plumb_syntax::ast::FitClause;
-            match &clause.node {
-                FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
-                    for expr in [lo, hi] {
-                        expr_steps(p, expr, lex, &[], true, out);
-                    }
-                }
-                FitClause::Projected {
-                    rounding: Some(bound),
-                    ..
-                }
-                | FitClause::Defect(bound) => {
-                    expr_steps(p, bound, lex, &[], true, out);
-                }
-                _ => {}
-            }
-        }
+    if let Some((_, fit, member)) = p.fit_target(name) {
+        fit_input_steps(p, &fit.decl, out);
+        fit_output_steps(p, &fit.decl, member, out);
     } else if let Some(cmp) = p.compares.get(name) {
         compare_steps(p, program, cmp, out);
     } else if let Some(claim) = p.claims.get(name) {
@@ -1142,6 +1161,7 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
             format!("reduction:{r}.{a}")
         }
         Target::Reduction(r) => format!("reduction:{}", r.name),
+        Target::FitOutput(fit, member) => format!("output:{}:{member:?}", fit.name.text),
         Target::Node(Node::Fit(o)) => format!("fit:{o}"),
         Target::Node(Node::Obligation(o)) => format!("obligation:{o}"),
         Target::Condition(c) => format!("condition:{c}"),
@@ -1165,13 +1185,21 @@ fn children<'p>(
     let none = Lexical::default();
     let mut out = Vec::new();
     match target {
+        Target::FitOutput(fit, member) => {
+            out.push(Step {
+                target: Target::Node(Node::Fit(fit.name.text.clone())),
+                column: None,
+                counts: true,
+            });
+            fit_output_steps(p, fit, *member, &mut out);
+        }
         Target::Node(Node::Observable(o)) => {
             let Some(obs) = p.observables.get(o) else {
                 return out;
             };
-            if let Some((k, _, _)) = p.fit_target(o) {
+            if let Some((_, fit, member)) = p.fit_target(o) {
                 out.push(Step {
-                    target: Target::Node(Node::Fit(k.clone())),
+                    target: Target::FitOutput(&fit.decl, member),
                     column: None,
                     counts: true,
                 });
@@ -1290,9 +1318,8 @@ fn children<'p>(
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
             }
         }
-        Target::Node(Node::Fit(o) | Node::Obligation(o)) => {
-            obligation_steps(p, program, o, &mut out)
-        }
+        Target::Node(Node::Fit(o)) => fit_input_steps(p, &p.fits[o].decl, &mut out),
+        Target::Node(Node::Obligation(o)) => obligation_steps(p, program, o, &mut out),
         Target::Condition(c) => {
             let cond = &p.conditions[*c];
             let params: Vec<&str> = cond.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -1393,33 +1420,45 @@ pub(crate) fn prediction_guard<'p>(
 /// Claims and comparisons an obligation consumes through everything it reads: observable `value` and
 /// `derived from` lineage, defs, conventions, theory defs, bridges and `at` bindings.
 pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTreeSet<String> {
-    let p = &program.resolved;
-    let mut todo = Vec::new();
-    obligation_steps(p, Some(program), obligation, &mut todo);
-    upstreams(program, obligation, todo)
+    upstreams(program, obligation, None).into_keys().collect()
 }
 
 pub fn compare_upstreams(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> BTreeSet<String> {
-    let mut steps = Vec::new();
-    compare_steps(&program.resolved, Some(program), compare, &mut steps);
-    upstreams(program, &compare.name, steps)
+    upstreams(program, &compare.name, Some(compare))
+        .into_keys()
+        .collect()
 }
 
-fn upstreams<'p>(
-    program: &'p ElaboratedProgram,
+/// Schedule the fit once, but remember which projections supply the evidence.
+pub(super) fn upstreams(
+    program: &ElaboratedProgram,
     obligation: &str,
-    mut todo: Vec<Step<'p>>,
-) -> BTreeSet<String> {
+    compare: Option<&ResolvedCompare>,
+) -> BTreeMap<String, BTreeSet<String>> {
     let p = &program.resolved;
+    let mut todo = Vec::new();
+    if let Some(compare) = compare {
+        compare_steps(p, Some(program), compare, &mut todo);
+    } else {
+        obligation_steps(p, Some(program), obligation, &mut todo);
+    }
     let mut seen = BTreeSet::new();
-    let mut out = BTreeSet::new();
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     while let Some(step) = todo.pop() {
+        if let Target::FitOutput(fit, member) = &step.target {
+            let name = &fit.name.text;
+            if name != obligation {
+                let key = member.map_or_else(|| name.clone(), |id| format!("{name}.{id}"));
+                out.entry(name.clone()).or_default().insert(key);
+            }
+            continue;
+        }
         if let Target::Node(Node::Obligation(o) | Node::Fit(o)) = &step.target {
             if o != obligation {
-                out.insert(o.clone());
+                out.entry(o.clone()).or_default();
             }
             continue;
         }
@@ -1819,6 +1858,8 @@ impl<'p> Leaves<'p> {
         // A fixed input of a theoretical residual is not a measurement of that
         // input. Crossing back into a measurement restores empirical tracking.
         let empirical = match &step.target {
+            Target::FitOutput(..) => true,
+            Target::Node(Node::Fit(_)) => false,
             Target::Node(Node::Observable(o)) => {
                 self.p.observables[o].layer != plumb_syntax::ast::Layer::Prediction
             }
@@ -2029,6 +2070,26 @@ pub fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<Over
 
 pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {
     observed_leaves(program, name).digests()
+}
+
+/// GLS propagates the fitted coordinates' covariance. Reusing an input in
+/// an external coefficient or offset would silently treat that read as exact.
+pub(crate) fn fit_calibration_overlap(
+    program: &ElaboratedProgram,
+    fit: &FitDecl,
+) -> Option<OverlapRefusal> {
+    let mut steps = Vec::new();
+    fit_output_steps(&program.resolved, fit, None, &mut steps);
+    if steps.is_empty() {
+        return None;
+    }
+    let mut calibration = Leaves::new(program);
+    calibration.run(steps, |_| {});
+    let mut inputs = Leaves::new(program);
+    for path in fit.observations_with_pins() {
+        inputs.observable(&path.dotted(), |_| {});
+    }
+    overlap(program, &calibration.out, &inputs.out)
 }
 
 pub(crate) fn expr_data_leaves(

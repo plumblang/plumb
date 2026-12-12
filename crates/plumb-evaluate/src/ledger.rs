@@ -196,6 +196,9 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("obs:{name}")) {
                     return out;
                 }
+                if let Some((_, fit, member)) = p.fit_target(name) {
+                    return self.target(Target::FitOutput(&fit.decl, member));
+                }
                 let Some(obs) = p.observables.get(name) else {
                     return out;
                 };
@@ -377,16 +380,9 @@ impl<'p> Closure<'p> {
                             }
                         }
                     }
-                    for path in fit
-                        .observed
-                        .iter()
-                        .chain(fit.clauses.iter().filter_map(|c| match &c.node {
-                            plumb_syntax::ast::FitClause::Pin(_, p) => Some(p),
-                            _ => None,
-                        }))
-                    {
+                    for path in fit.observations_with_pins() {
                         if let Some(target) = resolve_global(p, &path.dotted()) {
-                            out.extend(self.target(target));
+                            out.push(Work::Target(target));
                         }
                     }
                     for clause in &fit.clauses {
@@ -462,9 +458,6 @@ impl<'p> Closure<'p> {
                             .map(String::from)
                             .to_vec(),
                     ));
-                    if let Some(e) = &fit.offset {
-                        out.push(Work::Expr(e, none, Vec::new()));
-                    }
                 } else if let Some(compare) = p.compares.get(name) {
                     out.push(Work::Compare(
                         compare,
@@ -617,6 +610,16 @@ impl<'p> Closure<'p> {
         let p = self.p;
         let none = Lexical::default();
         match target {
+            Target::FitOutput(fit, member) => {
+                if !self.first(format!("output:{}:{member:?}", fit.name.text)) {
+                    return Vec::new();
+                }
+                let mut out = vec![Work::Obligation(&fit.name.text)];
+                for (expr, binder) in fit.output_expressions(member) {
+                    out.push(Work::Expr(expr, none, binder.into_iter().collect()));
+                }
+                out
+            }
             Target::Node(Node::Fit(k)) => vec![Work::Obligation(&p.fits[&k].decl.name.text)],
             Target::Node(Node::Artifact(_) | Node::Table(_)) => Vec::new(),
             Target::Node(Node::Observable(o)) => p
@@ -865,9 +868,9 @@ pub fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<Strin
 }
 
 pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> AssumptionLedger {
-    if let Some(f) = elaborated.resolved.fits.get(name) {
+    if let Some((_, fit, member)) = elaborated.resolved.fit_target(name) {
         let mut closure = Closure::new(elaborated);
-        closure.run(Work::Obligation(&f.decl.name.text));
+        closure.run(Work::Target(Target::FitOutput(&fit.decl, member)));
         closure.ledger
     } else if let Some(claim) = elaborated.resolved.claims.get(name) {
         collect_claim_ledger(elaborated, claim)
@@ -876,4 +879,35 @@ pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> Assu
     } else {
         AssumptionLedger::default()
     }
+}
+
+/// A fit's finding covers every emitted axis. A consumer of one projection
+/// inherits the evidence of that projection, including the fit's common inputs.
+pub fn inherited_ledger<'a>(
+    program: &ElaboratedProgram,
+    name: &str,
+    compare: Option<&ResolvedCompare>,
+    factors: &crate::compare::Factors,
+    upstream: impl IntoIterator<Item = &'a plumb_domain::Finding>,
+) -> AssumptionLedger {
+    let projections = std::cell::LazyCell::new(|| crate::graph::upstreams(program, name, compare));
+    let mut ledger = AssumptionLedger::default();
+    for finding in upstream {
+        let id = &finding.obligation_id;
+        if factors.contains_key(id)
+            && let Some(keys) = projections.get(id)
+            && !keys.is_empty()
+        {
+            for key in keys {
+                ledger.extend_from(
+                    factors
+                        .get(key)
+                        .map_or(&finding.assumptions, |f| &f.assumptions),
+                );
+            }
+        } else {
+            ledger.extend_from(&finding.assumptions);
+        }
+    }
+    ledger
 }
