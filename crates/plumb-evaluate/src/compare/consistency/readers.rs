@@ -90,17 +90,29 @@ impl Reads {
         {
             return reads;
         }
-        // Active checks already match the audit domain. A named check in another
-        // frozen scope can restrict the other coordinates of this probe further.
+        // Active theory parameters already match the audit domain. Local role
+        // coordinates and the restrictions of unlinked checks are per comparison.
+        let active = program.resolved.audit_comparisons.contains(&compare.name);
+        let mut at = compare
+            .judges
+            .iter()
+            .flat_map(|judge| match &judge.node {
+                Judge::At(at) => at.as_slice(),
+                _ => &[],
+            })
+            .filter(|binding| {
+                !active
+                    || !theory
+                        .params
+                        .iter()
+                        .any(|p| p.name.text == binding.name.text)
+            })
+            .peekable();
         let local;
         let domain = if let Some(domain) = domain
-            && !program.resolved.audit_comparisons.contains(&compare.name)
-            && compare
-                .judges
-                .iter()
-                .any(|j| matches!(j.node, Judge::At(_)))
+            && at.peek().is_some()
         {
-            local = domain.for_comparison(program, theory, compare, goal.wanted());
+            local = domain.for_comparison(program, theory, at, goal.wanted());
             local.as_ref()
         } else {
             domain
@@ -225,11 +237,11 @@ impl<'a> ReaderDomain<'a> {
         Self::build(program, theory, fixed, wanted, &BTreeMap::new())
     }
 
-    fn for_comparison(
+    fn for_comparison<'b>(
         &self,
         program: &ElaboratedProgram,
         theory: &ResolvedTheory,
-        compare: &ResolvedCompare,
+        at: impl Iterator<Item = &'b plumb_syntax::ast::Binding>,
         wanted: &BTreeSet<&str>,
     ) -> Option<Self> {
         let ctx = Ctx::new(program);
@@ -237,15 +249,8 @@ impl<'a> ReaderDomain<'a> {
         let ev = Ev::root(&ctx, None, &unit);
         let value = |e| ev.real(e, &Env::new()).ok();
         let mut bindings = BTreeMap::new();
-        let at = compare.judges.iter().flat_map(|judge| match &judge.node {
-            Judge::At(at) => at.as_slice(),
-            _ => &[],
-        });
         for binding in at {
             let name = binding.name.text.as_str();
-            if !theory.params.iter().any(|p| p.name.text == name) {
-                continue;
-            }
             if let Some(fixed) = self.fixed.get(name) {
                 let point = value(fixed)?;
                 let (lo, hi) = match &binding.value {
@@ -271,7 +276,9 @@ impl<'a> ReaderDomain<'a> {
                 }
                 other => other.clone(),
             };
-            bindings.insert(name, bound);
+            if bindings.insert(name, bound).is_some() {
+                return None;
+            }
         }
         Self::build(program, theory, self.fixed, wanted, &bindings)
     }
@@ -353,7 +360,11 @@ impl Slice {
             let (lo, hi) = p.bounds.clone()?;
             Some((name, BindingValue::Interval { lo, hi }))
         });
-        let params = Parameters::read_bindings(&ev, Some(theory), bindings).ok()?;
+        let local = at
+            .iter()
+            .filter(|(name, _)| !theory.params.iter().any(|p| p.name.text == **name))
+            .map(|(&name, value)| (name, value.clone()));
+        let params = Parameters::read_bindings(&ev, Some(theory), bindings.chain(local)).ok()?;
         let outer = params.outer.clone();
         let mut domain = Self {
             conditioned,
@@ -686,7 +697,13 @@ impl Slice {
             }
             // A nonconstant exact polynomial varies on every independent box with interior.
             if let Some(poly) = prediction.evaluate(&globals, body) {
-                live.extend(poly.0.keys().flatten().map(|(i, _)| *i as usize));
+                live.extend(
+                    poly.0
+                        .keys()
+                        .flatten()
+                        .map(|(i, _)| *i as usize)
+                        .filter(|i| possible.contains(i)),
+                );
                 continue;
             }
             let fallback: BTreeSet<_> = producer
@@ -862,7 +879,10 @@ impl Row<'_> {
                     .arm
                     .binders
                     .iter()
-                    .filter(|b| !fallback.contains(&b.span))
+                    .filter(|b| {
+                        !fallback.contains(&b.span)
+                            || !self.theory.params.iter().any(|p| p.name.text == b.text)
+                    })
                     .map(|b| b.text.clone());
                 effective_parameters(
                     &program.resolved,
