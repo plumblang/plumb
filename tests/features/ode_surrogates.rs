@@ -896,6 +896,41 @@ fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
     }
 }
 
+#[test]
+fn certified_time_binds_inside_the_parameters_even_when_their_names_repeat() {
+    let report = report(
+        r#"
+assumption numeric.clock: NumericalApproximation "The solution is the time."
+  states forall t in [0,1], ode t in [0,1] { y' = 1 from 0 approx t }
+    residual <= 1e-6, error <= 1e-6
+claim proof discharges numeric.clock by ode_residual
+claim wrong: numeric.clock.y(1,0) < 0.1 by ode_enclosure
+claim right: numeric.clock.y(1,0) > 0.9 by ode_enclosure
+claim outside: numeric.clock.y(0,2) < 0.1 by ode_enclosure
+
+assumption numeric.mix: NumericalApproximation "Only the last p and the ODE time are visible."
+  states forall p in [0,1], forall t in [0,1], forall p in [0,1],
+    ode t in [0,1] { y' = 1 from 10*p approx (let t = t + 10*p in (let p = t in p)) }
+    residual <= 1e-6, error <= 1e-6
+claim mix_proof discharges numeric.mix by ode_residual
+claim swapped: forall t in [0.2,0.25], forall p in [0.8,0.9],
+  2.7 < numeric.mix.y(p,0,0,t) < 3.5 by ode_enclosure
+claim captured: forall t in [0.2,0.25], forall p in [0.8,0.9],
+  numeric.mix.y(p,0,0,t) < 2.6 by ode_enclosure
+claim hidden: numeric.mix.y(0,2,0,0) < 0.1 by ode_enclosure
+"#,
+    );
+    for name in ["proof", "mix_proof", "right", "swapped"] {
+        expect(&report, name, "conditional_result");
+    }
+    for name in ["wrong", "captured"] {
+        expect(&report, name, "conflict");
+    }
+    for name in ["outside", "hidden"] {
+        refused(&report, name, RefusalReason::DomainViolation);
+    }
+}
+
 const RENAMED_READS: &str = r#"
 claim survival_beyond_shadowed_bound: forall decay_error in [0, 0], 0.4723 < numeric.decay_surrogate.y(1, 0.75)
   by ode_enclosure

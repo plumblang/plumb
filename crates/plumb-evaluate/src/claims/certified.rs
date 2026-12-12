@@ -36,6 +36,17 @@ struct Reading<'o> {
     error: &'o Expr,
 }
 
+// Argument zero is time, but the ODE binds it inside all the parameter quantifiers.
+fn coordinates<'a>(
+    read: &'a CertifiedState<'_>,
+) -> impl DoubleEndedIterator<Item = (usize, &'a str)> {
+    read.params
+        .iter()
+        .enumerate()
+        .map(|(i, (var, _))| (i + 1, var.text.as_str()))
+        .chain([(0, read.ode.var.text.as_str())])
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn ode_enclosure(&self, measures: &mut Measures) -> Disposition {
         let Goal::Prop(goal) = &self.claim.goal else {
@@ -245,9 +256,7 @@ impl Tube<'_, '_> {
         }
         let at = self.time(&name, &time.value, binders)?;
         let readings = self.pieces(read.ode, read.state, &at, &name)?;
-        let own: Vec<&str> = std::iter::once(read.ode.var.text.as_str())
-            .chain(read.params.iter().map(|(var, _)| var.text.as_str()))
-            .collect();
+        let own: Vec<_> = coordinates(read).map(|(_, var)| var).collect();
         let mut captured = None;
         let mut capture = |path: &Path, _: Option<&str>| {
             if let [segment] = path.segments.as_slice()
@@ -290,11 +299,9 @@ impl Tube<'_, '_> {
             };
             let offset = self.offset(key, reading.error, read.state, span);
             let mut value = reading.surrogate.clone();
-            let names =
-                std::iter::once(&read.ode.var).chain(read.params.iter().map(|(var, _)| *var));
-            for (i, var) in names.enumerate().collect::<Vec<_>>().into_iter().rev() {
+            for (i, var) in coordinates(read).rev() {
                 value = let_in(
-                    local(var.text.clone()),
+                    local(var.to_owned()),
                     name_expr(format!("@arg{i}"), span),
                     value,
                 );
