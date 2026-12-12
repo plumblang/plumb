@@ -217,7 +217,7 @@ pub fn check_audit_dimensions(
         &mut memo,
     );
     for (name, expr) in fixed.iter().chain(witness) {
-        if let Some(Bind::Val(want)) = Typer::theory_param(theory, name) {
+        if let Some(Bind::Val(want)) = typer.theory_param(theory, name) {
             typer.expect_dim(
                 expr,
                 &want,
