@@ -1076,20 +1076,18 @@ pub(super) fn summarize(
         .flat_map(|level| &level.without)
         .map(|grant| symbol_id(p, &grant.dotted()))
         .collect();
-    let routing_by_block: BTreeMap<_, _> = p
+    let routing_by_scope: BTreeMap<_, _> = p
         .active_scopes()
-        .flat_map(|member| {
-            member.entries.iter().filter_map(move |entry| {
-                let ScopeEntry::AuditBlock { name, observed, .. } = &entry.node else {
-                    return None;
-                };
-                let roots: Vec<_> = observed.iter().map(Path::dotted).collect();
-                let roots: Vec<_> = roots.iter().map(String::as_str).collect();
-                Some((
-                    member.block_id(&name.text),
-                    routing_premises(program, &member.name, &roots),
-                ))
-            })
+        .map(|member| {
+            let by_block: BTreeMap<_, _> = selected
+                .in_scope(member)
+                .map(|id| {
+                    let roots: Vec<_> = p.compares[id].observed.iter().map(Path::dotted).collect();
+                    let roots: Vec<_> = roots.iter().map(String::as_str).collect();
+                    (id, routing_premises(program, &member.name, &roots))
+                })
+                .collect();
+            (member.name.as_str(), by_block)
         })
         .collect();
     // Baseline grants priced on a replay that discharges premises and routes the baseline itself.
@@ -1105,9 +1103,9 @@ pub(super) fn summarize(
         .map(|base| {
             let mut replay = program.clone();
             replay.resolved.audit_theory = Some(base.name.clone());
-            for id in p.active_scopes().flat_map(scope_blocks) {
-                let compare = baseline_block(&p.compares[&id], theory, base);
-                replay.resolved.compares.insert(id, compare);
+            for &id in selected.effective.keys() {
+                let compare = baseline_block(&p.compares[id], theory, base);
+                replay.resolved.compares.insert(id.to_owned(), compare);
             }
             let plan = super::plan_for(&replay, &super::audit::scope_obligations(&replay.resolved));
             super::assign_fit_scopes(&mut replay.resolved, &plan);
@@ -1126,11 +1124,12 @@ pub(super) fn summarize(
                 })
                 .cloned()
                 .collect();
-            let routing_only: BTreeSet<_> = replay
-                .resolved
-                .active_scopes()
-                .flat_map(scope_blocks)
-                .filter(|id| !replay.resolved.backend_point && !consumed.contains(id))
+            let routing_only: BTreeSet<_> = selected
+                .effective
+                .keys()
+                .copied()
+                .filter(|id| !replay.resolved.backend_point && !consumed.contains(*id))
+                .map(str::to_owned)
                 .collect();
             let fresh = crate::module_cache::Seeds::default();
             let seeds = if plan.0.iter().any(|id| p.fits.contains_key(id)) {
@@ -1165,18 +1164,21 @@ pub(super) fn summarize(
             (base.name.clone(), (replay, replayed, routes))
         })
         .collect();
-    let grants = |scope: &ResolvedScope, t: &ResolvedTheory, selected: bool| {
+    let grants = |scope: &ResolvedScope, t: &ResolvedTheory, is_candidate: bool| {
         let mut grants = BTreeSet::new();
         let mut candidate = BTreeSet::new();
-        let routing: BTreeSet<_> = scope_blocks(scope)
-            .flat_map(|id| routing_by_block[&id].iter().flatten())
+        let routing_by_block = &routing_by_scope[scope.name.as_str()];
+        let routing: BTreeSet<_> = routing_by_block
+            .values()
+            .flatten()
+            .flatten()
             .map(|name| symbol_id(p, name))
             .collect();
         let mut record = |path: &Path, authorized: bool| {
             let name = path.dotted();
             if p.assumptions.contains_key(&name) {
                 let id = symbol_id(p, &name);
-                if selected && p.candidate_grants.contains_key(&path.span) {
+                if is_candidate && p.candidate_grants.contains_key(&path.span) {
                     candidate.insert(id.clone());
                 }
                 if authorized {
@@ -1191,7 +1193,7 @@ pub(super) fn summarize(
                 theory_grant_authorized(p, &[scope], grant, theory_auth),
             );
         }
-        if selected || !withdrawals.is_empty() || !routing.is_empty() {
+        if is_candidate || !withdrawals.is_empty() || !routing.is_empty() {
             for grant in theory_bridge_grants(program, t) {
                 let id = symbol_id(p, &grant.dotted());
                 record(
@@ -1202,28 +1204,29 @@ pub(super) fn summarize(
             }
         }
         let mut rule_grants = BTreeSet::new();
-        for id in scope_blocks(scope) {
+        for id in selected.in_scope(scope) {
             // Price a baseline premise even when dropping it routes the candidate to another tier.
             let unplayed;
-            let (pricing_program, compare, proof_findings) = if selected || t.name == theory.name {
-                (program, block(p, routed, &id), Some(findings))
-            } else if let Some((replay, replayed, routes)) = baseline_replays.get(&t.name) {
-                (
-                    replay,
-                    block(&replay.resolved, routes, &id),
-                    Some(&replayed.findings),
-                )
-            } else {
-                unplayed = baseline_block(&p.compares[&id], theory, t);
-                (program, &unplayed, None)
-            };
+            let (pricing_program, compare, proof_findings) =
+                if is_candidate || t.name == theory.name {
+                    (program, selected.effective[id], Some(findings))
+                } else if let Some((replay, replayed, routes)) = baseline_replays.get(&t.name) {
+                    (
+                        replay,
+                        block(&replay.resolved, routes, id),
+                        Some(&replayed.findings),
+                    )
+                } else {
+                    unplayed = baseline_block(&p.compares[id], theory, t);
+                    (program, &unplayed, None)
+                };
             let plan = compare_plan(&pricing_program.resolved, Some(pricing_program), compare);
             let with_proofs = proof_findings.map_or_else(
                 || std::borrow::Cow::Borrowed(compare),
                 |findings| super::with_discharged_premises(pricing_program, compare, findings),
             );
             let premises = conditioning_premises(pricing_program, &with_proofs);
-            for required in &routing_by_block[&id] {
+            for required in &routing_by_block[id] {
                 rule_grants.extend(routing_rule_grants(
                     pricing_program,
                     t,

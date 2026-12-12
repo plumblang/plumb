@@ -182,3 +182,92 @@ scope frozen { baseline reference check late }
     assert!(baseline.conflict_core.is_empty());
     assert_eq!(baseline.possible_core, ["b".to_owned()].into());
 }
+
+#[test]
+fn the_price_includes_only_grants_of_the_selected_checks_in_each_scope() {
+    use plumb::domain::AdmissionStatus;
+    let library = r#"
+assumption regime.base: RegimeApproximation
+assumption regime.control: RegimeApproximation
+role signal
+role other
+measurement a: other = 0 +- 1
+measurement b: signal = 6 +- 1
+theory reference {
+  predict signal = 6 assuming regime.base
+  predict other = 0 assuming regime.control
+}
+theory proposal extends reference { x in [0,8] predict signal = x }
+theory control { predict other = 0 }
+compare extra: a ~ control accept chi2 <= 1 by consistency_graph
+compare probe: b ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen {
+  baseline reference
+  limit price <= 1
+  check extra
+  check probe
+}
+"#;
+    for check in ["check probe", "check right: b accept chi2 <= 1"] {
+        let source = library.replace("check probe", check);
+        for (replacement, dropped, admission) in [
+            ("x", 1, AdmissionStatus::Rejected),
+            ("x assuming regime.base", 0, AdmissionStatus::WithinLimits),
+        ] {
+            let library = source.replace("signal = x", &format!("signal = {replacement}"));
+            let summary = audit(&library, "", None).audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+            assert_eq!(summary.complexity.dropped_assumptions, dropped);
+            assert_eq!(summary.complexity.price, 1 + dropped);
+            assert_eq!(summary.study_admission.status, admission);
+            let linked = library.replace(
+                &format!("  {check}\n"),
+                &format!("  share witness with companion\n}}\nscope companion {{\n  baseline reference\n  limit price <= 1\n  {check}\n"),
+            );
+            let summary = audit(&linked, "", None).audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+            assert_eq!(summary.complexity.dropped_assumptions, 0);
+            let limits = summary.study_admission.limits;
+            assert_eq!(
+                limits
+                    .iter()
+                    .find(|l| l.scope == "companion")
+                    .unwrap()
+                    .actual,
+                1 + dropped
+            );
+            assert_eq!(summary.study_admission.status, admission);
+        }
+    }
+}
+
+#[test]
+fn a_named_baseline_grant_requires_its_own_prerequisite_to_pass() {
+    let library = r#"
+assumption regime.base: RegimeApproximation
+assumption math.identity: MathematicalPremise states 1 == 1
+role anchor
+role raw
+role summary
+measurement a: anchor = 6 +- 1
+measurement b: summary = 1 +- 1
+theory reference { predict anchor = 0 predict raw = 1 }
+theory proposal extends reference { predict anchor = 6 predict summary = 1 }
+rule conversion: (raw) -> summary requires math.identity grants regime.base = raw
+claim identity: 1 == 1 discharges math.identity by exact_rational
+compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
+compare result: b ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen {
+  baseline reference
+  check probe
+  check identity after probe
+  check result after probe
+}
+"#;
+    for (prediction, dropped) in [(0, 0), (6, 1)] {
+        let source = library.replace("anchor = 0", &format!("anchor = {prediction}"));
+        let summary = audit(&source, "", None).audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert_eq!(summary.complexity.dropped_assumptions, dropped);
+    }
+}
