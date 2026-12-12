@@ -28,7 +28,11 @@ pub(super) fn register(
         let rows = metadata.entry(symbol_id(p, release)).or_default();
         let mut seen = BTreeSet::new();
         for item in &a.items {
-            if !seen.insert(&item.id) || rows.get(&item.id).is_some_and(|old| old != item) {
+            if !seen.insert(&item.id)
+                || rows
+                    .get(&item.id)
+                    .is_some_and(|old| !p.same_axis_row(old, item))
+            {
                 report(
                     Code::ReleaseRowConflict,
                     r.span,

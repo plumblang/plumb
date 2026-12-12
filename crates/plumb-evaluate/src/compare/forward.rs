@@ -1404,7 +1404,7 @@ impl<'a> Kernel<'a> {
             let labels: Vec<_> = axis.items.iter().map(|i| &i.id).collect();
             if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
                 && let Some((reference, _)) = reference
-                && reference.items != axis.items
+                && !self.p.same_axis_rows(reference, axis)
             {
                 return Err(Halt::Blocked(
                     RefusalReason::AxisMismatch,

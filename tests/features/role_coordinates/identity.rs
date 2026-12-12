@@ -113,3 +113,85 @@ theory model {{ predict demo.length(z, R) = z * 1 m }}
         );
     }
 }
+
+fn axis_refusal(report: &Report, ids: &[&str]) {
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for id in ids {
+        let f = &report.findings[*id];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+    }
+}
+
+#[test]
+fn observed_and_predicted_axes_resolve_in_their_own_modules() {
+    let observer = r#"
+role epoch.redshift
+role demo.length: m
+artifact samples: Axes from "axis.json" coordinates (z: epoch.redshift)
+measurement observed: Vector[samples, m] { value 0.5 m noise gaussian(sigma = 1 m) }
+"#;
+    let src = r#"
+import observer (observed, demo.length, epoch.redshift as Z)
+role epoch.scale_factor
+artifact predicted: Axes from "axis.json" coordinates (z: Z)
+prediction reference: Vector[predicted, m] { value 0.5 m derived from benchmark.reference }
+compare point: observed ~ reference accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed ~ reference accept chi2 <= 1 by bounded_gaussian
+"#;
+    let run = |entry: &str| run_modules(entry, ["z=1/2", "z=3"], &[("observer", observer)]);
+    let ids = ["point", "bound"];
+    score(&run(src), &ids, "compared", "0");
+    score(&run(&src.replace("0.5 m", "3 m")), &ids, "conflict", "25/2");
+    axis_refusal(
+        &run(&src.replace("(z: Z)", "(z: epoch.scale_factor)")),
+        &ids,
+    );
+    let shadowed = src
+        .replace("observed, demo.length, ", "observed, ")
+        .replace("role epoch.scale_factor", "role demo.length: m");
+    diagnostic(
+        &run(&shadowed),
+        Code::RoleMismatch,
+        "to match the observation",
+    );
+}
+
+#[test]
+fn shared_release_rows_compare_roles_within_the_defining_module() {
+    let observer = r#"
+role epoch.redshift
+role demo.length: m
+release survey: "The complete observation"
+artifact samples: Axes from "axis.json" release survey coordinates (z: epoch.redshift)
+measurement observed: Vector[samples, m] { value 0.5 m noise gaussian(sigma = 1 m) }
+"#;
+    let src = r#"
+import observer (observed, survey as shared_release, demo.length, epoch.redshift as Z)
+role epoch.scale_factor
+artifact projection: Axes from "axis.json" release shared_release coordinates (z: Z)
+theory model { predict demo.length = 0.5 m }
+compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let run = |entry: &str| run_modules(entry, ["z=1/2", "z=3"], &[("observer", observer)]);
+    score(&run(src), &["point"], "compared", "0");
+    score(
+        &run(&src.replace("0.5 m", "3 m")),
+        &["point"],
+        "conflict",
+        "25/2",
+    );
+    diagnostic(
+        &run(&src.replace("(z: Z)", "(z: epoch.scale_factor)")),
+        Code::ReleaseRowConflict,
+        "inconsistent release row",
+    );
+}
