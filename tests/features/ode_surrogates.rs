@@ -273,6 +273,44 @@ claim hidden_pole:
 }
 
 #[test]
+fn an_inconclusive_start_refines_the_parameter_face_and_keeps_the_carry() {
+    let report = report(
+        r#"
+claim initial_width: forall p in [0,0.5],
+  ode t in [0,1] { y' = 1e8*((t+p)^6-y) from p^6 approx (t+p)^6 }
+  residual <= 46, error <= 1e-6 by ode_residual
+claim wrong_start: forall p in [0,0.5],
+  ode t in [0,1] { y' = 1e8*((t+p)^6-y) from p^6 + (p-0.25)^2*1e-4 approx (t+p)^6 }
+  residual <= 46, error <= 1e-6 by ode_residual
+claim tight: forall p in [0,0.5],
+  ode t in [0,1] { y' = 1e8*((t+p)^6-y) from p^6 within 1e-6 approx (t+p)^6 }
+  residual <= 46, error <= 1e-6 by ode_residual
+claim pole: forall p in [0,0.5],
+  ode t in [0,1] { y' = 1e8*((t+p)^6-y) from p^6 + 0/(p-0.125) approx (t+p)^6 }
+  residual <= 46, error <= 1e-6 by ode_residual
+claim knot: forall p in [0,0.5],
+  ode t in [0,1] { y' = 1e8*((t+p)^6-y) from p^6 }
+  on [0,0.5] { y approx (t+p)^6 } residual <= 6, error <= 1e-3
+  on [0.5,1] { y approx (t+p)^6 } residual <= 46, error <= 1e-6 by ode_residual
+"#,
+    );
+    expect(&report, "initial_width", "conditional_result");
+    let measures = &report.findings["initial_width"].measures;
+    assert_eq!(measures["residual.y.hi"], "729/16");
+    assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("1e-6").unwrap());
+    assert!(measures["cells"].parse::<usize>().unwrap() > 1);
+    expect(&report, "knot", "conditional_result");
+    let pieces = &report.findings["knot"].measures;
+    assert_eq!(pieces["piece.0.cells"], "1");
+    assert!(pieces["piece.1.cells"].parse::<usize>().unwrap() > 1);
+    expect(&report, "wrong_start", "conflict");
+    assert!(detail(&report, "wrong_start").contains("initial value"));
+    refused(&report, "pole", RefusalReason::DomainViolation);
+    too_loose(&report, "tight");
+    assert_eq!(report.findings["tight"].measures["cells"], "1");
+}
+
+#[test]
 fn residual_refinement_follows_variation_in_time_or_in_a_parameter() {
     let report = report(
         r#"

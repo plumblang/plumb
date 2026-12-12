@@ -150,6 +150,13 @@ struct PieceBounds {
 
 type Cell = Vec<Interval>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Split {
+    Widest,
+    Prefer(usize),
+    Start,
+}
+
 struct Along {
     models: Option<Vec<TaylorModel>>,
     ranges: Option<Vec<Interval>>,
@@ -318,20 +325,15 @@ impl OdeCertificate {
         meet(tm, iv)
     }
 
-    fn split(
-        &self,
-        cell: &[Interval],
-        domain: &[(Q, Q)],
-        preferred: Option<usize>,
-    ) -> (Cell, Cell) {
+    fn split(&self, cell: &[Interval], domain: &[(Q, Q)], split: Split) -> (Cell, Cell) {
         let (mut widest, mut best) = (0, q_zero());
         for (i, (x, (lo, hi))) in cell.iter().zip(domain).enumerate() {
-            // A point axis never splits. Time always has positive length.
-            if lo == hi {
+            // Time has no width on the initial or knot face.
+            if lo == hi || (i == 0 && split == Split::Start) {
                 continue;
             }
             let mut width = x.width() / (hi - lo);
-            if preferred == Some(i) {
+            if split == Split::Prefer(i) {
                 // Give this axis four bisections' head start so other axes still shrink.
                 width *= q_int(16);
             }
@@ -497,6 +499,7 @@ impl OdeCertificate {
         face[0] = Interval::point(piece.span.0.clone());
         let point = self.point(&face);
         let mut bounds = Vec::new();
+        let mut can_refine = face[1..].iter().any(|axis| !axis.is_point());
         for (i, (state, d)) in self.states.iter().zip(&piece.starts).enumerate() {
             let at_point = d.interval_with(&self.intervals(&point, &[]));
             if let Some(value) = &at_point {
@@ -535,7 +538,14 @@ impl OdeCertificate {
                 }
                 return Ok(None);
             };
+            can_refine &=
+                at_point.is_some_and(|value| upper_abs(&value) + &carry[i] < piece.delta[i]);
             bounds.push(upper_abs(&range) + &carry[i]);
+        }
+        // A wide face can miss the strict tube test even with an exact residual.
+        // The midpoint only requests subdivision; both children must certify.
+        if can_refine && bounds.iter().zip(&piece.delta).any(|(b, d)| b >= d) {
+            return Ok(None);
         }
         Ok(Some(bounds))
     }
@@ -648,7 +658,7 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let (a, b) = self.split(&cell, &domain, None);
+                    let (a, b) = self.split(&cell, &domain, Split::Widest);
                     stack.extend([b, a]);
                     continue;
                 };
@@ -671,7 +681,10 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let (a, b) = self.split(&cell, &domain, along.residual_axis(piece, &ranges));
+                    let split = along
+                        .residual_axis(piece, &ranges)
+                        .map_or(Split::Widest, Split::Prefer);
+                    let (a, b) = self.split(&cell, &domain, split);
                     stack.extend([b, a]);
                     continue;
                 }
@@ -682,7 +695,7 @@ impl OdeCertificate {
                             self.describe(&point)
                         )));
                     }
-                    let (a, b) = self.split(&cell, &domain, None);
+                    let (a, b) = self.split(&cell, &domain, Split::Widest);
                     stack.extend([b, a]);
                     continue;
                 };
@@ -690,7 +703,7 @@ impl OdeCertificate {
                     match self.start(k, &cell, carry)? {
                         Some(bounds) => Some(bounds),
                         None => {
-                            let (a, b) = self.split(&cell, &domain, None);
+                            let (a, b) = self.split(&cell, &domain, Split::Start);
                             stack.extend([b, a]);
                             continue;
                         }
@@ -744,7 +757,7 @@ impl OdeCertificate {
                 if !steep.is_empty() {
                     refining = true;
                     for a in steep {
-                        let (lower, upper) = self.split(&a.cell, &domain, None);
+                        let (lower, upper) = self.split(&a.cell, &domain, Split::Widest);
                         stack.extend([upper, lower]);
                     }
                     continue;
