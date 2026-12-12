@@ -155,7 +155,6 @@ impl<'a> Kernel<'a> {
                     "interval_membership",
                     real_value(&relative),
                     &run.unit,
-                    None,
                 );
                 record.conditioning.push_str(&format!(
                     ";published_interval(lower={},upper={},level={},assuming={construction})",
@@ -267,14 +266,8 @@ impl<'a> Kernel<'a> {
         let pass_exists = inner_lo.is_negative() || (inner_lo.is_zero() && !shift.open);
         let conflict_exists = residual.lo() + &shift.inner > q_zero();
         Ok(if excess.hi() <= q_zero() {
-            let mut record = self.record(
-                runs,
-                model,
-                "predicted",
-                real_value(&predicted),
-                &run.unit,
-                None,
-            );
+            let mut record =
+                self.record(runs, model, "predicted", real_value(&predicted), &run.unit);
             record.conditioning.push_str(&format!(
                 ";published_limit(confidence={})",
                 real_value(confidence)

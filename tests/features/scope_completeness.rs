@@ -185,6 +185,16 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
     );
     assert_eq!(bounds(&pass, "frozen::q_dmap", "q_dmap").hi, q_int(8));
     assert!(markdown(&pass).contains("q_dmap ≤ 8 — passed"));
+    let looser = tension("4", "9");
+    assert_eq!(status(&looser), AuditStatus::Consistent);
+    assert_eq!(
+        pass.findings["frozen::global_joint"].comparison_inputs,
+        looser.findings["frozen::global_joint"].comparison_inputs
+    );
+    assert_ne!(
+        pass.findings["frozen::q_dmap"].comparison_inputs,
+        looser.findings["frozen::q_dmap"].comparison_inputs
+    );
     let conflict = tension("4", "7");
     assert_eq!(status(&conflict), AuditStatus::Contradicted);
     for block in ["left", "right", "global_joint"] {

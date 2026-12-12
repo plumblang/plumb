@@ -13,8 +13,8 @@ test = false
 doctest = false
 
 [dependencies]
-num-bigint.workspace = true
-num-rational.workspace = true
+num-bigint = { workspace = true, features = ["serde"] }
+num-rational = { workspace = true, features = ["serde"] }
 num-traits.workspace = true
 plumb-domain.workspace = true
 plumb-syntax.workspace = true

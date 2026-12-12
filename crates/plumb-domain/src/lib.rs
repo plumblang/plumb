@@ -22,10 +22,11 @@ pub use provenance::{ArtifactProvenance, ProvenanceFile};
 pub use store::ArtifactStore;
 pub use verdict::{
     Accommodation, AdmissionStatus, AssumptionHittingSets, AttemptEnvelope, AuditBody, AuditStatus,
-    AuditSummary, AuditUncertainty, BaselineAssessment, ComparisonRecord, ComparisonVerdict,
-    Complexity, ConflictKind, CoverageMatrix, Degeneracy, Disposition, DomainKind, EmpiricalResult,
-    EvidenceMethod, ExclusionReason, ExecutionState, Finding, LimitMetric, NextAction,
-    ObligationId, Outcome, ParameterBounds, PredictiveSurplus, PremiseAdmissibility, Receipt,
-    RefusalReason, ScopeCoverage, ScopeId, ScopeNote, StudyAdmission, StudyLimit, SurplusStatus,
-    SystematicsAssessment, SystematicsEvidence, TestedDomain, UnassessedReason, UnresolvedReason,
+    AuditSummary, AuditUncertainty, BaselineAssessment, ComparisonInputs, ComparisonRecord,
+    ComparisonVerdict, Complexity, ConflictKind, CoverageMatrix, Degeneracy, Disposition,
+    DomainKind, EmpiricalResult, EvidenceMethod, ExclusionReason, ExecutionState, Finding,
+    LimitMetric, NextAction, ObligationId, Outcome, ParameterBounds, PredictiveSurplus,
+    PremiseAdmissibility, Receipt, RefusalReason, ScopeCoverage, ScopeId, ScopeNote,
+    StudyAdmission, StudyLimit, SurplusStatus, SystematicsAssessment, SystematicsEvidence,
+    TestedDomain, UnassessedReason, UnresolvedReason,
 };

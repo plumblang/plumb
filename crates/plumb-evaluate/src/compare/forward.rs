@@ -1822,9 +1822,13 @@ impl<'a> Kernel<'a> {
                 ));
             }
             let run = self.forward_stages(ctx, u, observed, &done)?;
+            self.inputs.capture(self.prog, u, &run, true);
             done.insert(u.name.clone(), run);
         }
         let run = self.forward_stages(ctx, obs, observed, &done)?;
+        let empirical =
+            observed || obs.layer != Layer::Prediction || self.cmp.model_name() != obs.name;
+        self.inputs.capture(self.prog, obs, &run, empirical);
         if !observed && matches!(run.noise, Noise::PublishedInterval(_)) {
             return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(obs.name.clone()),
                 "a published interval is a membership test, not a model prediction or a fixed covariate".into()));
@@ -3006,7 +3010,7 @@ impl<'a> Kernel<'a> {
     /// produce. Half-widths are in `run`'s units like an observation's `shared` stage, and the
     /// weights convert them into each row's unit, which differs per row in a joint factor view.
     pub(super) fn theory_boxes(
-        &self,
+        &mut self,
         ctx: &Ctx<'_>,
         run: &ObsRun,
         plan: &Plan<'a>,
@@ -3088,6 +3092,7 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
+        self.inputs.prediction_shifts(run, &boxes);
         Ok(boxes)
     }
 
@@ -3293,6 +3298,11 @@ impl<'a> Kernel<'a> {
         run: &ObsRun,
         preds: Option<&[Real]>,
     ) -> Run<()> {
+        if let Some(values) = preds
+            && self.method() != "consistency_graph"
+        {
+            self.inputs.prediction(&run.name, values);
+        }
         let Some(obs) = self.p.observables.get(&run.name) else {
             return Ok(());
         };

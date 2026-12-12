@@ -2814,7 +2814,7 @@ impl Ctx<'_> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct RowCtx {
     pub axes: Option<String>,
@@ -2824,7 +2824,7 @@ pub struct RowCtx {
     pub coords: Vec<Coord>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct Coord {
     pub(super) name: String,

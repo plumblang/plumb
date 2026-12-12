@@ -524,7 +524,29 @@ Its confidence or interval level stays separate from a Gaussian score.
 
 ## Comparing Two Receipts (`plumb compare`)
 
-`plumb compare left/receipt.json right/receipt.json` checks the union of all check IDs across both receipts (exiting `0` with per-check `COMPARABLE` or `REFUSED` lines, or structured JSON with `--json`). A check is `Comparable` when both receipts evaluated it to `Compared` on the exact same dataset (matching `axis_sha256`, `observation_sha256`, `covariance_sha256`, `conditioning`, `metric`, `unit`, and `active_biases`), while allowing candidate predictions (`prediction_sha256`) to differ. A bounded shift on a candidate's prediction is part of `active_biases` and names the candidate's theory, so a check on which a candidate carries such a shift is comparable only with a receipt of the same theory carrying the same shift.
+`plumb compare left/receipt.json right/receipt.json` checks the union of the
+check IDs in the two receipts. It exits with code `0` and reports
+`COMPARABLE` or `REFUSED` per check. Use `--json` for structured results.
+
+For a comparable pair, both checks must have reached `Compared` with the
+same standard library lock, method, metric and score unit. The finding's
+`comparison_inputs` identifies the empirical question on both sides.
+
+- `units` lists the observed units in operand order. A dimensionless
+  chi-square can describe measurements in metres or kilometres.
+- `rows_sha256` covers the roles, coordinates, axis order and selections.
+- `data_sha256` covers the measured values and their lineage, including
+  inputs that cancel in a difference.
+- `uncertainty_sha256` covers statistical noise, covariance, shared responses
+  and bounded shifts. A shift on a prediction also names its theory in
+  `active_biases`.
+- `conditions_sha256` covers empirical premises, the definitions they use,
+  conditioning and acceptance criteria.
+
+You can change a candidate's predictions and parameter values while keeping
+the same empirical question. Changing a coordinate supplied by `at` changes
+the question. Equal scores alone cannot establish comparability. If a
+receipt lacks the comparison inputs, rerun the study to record them.
 
 Typical 2-model pattern:
 1. Put shared artifacts and observables in `data_module.plumb`.
@@ -544,7 +566,7 @@ copy of the receipt. Its hashes detect inconsistent edits but cannot identify
 the author.
 
 `scientific` shows changes to the status, tested domain, assumptions,
-observations and lineage, measures, coverage, conflict evidence, refusals
+observations and lineage, comparison inputs, measures, coverage, conflict evidence, refusals
 and open goals. A conflict can persist while its witness changes.
 `policy` reports changes to complexity and study admission separately.
 `provenance` tracks identities such as the executable, inputs, locks and
@@ -553,9 +575,10 @@ external data reductions.
 gives an `area`, a JSON Pointer `path` and the `old` and `new` values where
 present. `same_body` includes the compiled program's identity.
 
-`comparison_refusals` explains comparability failures for changed findings
-or a changed standard library lock. Use `plumb compare` to establish
-comparability across all checks, even when the diff is empty.
+`comparison_refusals` explains failures for changed findings or a changed
+standard library lock. It also flags missing comparison inputs, even when
+the saved findings are identical. Use `plumb compare` to establish
+comparability across all checks.
 
 ## Reproduce a locked attempt offline (`plumb replay`)
 

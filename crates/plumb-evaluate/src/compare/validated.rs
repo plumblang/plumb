@@ -1472,15 +1472,7 @@ impl<'a> Kernel<'a> {
                 "the defect enclosure crosses zero and cannot certify a pull".into(),
             ));
         }
-        let hashes = runs
-            .iter()
-            .filter_map(|r| match &r.noise {
-                Noise::Cov(_, s) | Noise::Dense(_, s) => Some(s.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(";");
-        let record = self.record(runs, model, "chi2", real_value(&value), "1", Some(hashes));
+        let record = self.record(runs, model, "chi2", real_value(&value), "1");
         let dof = runs.iter().map(|r| r.selected.len()).sum();
         let mut outcome = self.gaussian_verdict(ctx, &locals, dof, systematics, record)?;
         if let Outcome::Conflict { kind, .. } = &mut outcome {

@@ -1398,6 +1398,21 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
             .certificate_memo_hits
             .iter()
             .map(|hit| ("certificate_memo_hits", hit.as_str())),
+    )
+    .chain(
+        receipt
+            .body
+            .findings
+            .values()
+            .filter_map(|f| f.comparison_inputs.as_ref())
+            .flat_map(|input| {
+                [
+                    ("rows_sha256", input.rows_sha256.as_str()),
+                    ("data_sha256", input.data_sha256.as_str()),
+                    ("uncertainty_sha256", input.uncertainty_sha256.as_str()),
+                    ("conditions_sha256", input.conditions_sha256.as_str()),
+                ]
+            }),
     );
     for (field, digest) in digests {
         if digest.len() != 64

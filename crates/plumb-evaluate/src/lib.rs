@@ -216,41 +216,11 @@ pub fn compare_receipts(left: &Receipt, right: &Receipt) -> Vec<ComparisonVerdic
                     outcome: Outcome::Compared { record: rr },
                 },
             ) => {
-                if lr.axis_sha256 != rr.axis_sha256 {
+                if let Some((reason, detail)) = comparison_mismatch(lf, lr, rf, rr) {
                     verdicts.push(ComparisonVerdict::Refused {
                         obligation_id: oid.clone(),
-                        reason: RefusalReason::AxisMismatch,
-                        detail: "Axis manifest digests differ between receipts.".to_string(),
-                    });
-                } else if lr.observation_sha256 != rr.observation_sha256 {
-                    verdicts.push(ComparisonVerdict::Refused {
-                        obligation_id: oid.clone(),
-                        reason: RefusalReason::IncompatibleConditioning,
-                        detail: "Observation digests differ between receipts.".to_string(),
-                    });
-                } else if lr.covariance_sha256 != rr.covariance_sha256 {
-                    verdicts.push(ComparisonVerdict::Refused {
-                        obligation_id: oid.clone(),
-                        reason: RefusalReason::IncompatibleConditioning,
-                        detail: "Covariance digests differ between receipts.".to_string(),
-                    });
-                } else if lr.conditioning != rr.conditioning || lr.metric != rr.metric {
-                    verdicts.push(ComparisonVerdict::Refused {
-                        obligation_id: oid.clone(),
-                        reason: RefusalReason::IncompatibleConditioning,
-                        detail: "Metric or conditioning differs between receipts.".to_string(),
-                    });
-                } else if lr.unit != rr.unit {
-                    verdicts.push(ComparisonVerdict::Refused {
-                        obligation_id: oid.clone(),
-                        reason: RefusalReason::IncompatibleConditioning,
-                        detail: "Units differ between receipts.".to_string(),
-                    });
-                } else if lf.active_biases != rf.active_biases {
-                    verdicts.push(ComparisonVerdict::Refused {
-                        obligation_id: oid.clone(),
-                        reason: RefusalReason::IncompatibleConditioning,
-                        detail: "Active bias stacks differ between receipts.".to_string(),
+                        reason,
+                        detail: detail.into(),
                     });
                 } else {
                     verdicts.push(ComparisonVerdict::Comparable {
@@ -274,4 +244,45 @@ pub fn compare_receipts(left: &Receipt, right: &Receipt) -> Vec<ComparisonVerdic
         }
     }
     verdicts
+}
+
+fn comparison_mismatch(
+    left: &plumb_domain::Finding,
+    lr: &plumb_domain::ComparisonRecord,
+    right: &plumb_domain::Finding,
+    rr: &plumb_domain::ComparisonRecord,
+) -> Option<(RefusalReason, &'static str)> {
+    use RefusalReason::{AxisMismatch, IncompatibleConditioning};
+    let (Some(a), Some(b)) = (&left.comparison_inputs, &right.comparison_inputs) else {
+        return Some((
+            IncompatibleConditioning,
+            "Missing empirical comparison inputs. Recheck both studies with Plumb.",
+        ));
+    };
+    let detail = if a.units != b.units || lr.unit != rr.unit {
+        "Units of observations or scores differ between receipts."
+    } else if a.rows_sha256 != b.rows_sha256 || lr.axis_sha256 != rr.axis_sha256 {
+        return Some((
+            AxisMismatch,
+            "Roles, coordinates, axis manifests or selected rows differ between receipts.",
+        ));
+    } else if lr.covariance_sha256 != rr.covariance_sha256 {
+        "Covariance or Gaussian uncertainty differs between receipts."
+    } else if a.data_sha256 != b.data_sha256
+        || lr.observation_sha256 != rr.observation_sha256
+        || left.observed != right.observed
+    {
+        "Observation values or lineage differ between receipts."
+    } else if a.conditions_sha256 != b.conditions_sha256 || lr.conditioning != rr.conditioning {
+        "Premises, conditioning or acceptance criteria differ between receipts."
+    } else if a.uncertainty_sha256 != b.uncertainty_sha256
+        || left.active_biases != right.active_biases
+    {
+        "Uncertainty models or active bias stacks differ between receipts."
+    } else if lr.metric != rr.metric || left.checker_id != right.checker_id {
+        "Metric or comparison method differs between receipts."
+    } else {
+        return None;
+    };
+    Some((IncompatibleConditioning, detail))
 }

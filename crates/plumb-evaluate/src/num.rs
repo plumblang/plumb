@@ -240,7 +240,7 @@ pub fn q_mod(a: &Q, m: &Q) -> Option<Q> {
 /// A unit's exact size in coherent units, `exact * pi^pi_pow`: unit scales such as the parsec
 /// (`648000 / pi` au) and the radian (`648000 / pi` arcsec) carry pi, so its powers are tracked
 /// symbolically and only meet rationals through the certified enclosure of pi.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UnitScale {
     pub exact: Q,
     pub pi_pow: i32,
@@ -332,7 +332,7 @@ pub fn unit_scale(units: &Units, unit: &UnitExpr) -> Option<UnitScale> {
 // Validated outward-rounded rational interval arithmetic
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Eq)]
+#[derive(Debug, Clone, Eq, serde::Serialize)]
 pub struct Interval {
     pub lo: Q,
     pub hi: Q,

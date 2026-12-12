@@ -7,8 +7,8 @@ mod taylor;
 use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, EvalError, EvalResult, Field, Halt, Kernel, Ldlt,
-    MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun, Planned, Real, Run, StableCalls, V,
-    bounded_limit, check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
+    MAX_EVAL_NESTING, MPoly, Model, ObsRun, Planned, Real, Run, StableCalls, V, bounded_limit,
+    check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
     left_null_basis, power, require_uncertainty, visit_names,
 };
 use super::{CovSandwich, GuardScan, Matrix};
@@ -5317,6 +5317,7 @@ fn exact_pair_conflict<'a>(
                 return Ok(Some(outcome));
             }
             let mut projected = Kernel {
+                inputs: kernel.inputs.clone(),
                 cmp: &reduced,
                 measures: BTreeMap::new(),
                 assumption_hitting_sets: None,
@@ -5811,20 +5812,12 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                 .measures
                 .insert(format!("witness.{name}.unit"), unit_name(unit).into());
         }
-        let hashes = runs
-            .iter()
-            .filter_map(|r| match &r.noise {
-                Noise::Dense(_, s) | Noise::Cov(_, s) => Some(s.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
         let record = kernel.record(
             runs,
             &Model::Plan(plan),
             "chi2",
             super::real_value(&Real::from_interval(joint.clone())),
             "1",
-            Some(hashes.join(";")),
         );
         if shifted.is_empty() {
             return Ok(WitnessCheck::Passed(Outcome::Compared { record }));
@@ -5839,6 +5832,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
             })
             .collect();
         let mut probe = Kernel {
+            inputs: kernel.inputs.clone(),
             measures: BTreeMap::new(),
             assumption_hitting_sets: None,
             bridge_id: kernel.bridge_id.clone(),
@@ -6496,6 +6490,7 @@ fn check_scoped_conditioning(
             });
         }
         let mut scoped_kernel = Kernel {
+            inputs: kernel.inputs.clone(),
             cmp: &scoped,
             measures: BTreeMap::new(),
             bridge_id: None,
@@ -6661,6 +6656,12 @@ fn evaluate<'k>(
     ctx.model_coordinates = coordinates;
     let mut runs = kernel.forward_observations(&ctx, &observed, &model, memo)?;
     memo.stop_after_routing(&kernel.cmp.name)?;
+    kernel.inputs.scalar_coordinates(
+        kernel.p,
+        &parameters.values(&parameters.outer).collect(),
+        &runs,
+        plan,
+    );
     budget.add_calibrated(kernel, blocks, &runs)?;
     for run in &mut runs {
         let shifts = kernel.theory_boxes(&ctx, run, plan)?;
@@ -6670,6 +6671,7 @@ fn evaluate<'k>(
     kernel.gate_forward_models(&observed, &runs, planned)?;
     let structured_predictions = super::super::graph::has_structured_predictions(kernel.p, plan);
     let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
+    kernel.inputs.joint(joint.as_ref());
     let fixed = parameters.outer.iter().all(Interval::is_point);
     if guarded {
         let rows = runs
@@ -6742,6 +6744,9 @@ fn evaluate<'k>(
                                     other => other,
                                 },
                             )?;
+                        if fixed {
+                            kernel.inputs.prediction(&run.name, &preds);
+                        }
                         kernel.check_factor_predictions(run, &preds)?;
                         kernel.gate_validity(&ctx, run, Some(&preds))
                     },
@@ -6750,6 +6755,7 @@ fn evaluate<'k>(
                 domain.set_globals(parameters.values(&parameters.outer).collect());
                 domain.forget_parameter_calls();
                 match kernel.plan_predictions(&domain, run, plan) {
+                    Ok(values) if fixed => kernel.inputs.prediction(&run.name, &values),
                     Ok(_) | Err(Halt::Failed(_) | Halt::WorkLimit(_)) => {}
                     Err(Halt::Unresolved(_)) if !fixed => {}
                     Err(halt) => return Err(halt),
@@ -6777,7 +6783,11 @@ fn evaluate<'k>(
     }
     if fixed || structured_predictions || discrete_access {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
-        if let Err(error) = joint.predict(&rows, &joint.parameters.outer) {
+        let prediction = joint.predict(&rows, &joint.parameters.outer);
+        if fixed && let Ok(values) = &prediction {
+            kernel.inputs.prediction("joint", values);
+        }
+        if let Err(error) = prediction {
             if matches!(error, EvalError::AxisMismatch(_) | EvalError::DefGuard(_)) {
                 return Err(error.into());
             }
@@ -7041,22 +7051,8 @@ fn solve_joint(
                 other => ("chi2.hi", q_canonical(&other.hi())),
             };
             kernel.measures.insert(key.into(), value.clone().into());
-            let cov: Vec<_> = runs
-                .iter()
-                .filter_map(|r| match &r.noise {
-                    Noise::Cov(_, sha) => Some(sha.as_str()),
-                    _ => None,
-                })
-                .collect();
             Outcome::Compared {
-                record: kernel.record(
-                    runs,
-                    model,
-                    key,
-                    value.into(),
-                    "dimensionless",
-                    (!cov.is_empty()).then(|| cov.join(";")),
-                ),
+                record: kernel.record(runs, model, key, value.into(), "dimensionless"),
             }
         };
 

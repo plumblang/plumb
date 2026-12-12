@@ -212,6 +212,32 @@ fn diff_tracks_assumptions_lineage_refusals_and_open_goals() {
     let lineage = change(&diff, &format!("{path}/observed/0/lineage/definitions"));
     assert_eq!(lineage["area"], "observations");
     assert_eq!(lineage["new"], json!(["referee.alternative"]));
+    let comparison = run(root, &["compare", "first", "second"]);
+    assert_eq!(comparison, diff["comparison_refusals"]);
+    assert!(
+        comparison
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["obligation_id"] == "local_scope::measured")
+    );
+
+    fs::write(
+        root.join("model.plumb"),
+        INLINE.replace("reading = 2", "reading = 1"),
+    )
+    .unwrap();
+    check(root, "candidate");
+    let comparison = run(root, &["compare", "second", "candidate"]);
+    assert!(!comparison.as_array().unwrap().is_empty());
+    assert!(
+        comparison
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["status"] == "comparable"),
+        "{comparison}"
+    );
 
     fs::write(
         root.join("model.plumb"),

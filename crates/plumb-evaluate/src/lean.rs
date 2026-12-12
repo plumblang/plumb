@@ -66,6 +66,7 @@ pub fn evaluate_lean_claim(
     Finding {
         obligation_id: claim.name.clone(),
         observed: Vec::new(),
+        comparison_inputs: None,
         execution: ExecutionState::Completed,
         premise_admissibility: if proof.domain_witnessed || proof.refuted {
             PremiseAdmissibility::Witnessed {
@@ -116,6 +117,7 @@ impl LeanFailure {
         Finding {
             obligation_id: claim.name.clone(),
             observed: Vec::new(),
+            comparison_inputs: None,
             execution,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition,

@@ -29,6 +29,13 @@ mod tests {
         Finding {
             obligation_id: oid.to_string(),
             observed: Vec::new(),
+            comparison_inputs: Some(plumb::domain::ComparisonInputs {
+                units: vec!["1".into()],
+                rows_sha256: "a".repeat(64),
+                data_sha256: "b".repeat(64),
+                uncertainty_sha256: "c".repeat(64),
+                conditions_sha256: "d".repeat(64),
+            }),
             execution: ExecutionState::Completed,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Evaluated {
@@ -126,6 +133,32 @@ mod tests {
                 same_body_digest: false,
             }]
         );
+    }
+
+    #[test]
+    fn compare_receipts_requires_empirical_inputs_on_both_sides() {
+        let mut f = compared_finding("c1", base_record(), vec![]);
+        let complete = receipt_with("first", vec![f.clone()]);
+        f.comparison_inputs = None;
+        let absent = receipt_with("second", vec![f]);
+        for (a, b) in [
+            (&complete, &absent),
+            (&absent, &complete),
+            (&absent, &absent),
+        ] {
+            assert!(matches!(
+                compare_receipts(a, b).as_slice(),
+                [ComparisonVerdict::Refused {
+                    reason: RefusalReason::IncompatibleConditioning,
+                    detail,
+                    ..
+                }] if detail.contains("Missing empirical")
+            ));
+            assert_eq!(
+                diff::diff_receipts(a, b).unwrap().comparison_refusals,
+                compare_receipts(a, b)
+            );
+        }
     }
 
     #[test]

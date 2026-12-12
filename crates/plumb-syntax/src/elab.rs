@@ -5948,7 +5948,8 @@ fn c_def(def: &Def) -> String {
     )
 }
 
-fn c_stage(stage: &Stage) -> String {
+#[doc(hidden)]
+pub fn canonical_stage(stage: &Stage) -> String {
     match stage {
         Stage::Value(expr) => sexpr("value", [dump_expr(expr)]),
         Stage::Transform { var, body } => sexpr("transform", [var.text.clone(), dump_expr(body)]),
@@ -6365,7 +6366,7 @@ pub fn canonical_items(
                 layer,
                 [o.name.clone(), c_type(&o.ty)]
                     .into_iter()
-                    .chain(o.stages.iter().map(|s| c_stage(&s.node))),
+                    .chain(o.stages.iter().map(|s| canonical_stage(&s.node))),
             ),
         );
     }

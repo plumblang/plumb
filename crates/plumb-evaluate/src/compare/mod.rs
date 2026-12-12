@@ -43,6 +43,8 @@ pub mod eval;
 mod exclusion;
 #[doc(hidden)]
 pub mod forward;
+mod identity;
+pub use identity::{combined_inputs, include_condition};
 mod kernels;
 mod precision;
 mod rule_validity;
@@ -301,7 +303,9 @@ fn evaluate_with_kernel(
             },
         ),
     };
-    let active_biases = kernel.active_biases(planned.as_ref().and_then(|plan| plan.as_ref().ok()));
+    let plan = planned.as_ref().and_then(|plan| plan.as_ref().ok());
+    let active_biases = kernel.active_biases(plan);
+    let comparison_inputs = kernel.comparison_inputs(plan);
     let Kernel {
         bridge_id,
         measures,
@@ -320,6 +324,7 @@ fn evaluate_with_kernel(
     Finding {
         obligation_id: compare.name.clone(),
         observed: Vec::new(),
+        comparison_inputs,
         execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,
@@ -339,7 +344,7 @@ fn evaluate_with_kernel(
 /// An exact rational value in coherent units, an exact rational times a nonzero power of pi (kept
 /// symbolic so the pi in unit scales such as the parsec and the radian cancels exactly), or a certified
 /// enclosure in coherent units.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[doc(hidden)]
 pub enum Real {
     Exact(Q),
@@ -783,7 +788,7 @@ enum Model<'a> {
 #[doc(hidden)]
 pub type Matrix = Vec<Vec<Q>>;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize)]
 #[doc(hidden)]
 pub struct CovSandwich {
     lo: Matrix,
@@ -847,7 +852,7 @@ pub enum Noise {
     PublishedInterval(Box<PublishedInterval>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct PublishedInterval {
     lower: Q,
@@ -856,7 +861,7 @@ pub struct PublishedInterval {
     construction: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct BoxTerm {
     /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
@@ -897,7 +902,7 @@ pub struct ObsRun {
     pub prims: BTreeMap<String, Primitive>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct Primitive {
     loadings: Vec<Vec<Q>>,
@@ -1084,6 +1089,7 @@ impl ObsRun {
 }
 
 struct Kernel<'a> {
+    inputs: identity::Inputs,
     factors: &'a Factors,
     memo: &'a CertificateSession<'a>,
     prog: &'a ElaboratedProgram,
@@ -1129,6 +1135,7 @@ impl<'a> Kernel<'a> {
         factors: &'a Factors,
     ) -> Self {
         Self {
+            inputs: identity::Inputs::default(),
             factors,
             memo,
             prog: program,
@@ -1214,6 +1221,10 @@ impl<'a> Kernel<'a> {
         })?;
         let runs = self.forward_observations(&ctx, &observed, &model, memo)?;
         memo.stop_after_routing(&self.cmp.name)?;
+        if let Model::Plan(plan) = &model {
+            self.inputs
+                .scalar_coordinates(self.p, ctx.globals(), &runs, plan);
+        }
         systematics::gate(&runs)?;
         self.gate_forward_models(&observed, &runs, planned)?;
         if let Model::Plan(plan) = &model

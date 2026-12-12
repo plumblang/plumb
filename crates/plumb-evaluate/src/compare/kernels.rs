@@ -26,6 +26,7 @@ impl<'a> Kernel<'a> {
             Some(m) => correlated::residual(self.prog, ctx, self.memo, &runs[0], m)?,
             None => correlated::assemble(self.prog, ctx, runs)?,
         };
+        self.inputs.joint(joint.as_ref());
         if (total > 64 && joint.is_some())
             || validated::needed(runs)
             || model_run
@@ -73,7 +74,7 @@ impl<'a> Kernel<'a> {
             if let Some(pull) = chi2.pow_rat(1, 2) {
                 locals.insert("pull".into(), V::new(pull));
             }
-            let record = self.record(runs, model, "chi2", real_value(&chi2), "1", None);
+            let record = self.record(runs, model, "chi2", real_value(&chi2), "1");
             return self.gaussian_verdict(ctx, &locals, total, None, record);
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
@@ -283,11 +284,7 @@ impl<'a> Kernel<'a> {
         if let Some(p) = pull {
             locals.insert("pull".to_string(), V::new(p));
         }
-        let cov_sha = runs.iter().find_map(|r| match &r.noise {
-            Noise::Cov(_, sha) => Some(sha.clone()),
-            _ => None,
-        });
-        let record = self.record(runs, model, "chi2", real_value(&chi2), "1", cov_sha);
+        let record = self.record(runs, model, "chi2", real_value(&chi2), "1");
         self.gaussian_verdict(ctx, &locals, total, systematics, record)
     }
 
@@ -563,6 +560,7 @@ impl<'a> Kernel<'a> {
         if self.method() == "postselected_bound" {
             self.gate_postselection(ctx, run, upper, &bound)?;
         }
+        self.inputs.prediction(&run.name, (upper, &bound));
         self.put("bound", &bound);
         let prediction = format!("condition:{}", cond.name);
         if self.method() == "published_null_test" {
@@ -570,8 +568,7 @@ impl<'a> Kernel<'a> {
                 return failed(format!("`{}` has no published null test", run.name));
             };
             self.put("p_value", p_value);
-            let record =
-                self.record_with(runs, &prediction, "p_value", real_value(p_value), "1", None);
+            let record = self.record_with(runs, &prediction, "p_value", real_value(p_value), "1");
             return match cmp3(CmpOp::Gt, &gap, &Real::int(0)) {
                 Some(true) => {
                     let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
@@ -607,7 +604,7 @@ impl<'a> Kernel<'a> {
             .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
         self.put("excess", &excess);
         let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
-        let record = self.record_with(runs, &prediction, "excess", real_value(&excess), "1", None);
+        let record = self.record_with(runs, &prediction, "excess", real_value(&excess), "1");
         self.verdict(ctx, locals, "excess", &excess, None, record)
     }
 
@@ -811,7 +808,6 @@ impl<'a> Kernel<'a> {
         metric: &str,
         value: Measure,
         unit: &str,
-        cov: Option<String>,
     ) -> ComparisonRecord {
         let prediction = match model {
             Model::Observable(o) => self
@@ -822,7 +818,7 @@ impl<'a> Kernel<'a> {
             Model::Plan(plan) => format!("bridge:{}", plan.id()),
             Model::Bound { cond, .. } => format!("condition:{}", cond.name),
         };
-        self.record_with(runs, &prediction, metric, value, unit, cov)
+        self.record_with(runs, &prediction, metric, value, unit)
     }
 
     fn observable_tables(&self, obs: &ResolvedObservable) -> BTreeSet<String> {
@@ -848,7 +844,6 @@ impl<'a> Kernel<'a> {
         metric: &str,
         value: Measure,
         unit: &str,
-        cov: Option<String>,
     ) -> ComparisonRecord {
         let join = |f: &dyn Fn(&ObsRun) -> String| runs.iter().map(f).collect::<Vec<_>>().join(";");
         let conditioning = join(&|r| {
@@ -858,35 +853,15 @@ impl<'a> Kernel<'a> {
                 r.conditioning.join(";")
             }
         });
-        let mut precision_identities = runs
-            .iter()
-            .filter_map(|run| match &run.noise {
-                Noise::Precision(p, sha) => Some(p.receipt_identity(sha, &run.unit, &run.selected)),
-                _ => None,
-            })
-            .peekable();
-        let covariance_sha256 = if precision_identities.peek().is_some() {
-            Some(
-                cov.into_iter()
-                    .filter(|id| !id.is_empty())
-                    .chain(precision_identities)
-                    .collect::<Vec<_>>()
-                    .join(";"),
-            )
-        } else {
-            cov
-        };
         ComparisonRecord {
             metric: metric.to_string(),
             conditioning,
             observation_sha256: join(&|r| {
-                r.value_sha
-                    .clone()
-                    .unwrap_or_else(|| format!("inline:{}", r.name))
+                r.value_sha.clone().unwrap_or_else(|| self.inputs.data(r))
             }),
-            prediction_sha256: prediction.to_string(),
-            covariance_sha256,
-            axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_default()),
+            prediction_sha256: self.inputs.prediction_digest(prediction),
+            covariance_sha256: self.inputs.covariance(),
+            axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_else(|| self.inputs.rows(r))),
             value,
             unit: unit.to_string(),
         }

@@ -21,6 +21,7 @@ mod tests {
         Finding {
             obligation_id: obligation_id.to_string(),
             observed: Vec::new(),
+            comparison_inputs: None,
             execution: ExecutionState::Completed,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Evaluated {
@@ -317,6 +318,7 @@ mod tests {
         let open = Finding {
             obligation_id: "cluster_lensing".to_string(),
             observed: Vec::new(),
+            comparison_inputs: None,
             execution: ExecutionState::NotRun,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Unassessed {

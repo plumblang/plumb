@@ -1,0 +1,613 @@
+use super::*;
+
+const BASE: &str = r#"
+role distance : m
+assumption cal.current : CalibrationAndInstrument "Reference photometer."
+measurement obs: distance {
+    value 2 m
+    noise gaussian(sigma = 1 m) assuming cal.current
+}
+theory point { predict distance = 0 m }
+compare score: obs ~ point accept chi2 <= 100 by gaussian_ldlt
+"#;
+
+fn save(server: &mut Session, root: &Path, name: &str, source: &str) -> Value {
+    fs::write(root.join("model.plumb"), source).unwrap();
+    lock_dir(root).unwrap();
+    let result = server.call(
+        1,
+        "check",
+        json!({
+            "target": "model.plumb", "locked": true, "out": name,
+        }),
+    );
+    assert_eq!(result["exit_code"], 0, "{name}: {result}");
+    result["result"]["body"]["findings"]["score"].clone()
+}
+
+fn compare(server: &mut Session, old: &str, new: &str, expected: &str) -> Value {
+    let verdict = server.call(2, "compare", json!({"left": old, "right": new}));
+    assert_eq!(verdict["exit_code"], 0, "{new}: {verdict}");
+    let checks = &verdict["result"];
+    assert_eq!(checks[0]["status"], expected, "{new}: {checks}");
+    let changed = server.call(3, "diff", json!({"old": old, "new": new}));
+    assert_eq!(changed["exit_code"], 0, "{new}: {changed}");
+    let diff = &changed["result"];
+    if expected == "refused" {
+        assert_eq!(&diff["comparison_refusals"], checks, "{new}");
+        assert!(!diff["scientific"].as_array().unwrap().is_empty(), "{new}");
+    } else {
+        assert_eq!(diff["comparison_refusals"], json!([]));
+    }
+    diff.clone()
+}
+
+#[test]
+fn locked_inputs_distinguish_the_question_from_the_candidate_and_the_score() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let cache = root.join(".cache");
+    let mut server = Session::start(root, &cache);
+    let base = save(&mut server, root, "base", BASE);
+    let record = &base["disposition"]["outcome"]["record"];
+    assert_eq!(record["value"], "4");
+    assert_eq!(record["unit"], "1");
+    assert_eq!(base["comparison_inputs"]["units"], json!(["m"]));
+    for field in ["observation_sha256", "covariance_sha256", "axis_sha256"] {
+        assert_eq!(record[field].as_str().unwrap().len(), 64, "{record}");
+    }
+    let inputs = &base["comparison_inputs"];
+    for (name, source, score, field) in [
+        (
+            "mean",
+            BASE.replace("value 2", "value 3"),
+            "9",
+            "data_sha256",
+        ),
+        (
+            "sigma",
+            BASE.replace("sigma = 1", "sigma = 2"),
+            "1",
+            "uncertainty_sha256",
+        ),
+        (
+            "mirror",
+            BASE.replace("value 2", "value -2"),
+            "4",
+            "data_sha256",
+        ),
+        ("unit", BASE.replace(" m", " km"), "4", "units"),
+        (
+            "role",
+            BASE.replace("distance", "height"),
+            "4",
+            "rows_sha256",
+        ),
+        (
+            "premise",
+            BASE.replace("cal.current", "cal.prior"),
+            "4",
+            "conditions_sha256",
+        ),
+        (
+            "meaning",
+            BASE.replace("Reference", "Independent"),
+            "4",
+            "conditions_sha256",
+        ),
+        (
+            "cut",
+            BASE.replace("<= 100", "<= 90"),
+            "4",
+            "conditions_sha256",
+        ),
+    ] {
+        let finding = save(&mut server, root, name, &source);
+        assert_eq!(finding["measures"]["chi2"], score, "{name}: {finding}");
+        assert_ne!(finding["comparison_inputs"][field], inputs[field], "{name}");
+        let diff = compare(&mut server, "base", name, "refused");
+        let path = format!("/body/findings/score/comparison_inputs/{field}");
+        assert!(
+            diff["scientific"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["path"] == path),
+            "{diff}"
+        );
+        if name == "sigma" {
+            assert_eq!(
+                cli(root, &cache, &["compare", "base", name]),
+                diff["comparison_refusals"]
+            );
+            assert_eq!(cli(root, &cache, &["diff", "base", name]), diff);
+            assert_eq!(
+                server.call(4, "replay", json!({"receipt":name}))["result"]["status"],
+                "reproduced"
+            );
+        }
+    }
+
+    let candidate = BASE
+        .replace("point", "alternative")
+        .replace("= 0 m", "= 1 m");
+    let other = save(&mut server, root, "candidate", &candidate);
+    assert_eq!(other["measures"]["chi2"], "1");
+    assert_eq!(&other["comparison_inputs"], inputs);
+    let diff = compare(&mut server, "base", "candidate", "comparable");
+    assert!(!diff["scientific"].as_array().unwrap().is_empty());
+    assert_eq!(
+        cli(root, &cache, &["compare", "base", "candidate"])[0]["status"],
+        "comparable"
+    );
+
+    let edit = BASE.replace("value 2 m", "-- another line\n    value     2 m");
+    save(&mut server, root, "layout", &edit);
+    let diff = compare(&mut server, "base", "layout", "comparable");
+    assert_eq!(diff["scientific"], json!([]));
+    assert!(!diff["provenance"].as_array().unwrap().is_empty());
+
+    let helper = format!(
+        "def estimate = 1 m\ndef unused = 11\n{}",
+        BASE.replace("= 0 m", "= estimate")
+    );
+    save(&mut server, root, "helper", &helper);
+    compare(&mut server, "base", "helper", "comparable");
+    save(
+        &mut server,
+        root,
+        "unused",
+        &helper.replace("unused = 11", "unused = 15"),
+    );
+    assert_eq!(
+        compare(&mut server, "helper", "unused", "comparable")["scientific"],
+        json!([])
+    );
+
+    let conflict = BASE.replace("<= 100", "<= 3");
+    let rejected = save(&mut server, root, "conflict", &conflict);
+    assert_eq!(rejected["disposition"]["outcome"]["outcome"], "conflict");
+    save(
+        &mut server,
+        root,
+        "same_score_conflict",
+        &conflict.replace(" m", " km"),
+    );
+    compare(&mut server, "conflict", "same_score_conflict", "refused");
+    let blocked = save(
+        &mut server,
+        root,
+        "missing",
+        &BASE.replace("predict distance = 0 m", ""),
+    );
+    assert_eq!(blocked["disposition"]["reason"], "missing_bridge");
+    compare(&mut server, "base", "missing", "refused");
+    server.finish();
+}
+
+#[test]
+fn equal_bias_names_do_not_hide_widths_responses_or_prediction_uncertainty() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let boxed = BASE
+        .replace(
+            "noise gaussian",
+            "bounded sys: abs(delta) <= 1 m along 1\n    noise gaussian",
+        )
+        .replace("gaussian_ldlt", "bounded_gaussian");
+    let small = save(&mut server, root, "small", &boxed);
+    let large = save(
+        &mut server,
+        root,
+        "large",
+        &boxed.replace("<= 1 m", "<= 2 m"),
+    );
+    assert_eq!(small["measures"]["chi2"], json!({"lo":"1","hi":"9"}));
+    assert_eq!(large["measures"]["chi2"], json!({"lo":"0","hi":"16"}));
+    assert_eq!(small["active_biases"], large["active_biases"]);
+    assert_eq!(
+        small["disposition"]["outcome"]["record"]["covariance_sha256"],
+        large["disposition"]["outcome"]["record"]["covariance_sha256"]
+    );
+    compare(&mut server, "small", "large", "refused");
+    let limited = save(
+        &mut server,
+        root,
+        "limited",
+        &boxed.replace("<= 100", "<= 4"),
+    );
+    assert_eq!(
+        limited["disposition"]["outcome"]["outcome"],
+        "systematics_limited"
+    );
+    compare(&mut server, "small", "limited", "refused");
+
+    let predicted = format!(
+        "bounded shift: abs(delta) <= 1 m\n{}",
+        BASE.replace("= 0 m", "= 0 m shared shift along 1")
+    );
+    let first = save(&mut server, root, "pred", &predicted);
+    let second = save(
+        &mut server,
+        root,
+        "reversed",
+        &predicted.replace("along 1", "along -1"),
+    );
+    assert_eq!(first["measures"]["chi2"], second["measures"]["chi2"]);
+    compare(&mut server, "pred", "reversed", "refused");
+
+    let independent = format!(
+        "assumption cal.offset: CalibrationAndInstrument \"Independent reference.\"\n{}",
+        predicted.replace("<= 1 m", "<= 1 m assuming cal.offset")
+    );
+    save(&mut server, root, "original_shift", &independent);
+    save(
+        &mut server,
+        root,
+        "revised_shift",
+        &independent.replace("Independent", "Revised"),
+    );
+    compare(&mut server, "original_shift", "revised_shift", "refused");
+
+    let calibration = format!(
+        "nuisance offset: m ~ gaussian(sigma = 1 m)\n{}",
+        BASE.replace("value 2 m", "value 2 m shared offset along 1")
+    );
+    let first = save(&mut server, root, "gaussian", &calibration);
+    let second = save(
+        &mut server,
+        root,
+        "wider",
+        &calibration.replacen("sigma = 1", "sigma = 2", 1),
+    );
+    assert_eq!(first["measures"]["chi2"], "2");
+    assert_eq!(second["measures"]["chi2"], "4/5");
+    compare(&mut server, "gaussian", "wider", "refused");
+    server.finish();
+}
+
+const VECTOR: &str = r#"
+role signal : Dimensionless
+artifact row_axes: Axes from "rows.json"
+artifact d: Table from "rows.table.json" axes row_axes
+artifact c: Matrix from "c.json" axes row_axes
+def keep = 0.5
+measurement obs: Vector[row_axes, Dimensionless] {
+  value d["signal"]
+  noise gaussian(cov = c)
+  select mask covariate d["flag"] < keep
+}
+theory zero { predict signal = 0 }
+compare score: obs ~ zero accept chi2 <= 20 by gaussian_ldlt
+"#;
+
+fn vector_files(root: &Path) {
+    fs::write(
+        root.join("rows.json"),
+        json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "rows",
+            "items": [
+                {"id":"r1", "role":"signal", "unit":"1", "coordinate":"z=1"},
+                {"id":"r2", "role":"signal", "unit":"1", "coordinate":"z=2"}
+            ],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("rows.table.json"),
+        json!({
+            "schema_version":"plumb.table/v1", "id":"t",
+            "columns":["signal","repeat","flag"],
+            "rows":[
+                {"label":"r1","values":{"signal":"2","repeat":"2","flag":"0"}},
+                {"label":"r2","values":{"signal":"2","repeat":"2","flag":"1"}}
+            ],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("c.json"),
+        json!({
+            "schema_version":"plumb.matrix/v1", "id":"cov", "labels":["r1","r2"],
+            "entries":[["1","0"],["0","1"]]
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn same_score_does_not_identify_a_column_selection_axis_or_noise_model() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    vector_files(root);
+    let base = save(&mut server, root, "base", VECTOR);
+    assert_eq!(base["measures"]["chi2"], "4", "{base}");
+    for (name, source) in [
+        ("other_row", VECTOR.replace("< keep", "> keep")),
+        ("same_mask", VECTOR.replace("< keep", "<= keep")),
+        ("column", VECTOR.replace("d[\"signal\"]", "d[\"repeat\"]")),
+        ("precision", VECTOR.replace("cov = c", "precision = c")),
+        (
+            "other_threshold",
+            VECTOR.replace("keep = 0.5", "keep = 0.4"),
+        ),
+    ] {
+        let changed = save(&mut server, root, name, &source);
+        assert_eq!(
+            changed["disposition"]["outcome"]["record"]["value"], "4",
+            "{name}: {changed}"
+        );
+        compare(&mut server, "base", name, "refused");
+    }
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let input = VECTOR.replace("gaussian_ldlt", method);
+        let before = format!("before-{method}");
+        let after = format!("after-{method}");
+        save(&mut server, root, &before, &input);
+        save(
+            &mut server,
+            root,
+            &after,
+            &input.replace("predict signal = 0", "predict signal = 4"),
+        );
+        let diff = compare(&mut server, &before, &after, "comparable");
+        assert!(
+            diff["scientific"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|change| change["path"]
+                    == "/body/findings/score/disposition/outcome/record/prediction_sha256"),
+            "{method}: {diff}"
+        );
+    }
+    for role in ["epoch.redshift", "epoch.scale_factor"] {
+        let input = format!(
+            "role {role}\n{}",
+            VECTOR.replace(
+                "from \"rows.json\"",
+                &format!("from \"rows.json\" coordinates (z: {role})")
+            )
+        );
+        let f = save(&mut server, root, role, &input);
+        assert_eq!(f["disposition"]["outcome"]["record"]["value"], "4", "{f}");
+    }
+    let diff = compare(
+        &mut server,
+        "epoch.redshift",
+        "epoch.scale_factor",
+        "refused",
+    );
+    assert_eq!(diff["comparison_refusals"][0]["reason"], "axis_mismatch");
+    let file = root.join("rows.json");
+    fs::write(
+        &file,
+        fs::read_to_string(&file).unwrap().replace("z=1", "z=3"),
+    )
+    .unwrap();
+    let shifted = save(&mut server, root, "moved", VECTOR);
+    assert_eq!(shifted["measures"]["chi2"], "4");
+    compare(&mut server, "base", "moved", "refused");
+    server.finish();
+}
+
+#[test]
+fn every_covariance_block_and_empirical_operand_participates() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    vector_files(root);
+    let joint = r#"
+role signal : Dimensionless
+artifact row_axes: Axes from "rows.json"
+artifact c: Matrix from "c.json" axes row_axes
+artifact second: Matrix from "second.json" axes row_axes
+measurement left: Vector[row_axes, Dimensionless] { value 0 noise gaussian(cov = c) }
+measurement right: Vector[row_axes, Dimensionless] { value 1 noise gaussian(cov = second) }
+theory zero { predict signal = 0 }
+compare score: left, right ~ zero accept chi2 <= 20 by gaussian_ldlt
+"#;
+    let matrix = |n: &str| {
+        fs::write(
+            root.join("second.json"),
+            json!({
+                "schema_version":"plumb.matrix/v1","id":"other","labels":["r1","r2"],
+                "entries":[[n,"0"],["0",n]]
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    matrix("2");
+    let a = save(&mut server, root, "a", joint);
+    assert_eq!(a["measures"]["chi2"], "1", "{a}");
+    matrix("4");
+    let b = save(&mut server, root, "b", joint);
+    assert_eq!(b["measures"]["chi2"], "1/2", "{b}");
+    assert_ne!(
+        a["disposition"]["outcome"]["record"]["covariance_sha256"],
+        b["disposition"]["outcome"]["record"]["covariance_sha256"]
+    );
+    compare(&mut server, "a", "b", "refused");
+
+    let pair = r#"
+role reading : Dimensionless
+measurement a: reading = 2 +- 1
+measurement b: reading = 0 +- 1
+def coupled = 0.5
+correlated pair: a, b cov coupled
+theory zero { predict reading = 0 }
+compare score: a, b ~ zero accept chi2 <= 20 by gaussian_ldlt
+"#;
+    let pos = save(&mut server, root, "positive", pair);
+    let neg = save(
+        &mut server,
+        root,
+        "negative",
+        &pair.replace("= 0.5", "= -0.5"),
+    );
+    for finding in [pos, neg] {
+        assert_eq!(finding["measures"]["chi2"], "16/3", "{finding}");
+    }
+    compare(&mut server, "positive", "negative", "refused");
+
+    let residual = pair.replace("a, b ~ zero", "a ~ b");
+    let contrast = save(&mut server, root, "contrast", &residual);
+    let rhs = save(
+        &mut server,
+        root,
+        "rhs",
+        &residual.replace("= 0 +- 1", "= 0 +- 2"),
+    );
+    assert_eq!(contrast["measures"]["chi2"], "4", "{contrast}");
+    assert_eq!(rhs["measures"]["chi2"], "1", "{rhs}");
+    compare(&mut server, "contrast", "rhs", "refused");
+    server.finish();
+}
+
+#[test]
+fn scalar_coordinates_and_model_parameters_can_both_be_supplied_by_at() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let source = r#"
+role epoch.redshift
+role length(z: epoch.redshift): m
+measurement reading: length = 2 +- 1 m
+theory point {
+    scale in [-3, 3]
+    predict length(z) = scale * z * 1 m
+}
+compare score: reading ~ point at z = 1, scale = 0 accept chi2 <= 20 by gaussian_ldlt
+"#;
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let source = source.replace("gaussian_ldlt", method);
+        let at = format!("{method}-at");
+        let moved = format!("{method}-moved");
+        let candidate = format!("{method}-candidate");
+        for (case, input, score) in [
+            (&at, source.clone(), "4"),
+            (&moved, source.replace("z = 1", "z = 2"), "4"),
+            (&candidate, source.replace("scale = 0", "scale = 1"), "1"),
+        ] {
+            let f = save(&mut server, root, case, &input);
+            assert_eq!(f["disposition"]["outcome"]["record"]["value"], score, "{f}");
+        }
+        compare(&mut server, &at, &moved, "refused");
+        compare(&mut server, &at, &candidate, "comparable");
+    }
+    server.finish();
+}
+
+#[test]
+fn cancellation_does_not_hide_the_measured_inputs_of_an_inference() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let source = r#"
+role distance : m
+measurement near: distance = 3 +- 1 m
+measurement far: distance = 5 +- 1 m
+inference obs: distance { value far - near }
+theory point { predict distance = 0 m }
+compare score: obs ~ point accept chi2 <= 20 by gaussian_ldlt
+"#;
+    let shifted = source.replace("= 3", "= 4").replace("= 5", "= 6");
+    for (name, input) in [("base", source), ("shifted", &shifted)] {
+        let f = save(&mut server, root, name, input);
+        assert_eq!(f["disposition"]["outcome"]["record"]["value"], "2", "{f}");
+    }
+    compare(&mut server, "base", "shifted", "refused");
+
+    let published = r#"
+role distance : m
+measurement original: distance = 4 +- 1 m
+inference obs: distance = 2 +- 1 m { derived from original }
+theory fixed { predict distance = 0 m }
+compare score: obs ~ fixed accept chi2 <= 20 by gaussian_ldlt
+"#;
+    let original = save(&mut server, root, "published", published);
+    let revised = save(
+        &mut server,
+        root,
+        "revised",
+        &published.replace("= 4 +-", "= 5 +-"),
+    );
+    assert_eq!(original["measures"]["chi2"], "4");
+    assert_eq!(original["measures"], revised["measures"]);
+    assert_ne!(
+        original["comparison_inputs"]["data_sha256"],
+        revised["comparison_inputs"]["data_sha256"]
+    );
+    compare(&mut server, "published", "revised", "refused");
+
+    let prediction = r#"
+role distance : m
+measurement obs: distance = 2 +- 1 m
+def central = 0
+prediction reference: distance = central +- 1 m { derived from benchmark.response_at_setting }
+compare score: obs ~ reference accept chi2 <= 20 by gaussian_ldlt
+"#;
+    let changed = prediction.replace("central = 0", "central = 1");
+    let a = save(&mut server, root, "prediction", prediction);
+    let b = save(&mut server, root, "changed", &changed);
+    assert_eq!(a["disposition"]["outcome"]["record"]["value"], "2", "{a}");
+    assert_eq!(b["disposition"]["outcome"]["record"]["value"], "1/2", "{b}");
+    compare(&mut server, "prediction", "changed", "comparable");
+    let different_sigma = prediction.replace("central +- 1", "central +- 2");
+    let noisy = save(&mut server, root, "noisy", &different_sigma);
+    assert_eq!(
+        noisy["disposition"]["outcome"]["record"]["value"], "4/5",
+        "{noisy}"
+    );
+    compare(&mut server, "prediction", "noisy", "refused");
+    server.finish();
+}
+
+#[test]
+fn a_perfect_fit_does_not_erase_the_observed_data_or_noise() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    vector_files(root);
+    fs::write(root.join("design.csv"), "1,1\n").unwrap();
+    fs::write(
+        root.join("params.json"),
+        json!({
+            "schema_version":"plumb.axis_manifest/v1","id":"params",
+            "items":[{"id":"mean","role":"signal","unit":"1","coordinate":""}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let source = r#"
+role signal : Dimensionless
+artifact row_axes: Axes from "rows.json"
+artifact params: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes params, row_axes
+measurement obs: Vector[row_axes, Dimensionless] {
+    value 2
+    noise gaussian(sigma = 1)
+}
+fit score: obs ~ linear(design) as q accept chi2 <= 20 by validated_gls
+"#;
+    for (name, input) in [
+        ("base", source.to_string()),
+        ("data", source.replace("value 2", "value 3")),
+        ("noise", source.replace("sigma = 1", "sigma = 2")),
+    ] {
+        let f = save(&mut server, root, name, &input);
+        let record = &f["disposition"]["outcome"]["record"];
+        assert_eq!(record["metric"], "chi2_min", "{f}");
+        assert_eq!(record["value"], "0", "{f}");
+        if name != "base" {
+            compare(&mut server, "base", name, "refused");
+        }
+    }
+    server.finish();
+}

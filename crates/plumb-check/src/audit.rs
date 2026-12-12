@@ -4,7 +4,7 @@ use plumb_domain::{
     Outcome, PremiseAdmissibility, RefusalReason, UnresolvedReason,
 };
 use plumb_evaluate::compare::consistency::free_parameters;
-use plumb_evaluate::compare::{ComparisonMemo, Factors};
+use plumb_evaluate::compare::{ComparisonMemo, Factors, combined_inputs, include_condition};
 use plumb_evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
 use plumb_evaluate::graph::{
     audit_observation, bridge_theory, detect_aliased_data_leaves, observable_nuisance_sets,
@@ -781,6 +781,11 @@ fn evaluate_scope_compare(
             .retain(|judge| !matches!(judge.node, Judge::Accept(_)));
         single.judges.extend(cuts);
         let cut = evaluate(&single);
+        if let (Some(inputs), Some(extra)) =
+            (&mut finding.comparison_inputs, &cut.comparison_inputs)
+        {
+            include_condition(inputs, &name, &extra.conditions_sha256);
+        }
         if let Some(value) = cut.measures.get("chi2") {
             finding
                 .measures
@@ -2042,6 +2047,7 @@ fn contour_witness(
     };
     Finding {
         obligation_id: id,
+        comparison_inputs: combined_inputs(endpoints.iter().map(|(finding, _)| *finding)),
         observed: endpoints
             .iter()
             .flat_map(|(f, _)| f.observed.clone())
@@ -2117,6 +2123,7 @@ fn unresolved_gate(id: String, checker: &str, detail: &str) -> Finding {
     Finding {
         obligation_id: id,
         observed: Vec::new(),
+        comparison_inputs: None,
         execution: ExecutionState::Completed,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition: unresolved(detail),
@@ -2133,6 +2140,7 @@ fn conditional_gate(id: String, detail: &str) -> Finding {
     Finding {
         obligation_id: id,
         observed: Vec::new(),
+        comparison_inputs: None,
         execution: ExecutionState::Completed,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition: Disposition::Evaluated {
@@ -2161,6 +2169,12 @@ pub(super) fn q_dmap_gate(id: String, limit: &str, joint: Option<&Finding>) -> F
         .insert("q_dmap.threshold".into(), limit.into());
     if let Some(joint) = joint {
         finding.observed.clone_from(&joint.observed);
+        finding
+            .comparison_inputs
+            .clone_from(&joint.comparison_inputs);
+        if let Some(inputs) = &mut finding.comparison_inputs {
+            include_condition(inputs, "q_dmap.threshold", limit);
+        }
         finding.assumptions.clone_from(&joint.assumptions);
         finding.active_biases.clone_from(&joint.active_biases);
         finding.bridge_id.clone_from(&joint.bridge_id);

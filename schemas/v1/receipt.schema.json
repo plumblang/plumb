@@ -493,6 +493,18 @@
           "properties": {"assumptions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/assumption"}}}
         },
         "observed": {"type": "array", "items": {"$ref": "#/$defs/audit_observation"}},
+        "comparison_inputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["units", "rows_sha256", "data_sha256", "uncertainty_sha256", "conditions_sha256"],
+          "properties": {
+            "units": {"type": "array", "items": {"type": "string"}},
+            "rows_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "data_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "uncertainty_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "conditions_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        },
         "active_biases": {"type": "array", "items": {"type": "string"}},
         "checker_id": {"type": "string"},
         "bridge_id": {

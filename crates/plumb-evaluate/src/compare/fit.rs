@@ -847,6 +847,7 @@ impl Kernel<'_> {
                 .collect()
         };
         let joint = correlated::assemble(self.prog, &ctx, &runs)?;
+        self.inputs.joint(joint.as_ref());
         let projection = f.clauses.iter().find_map(|c| match &c.node {
             FitClause::Projected {
                 basis,
@@ -1241,7 +1242,7 @@ impl Kernel<'_> {
                 "a Gaussianity defect bounds chi-square but does not certify the fitted parameter estimate".into(),
             ));
         }
-        let record = self.record_with(&runs, &design_sha, "chi2_min", real_value(&chi), "1", None);
+        let record = self.record_with(&runs, &design_sha, "chi2_min", real_value(&chi), "1");
         let mut verdict = self.verdict(&ctx, locals, "chi2_min", &chi, None, record)?;
         if let Outcome::Conflict { kind, .. } = &mut verdict {
             *kind = ConflictKind::CertifiedEnclosure;

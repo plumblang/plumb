@@ -7,7 +7,7 @@ use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
 use plumb_syntax::ast::{Arm, Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedAssumption, ResolvedBridge, ResolvedClaim, ResolvedCompare,
-    ResolvedProgram, ResolvedReduction, ResolvedTheory,
+    ResolvedProgram, ResolvedReduction, ResolvedTheory, SymbolId, symbol_id,
 };
 use plumb_syntax::span::Spanned;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +20,7 @@ enum Work<'p> {
     Prop(&'p Prop, Vec<&'p str>),
     Paths(&'p [Path], &'p str),
     Observable(&'p str),
+    PredictionUncertainty(&'p str),
     Shared(&'p str),
     Theory(&'p ResolvedTheory),
     TheoryDef(&'p ResolvedTheory, &'p str),
@@ -53,6 +54,13 @@ fn expr_targets<'p: 'l, 'l>(
     );
 }
 
+#[derive(Default)]
+pub(crate) struct EmpiricalDeclarations<'a> {
+    pub helpers: BTreeSet<(SymbolId, &'a str)>,
+    pub observations: BTreeSet<&'a str>,
+    pub artifacts: BTreeSet<&'a str>,
+}
+
 /// Transitive closure of every assumption reachable through the static dependency graph, so a
 /// systematic that cancels algebraically still leaves its premises on the ledger.
 struct Closure<'p> {
@@ -61,6 +69,7 @@ struct Closure<'p> {
     ledger: AssumptionLedger,
     candidate_grantors: BTreeMap<String, BTreeSet<String>>,
     seen: BTreeSet<String>,
+    declarations: Option<EmpiricalDeclarations<'p>>,
 }
 
 /// The box a comparison searches for a parameter it leaves unbound: the theory's declared default.
@@ -122,11 +131,20 @@ impl<'p> Closure<'p> {
             ledger: AssumptionLedger::default(),
             candidate_grantors: BTreeMap::new(),
             seen: BTreeSet::new(),
+            declarations: None,
         }
     }
 
     fn first(&mut self, key: String) -> bool {
         self.seen.insert(key)
+    }
+
+    fn declaration(&mut self, kind: &str, name: &str) {
+        if let Some(declarations) = &mut self.declarations
+            && let Some(item) = self.program.canonical_items.get(&format!("{kind}:{name}"))
+        {
+            declarations.helpers.insert((symbol_id(self.p, name), item));
+        }
     }
 
     fn paths(&mut self, paths: &[Path], by: &str) {
@@ -144,6 +162,7 @@ impl<'p> Closure<'p> {
     }
 
     fn premise(&mut self, a: &ResolvedAssumption, by: &str) {
+        self.declaration("assumption", &a.name);
         self.ledger.insert(Assumption {
             id: a.name.clone(),
             kind: a.kind,
@@ -207,7 +226,8 @@ impl<'p> Closure<'p> {
                     out.push(Work::Prop(&discharge.states, Vec::new()));
                 }
             }
-            Work::Observable(name) => {
+            Work::Observable(name) | Work::PredictionUncertainty(name) => {
+                let prediction = matches!(work, Work::PredictionUncertainty(_));
                 if !self.first(format!("obs:{name}")) {
                     return out;
                 }
@@ -218,7 +238,25 @@ impl<'p> Closure<'p> {
                     return out;
                 };
                 let name = obs.name.as_str();
+                if let Some(declarations) = &mut self.declarations
+                    && !prediction
+                {
+                    declarations.observations.insert(name);
+                    if let Some(plumb_syntax::ir::ObservableShape::Vector { axes, .. }) =
+                        self.program.observable_shapes.get(name)
+                    {
+                        declarations.artifacts.insert(axes);
+                    }
+                }
                 for stage in &obs.stages {
+                    if prediction
+                        && matches!(
+                            stage.node,
+                            Stage::Value(_) | Stage::DerivedFrom(_) | Stage::Transform { .. }
+                        )
+                    {
+                        continue;
+                    }
                     match &stage.node {
                         Stage::Value(e) => out.push(Work::Expr(e, none, Vec::new())),
                         Stage::Transform { var, body } => {
@@ -278,8 +316,10 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 if let Some(n) = p.nuisances.get(name) {
+                    self.declaration("nuisance", name);
                     out.push(Work::Paths(&n.assuming, &n.name));
                 } else if let Some(b) = p.bounded.get(name) {
+                    self.declaration("bounded", name);
                     out.push(Work::Paths(&b.assuming, &b.name));
                 }
                 if let Some((expr, locals)) = shared_expression(p, name) {
@@ -628,6 +668,7 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("def:{d}")) {
                     return Vec::new();
                 }
+                self.declaration("def", &d);
                 let def = &p.defs[&d].def;
                 let mut out = Vec::new();
                 if let Some(fixed) = &def.fixed {
@@ -649,6 +690,7 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("convention:{c}")) {
                     return Vec::new();
                 }
+                self.declaration("convention", &c);
                 vec![Work::Expr(&p.conventions[&c].value, none, Vec::new())]
             }
             Target::Node(Node::TheoryDef(t, d)) => {
@@ -705,22 +747,24 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("table:{name}:{column:?}")) {
                     return Vec::new();
                 }
+                self.declaration("table", name);
                 p.tables[name]
                     .cells(column)
                     .map(|cell| Work::Expr(cell, none, Vec::new()))
                     .collect()
             }
-            Target::Artifact(a) => p
-                .artifacts
-                .get(a)
-                .map(|art| {
-                    art.includes
-                        .iter()
-                        .filter_map(|n| p.nuisances.get_key_value(&n.dotted()))
-                        .map(|(key, _)| Work::Shared(key))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            Target::Artifact(a) => {
+                if let Some(declarations) = &mut self.declarations {
+                    declarations.artifacts.insert(a);
+                }
+                p.artifacts
+                    .get(a)
+                    .into_iter()
+                    .flat_map(|art| &art.includes)
+                    .filter_map(|n| p.nuisances.get_key_value(&n.dotted()))
+                    .map(|(key, _)| Work::Shared(key))
+                    .collect()
+            }
             Target::Theory(t) => {
                 let mut out = vec![Work::Theory(t)];
                 out.extend(t.defs.keys().map(|d| Work::TheoryDef(t, d.as_str())));
@@ -732,6 +776,7 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("condition:{c}")) {
                     return Vec::new();
                 }
+                self.declaration("condition", c);
                 let cond = &p.conditions[c];
                 let params = cond.params.iter().map(|x| x.name.text.as_str()).collect();
                 vec![Work::Prop(&cond.body, params)]
@@ -825,6 +870,56 @@ pub fn collect_compare_ledger<'p>(
 ) -> AssumptionLedger {
     let plan = compare_plan(&program.resolved, Some(program), compare).and_then(Result::ok);
     planned_compare_ledger(program, compare, plan)
+}
+
+/// Keep the same lexical scope as the ledger, without following a candidate's
+/// prediction, parameter values or constraints into the empirical identity.
+pub(crate) fn empirical_declarations<'p>(
+    program: &'p ElaboratedProgram,
+    comparisons: impl IntoIterator<Item = &'p ResolvedCompare>,
+    operands: impl IntoIterator<Item = (&'p str, bool)>,
+    plan: Option<&Plan<'p>>,
+) -> EmpiricalDeclarations<'p> {
+    let mut closure = Closure::new(program);
+    closure.declarations = Some(EmpiricalDeclarations::default());
+    let p = &program.resolved;
+    for (name, empirical) in operands {
+        closure.run(if empirical {
+            Work::Observable(name)
+        } else {
+            Work::PredictionUncertainty(name)
+        });
+    }
+    for (_, producer) in plan.into_iter().flat_map(Plan::producers) {
+        for work in arm_shifts(p, producer.arm, Lexical::default()) {
+            closure.run(work);
+        }
+    }
+    for cmp in comparisons {
+        for (name, c) in correlations(p, &cmp.observed, Some(cmp.model_name())) {
+            closure.run(Work::Paths(&c.assuming, name));
+            closure.run(Work::Expr(&c.cov, Lexical::default(), Vec::new()));
+        }
+        let mut locals = cmp.accept_statistic_names();
+        if let Some(fit) = p.fits.get(&cmp.name) {
+            locals = [fit.decl.parameter_name(), "chi2", "dof"]
+                .map(String::from)
+                .to_vec();
+            for expr in fit_controls(&fit.decl) {
+                closure.run(Work::Expr(expr, Lexical::default(), Vec::new()));
+            }
+        }
+        for judge in &cmp.judges {
+            if matches!(judge.node, Judge::Accept(_) | Judge::Assuming(_)) {
+                closure.run(Work::Judges(
+                    std::slice::from_ref(judge),
+                    &cmp.name,
+                    locals.clone(),
+                ));
+            }
+        }
+    }
+    closure.declarations.unwrap_or_default()
 }
 
 pub(super) fn planned_compare_ledger<'p>(

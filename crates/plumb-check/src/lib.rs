@@ -1349,6 +1349,7 @@ fn blocked_upstream(
     Finding {
         obligation_id: name.to_owned(),
         observed: Vec::new(),
+        comparison_inputs: None,
         execution: ExecutionState::NotRun,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition: Disposition::Blocked {
@@ -1427,6 +1428,7 @@ pub fn evaluate_obligations(
             Finding {
                 obligation_id: name.clone(),
                 observed: Vec::new(),
+                comparison_inputs: None,
                 execution: ExecutionState::NotRun,
                 premise_admissibility: PremiseAdmissibility::Unchecked,
                 disposition: Disposition::Unassessed {

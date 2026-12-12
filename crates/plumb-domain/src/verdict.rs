@@ -131,6 +131,17 @@ impl UnresolvedReason {
     }
 }
 
+/// The empirical question, independent of the candidate prediction and the outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComparisonInputs {
+    pub units: Vec<String>,
+    pub rows_sha256: String,
+    pub data_sha256: String,
+    pub uncertainty_sha256: String,
+    pub conditions_sha256: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonRecord {
@@ -307,6 +318,8 @@ pub struct Finding {
     pub obligation_id: ObligationId,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub observed: Vec<AuditObservation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison_inputs: Option<ComparisonInputs>,
     pub execution: ExecutionState,
     pub premise_admissibility: PremiseAdmissibility,
     pub disposition: Disposition,

@@ -684,6 +684,7 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             .map(|&i| compare.observed[i].clone())
             .collect();
         let kernel = Kernel {
+            inputs: self.kernel.inputs.clone(),
             cmp: &compare,
             bridge_id: self.kernel.bridge_id.clone(),
             measures: BTreeMap::new(),

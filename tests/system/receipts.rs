@@ -178,7 +178,16 @@ fn receipt_rejects_noncanonical_sha256_fields() {
 
     let dir = tempdir().unwrap();
     let target = dir.path().join("simple.plumb");
-    std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
+    std::fs::write(
+        &target,
+        r#"
+role reading : Dimensionless
+measurement x: reading = 2 +- 1
+theory zero { predict reading = 0 }
+compare test: x ~ zero accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .unwrap();
     let source = run_check(
         &target,
         RunOptions {
@@ -194,6 +203,10 @@ fn receipt_rejects_noncanonical_sha256_fields() {
         "inputs_sha256",
         "ir_sha256",
         "certificate_memo_hits",
+        "data_sha256",
+        "rows_sha256",
+        "uncertainty_sha256",
+        "conditions_sha256",
     ] {
         let mut body = source.body.clone();
         let mut metadata = ReceiptMetadata {
@@ -205,7 +218,18 @@ fn receipt_rejects_noncanonical_sha256_fields() {
             inputs_sha256: source.envelope.inputs_sha256.clone(),
             execution: source.envelope.execution.clone(),
         };
+        let inputs = body
+            .findings
+            .get_mut("test")
+            .unwrap()
+            .comparison_inputs
+            .as_mut()
+            .unwrap();
         match field {
+            "data_sha256" => inputs.data_sha256.clear(),
+            "rows_sha256" => inputs.rows_sha256 = "A".repeat(64),
+            "uncertainty_sha256" => inputs.uncertainty_sha256 = "x".repeat(64),
+            "conditions_sha256" => inputs.conditions_sha256 = "f".repeat(63),
             "std_lock_sha256" => metadata.std_lock_sha256.clear(),
             "inputs_sha256" => metadata.inputs_sha256 = "A".repeat(64),
             "ir_sha256" => body.ir_sha256 = "g".repeat(64),

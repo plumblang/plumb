@@ -35,8 +35,18 @@ pub fn diff_receipts(old: &Receipt, new: &Receipt) -> Result<ReceiptDiff, serde_
         .into_iter()
         .filter(|verdict| match verdict {
             ComparisonVerdict::Refused { obligation_id, .. } => {
+                let before = old.body.findings.get(obligation_id);
                 std_changed
-                    || old.body.findings.get(obligation_id) != new.body.findings.get(obligation_id)
+                    || before != new.body.findings.get(obligation_id)
+                    || before.is_some_and(|finding| {
+                        finding.comparison_inputs.is_none()
+                            && matches!(
+                                finding.disposition,
+                                Disposition::Evaluated {
+                                    outcome: Outcome::Compared { .. }
+                                }
+                            )
+                    })
             }
             ComparisonVerdict::Comparable { .. } => false,
         })
@@ -135,6 +145,39 @@ fn scientific_area(path: &[&str], old: &Receipt, new: &Receipt) -> &'static str 
             "domain"
         }
         ["body", "findings", _, "assumptions", ..] => "assumptions",
+        [
+            "body",
+            "findings",
+            _,
+            "comparison_inputs",
+            "conditions_sha256",
+        ] => "assumptions",
+        [
+            "body",
+            "findings",
+            _,
+            "comparison_inputs",
+            "uncertainty_sha256",
+        ]
+        | [
+            "body",
+            "findings",
+            _,
+            "disposition",
+            "outcome",
+            "record",
+            "covariance_sha256",
+        ] => "uncertainty",
+        ["body", "findings", _, "comparison_inputs", ..]
+        | [
+            "body",
+            "findings",
+            _,
+            "disposition",
+            "outcome",
+            "record",
+            "observation_sha256" | "axis_sha256",
+        ] => "observations",
         ["body", "findings", _, "observed" | "active_biases", ..] => "observations",
         ["body", "findings", _, "measures", ..] => "measures",
         ["body", "findings", _, "assumption_hitting_sets", ..] => "conflict",

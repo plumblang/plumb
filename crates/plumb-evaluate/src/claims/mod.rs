@@ -83,6 +83,7 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
     Finding {
         obligation_id: claim.name.clone(),
         observed: Vec::new(),
+        comparison_inputs: None,
         execution,
         premise_admissibility,
         disposition,
