@@ -196,8 +196,14 @@ pub(crate) fn projections<'p>(
         cmp,
         &mut model,
     );
-    covariance_steps(p, &cmp.observed, Some(cmp.model_name()), &mut model);
-    trace(program, model, cmp.observed.iter().map(Path::dotted))
+    let mut decisions = Vec::new();
+    covariance_steps(p, &cmp.observed, Some(cmp.model_name()), &mut decisions);
+    trace(
+        program,
+        model,
+        decisions,
+        cmp.observed.iter().map(Path::dotted),
+    )
 }
 
 pub(crate) fn fit_projections<'p>(
@@ -207,10 +213,12 @@ pub(crate) fn fit_projections<'p>(
 ) -> BTreeMap<&'p str, String> {
     let mut calibration = Vec::new();
     fit_output_steps(&program.resolved, fit, member, &mut calibration);
-    fit_decision_steps(&program.resolved, fit, &mut calibration);
+    let mut decisions = Vec::new();
+    fit_decision_steps(&program.resolved, fit, &mut decisions);
     trace(
         program,
         calibration,
+        decisions,
         fit.observations_with_pins().map(Path::dotted),
     )
 }
@@ -292,9 +300,31 @@ fn supplies_statistic<'p>(p: &'p ResolvedProgram, reading: &str, id: &SymbolId) 
     })
 }
 
+// A published estimate can depend on its weights. That does not turn a
+// weight into a measurement of the estimate. Its own fractional uncertainty
+// or validity window can also refer to the centre it describes.
+#[derive(Clone, Copy)]
+enum Usage<'a> {
+    Projection,
+    Declaration(&'a str),
+    Decision(Option<&'a str>),
+}
+
+impl Usage<'_> {
+    fn describes(self, p: &ResolvedProgram, reading: &str) -> bool {
+        match self {
+            Self::Declaration(name) | Self::Decision(Some(name)) => {
+                reading == name || symbol_id(p, reading) == symbol_id(p, name)
+            }
+            _ => false,
+        }
+    }
+}
+
 fn trace<'p>(
     program: &'p ElaboratedProgram,
     model: Vec<Step<'p>>,
+    decisions: Vec<Step<'p>>,
     observed: impl Iterator<Item = String>,
 ) -> BTreeMap<&'p str, String> {
     let source = owners(program);
@@ -304,15 +334,14 @@ fn trace<'p>(
     }
     let p = &program.resolved;
     let mut todo = BTreeSet::new();
-    let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>, declaring: Option<&str>| {
+    let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>, usage: Usage<'_>| {
         observed.extend(inputs.operands);
         for (id, scalar) in inputs.scalars {
             if let Some(readings) = source.definitions.get(&id) {
                 for reading in readings {
-                    if let Some(name) = declaring
-                        && (reading == name
-                            || symbol_id(p, reading) == symbol_id(p, name)
-                            || !supplies_statistic(p, reading, &id))
+                    if usage.describes(p, reading)
+                        || (!matches!(usage, Usage::Projection)
+                            && !supplies_statistic(p, reading, &id))
                     {
                         continue;
                     }
@@ -325,12 +354,15 @@ fn trace<'p>(
         // A raw channel can have multiple reviewed reductions. Reading it
         // again as a deterministic calibration is a projection even when
         // the expression refers to a different copy of the same bytes.
-        if declaring.is_none() {
+        if !matches!(usage, Usage::Declaration(_)) {
             for table in inputs.tables {
                 let Some(readings) = source.columns.get(&table) else {
                     continue;
                 };
                 for reading in readings {
+                    if usage.describes(p, reading) {
+                        continue;
+                    }
                     result
                         .entry(reading.as_str())
                         .or_insert_with(|| match &table {
@@ -346,7 +378,16 @@ fn trace<'p>(
         }
     };
     let project = Purpose::Project(source);
-    record(Inputs::collect(program, model, project), &mut todo, None);
+    record(
+        Inputs::collect(program, model, project),
+        &mut todo,
+        Usage::Projection,
+    );
+    record(
+        Inputs::collect(program, decisions, project),
+        &mut todo,
+        Usage::Decision(None),
+    );
     todo.extend(observed);
     let mut seen = BTreeSet::new();
     while let Some(name) = todo.pop_first() {
@@ -361,16 +402,23 @@ fn trace<'p>(
             match &stage.node {
                 Stage::Value(expr) => {
                     let inputs = Inputs::value(program, expr, &[], project);
-                    let declaring = (inputs.operands.is_empty() && obs.layer != Layer::Prediction)
-                        .then_some(name.as_str());
-                    record(inputs, &mut todo, declaring);
+                    let usage = if inputs.operands.is_empty() && obs.layer != Layer::Prediction {
+                        Usage::Declaration(&name)
+                    } else {
+                        Usage::Projection
+                    };
+                    record(inputs, &mut todo, usage);
                 }
                 Stage::Noise { model, .. } => {
                     for (input, endpoint) in plumb_syntax::ast::noise_inputs(model) {
                         record(
                             Inputs::value(program, input, &[], project),
                             &mut todo,
-                            endpoint.then_some(name.as_str()),
+                            if endpoint {
+                                Usage::Declaration(&name)
+                            } else {
+                                Usage::Decision(Some(&name))
+                            },
                         );
                     }
                 }
@@ -378,9 +426,14 @@ fn trace<'p>(
                     record(
                         Inputs::value(program, body, &[&var.text], project),
                         &mut todo,
-                        None,
+                        Usage::Projection,
                     );
                 }
+                Stage::Select { predicate, mode } => record(
+                    Inputs::value(program, predicate, mode.predicate_locals(), project),
+                    &mut todo,
+                    Usage::Projection,
+                ),
                 _ => decision_stage_steps(p, &stage.node, &mut decisions),
             }
         }
@@ -388,7 +441,7 @@ fn trace<'p>(
             record(
                 Inputs::collect(program, decisions, project),
                 &mut todo,
-                None,
+                Usage::Decision(Some(&name)),
             );
         }
     }

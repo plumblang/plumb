@@ -40,6 +40,43 @@ fn circular(f: &Finding) {
 }
 
 #[test]
+fn published_weights_and_relative_errors_are_not_other_measurements() {
+    let study = r#"
+role lab.signal: Dimensionless
+def sigma = 2
+def centre = 6
+def weighted = (1 + centre / sigma^2) / (1 + 1 / sigma^2)
+measurement first: lab.signal = centre +- sigma
+measurement combined: lab.signal = weighted +- sqrt(1 / (1 + 1 / sigma^2))
+def observed = 4
+measurement fractional: lab.signal = observed +- (observed / 4)
+measurement borrowed: lab.signal = 8 +- observed
+theory zero { predict lab.signal = 0 }
+compare within: first ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare outside: first ~ zero accept chi2 <= 8 by gaussian_ldlt
+compare fraction: fractional ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare other: borrowed ~ zero accept chi2 <= 9 by gaussian_ldlt
+"#;
+    let r = evaluate(study);
+    for (name, status, score) in [
+        ("within", "compared", "9"),
+        ("outside", "conflict", "9"),
+        ("fraction", "conflict", "16"),
+    ] {
+        let f = &r.findings[name];
+        assert_eq!(f.disposition.class_key(), status, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+    }
+    assert!(matches!(
+        r.findings["other"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnspecifiedUncertainty,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cassini_independent_null_and_excluded_point() {
     for (prediction, result, score) in [
         ("0", "compared", "441/529"),
