@@ -311,6 +311,7 @@ fn positional_arguments_preserve_every_forwarded_label_across_lexical_scopes() {
     let src = format!(
         r#"{DATA}
 role demo.base: m
+def echo(x) = x
 rule read: (demo.base) -> demo.length {{ demo.length(z) = base(let k = z in k) }}
 theory model {{ predict demo.base(z) = z * 1 m }}
 {CHECK}
@@ -321,7 +322,21 @@ compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
     result(&run(&src, rows), "compared");
     result(&run(&src.replace("z * 1 m", "z * 10 m"), rows), "conflict");
     let other = src.replace("base(z) = z", "base(a) = a");
+    result(
+        &run(&other.replace("let k = z in k", "a = 1 / z - 1"), rows),
+        "conflict",
+    );
+    result(
+        &run(&other.replace("let k = z in k", "a = echo(z)"), rows),
+        "compared",
+    );
     for expr in [
+        "z + 0",
+        "z / 1",
+        "echo(z)",
+        "let k = z + 0 in k",
+        "let k = z in 1 * k",
+        "let k = echo(z) in k",
         "let k = z in k",
         "let k = z in let a = k in a",
         "let k = 1 in let k = z in k",

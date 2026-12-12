@@ -127,6 +127,28 @@ pub(super) enum Identity {
     Labels(BTreeSet<String>),
 }
 
+// A calculation does not prove a coordinate role. For an unsigned callee
+// it still matters which positional binders the calculation forwarded.
+fn forwarded<'e>(
+    inputs: impl IntoIterator<Item = &'e Expr>,
+    scope: &Scope<'_>,
+) -> Option<Identity> {
+    if !scope
+        .locals
+        .iter()
+        .any(|(_, bind)| matches!(bind, Bind::Coordinate(Identity::Labels(_), _)))
+    {
+        return None;
+    }
+    let mut labels = BTreeSet::new();
+    for input in inputs {
+        if let Some(Identity::Labels(names)) = identity(input, scope) {
+            labels.extend(names);
+        }
+    }
+    (!labels.is_empty()).then_some(Identity::Labels(labels))
+}
+
 pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
     match &expr.kind {
         ExprKind::Name(path) => {
@@ -141,7 +163,12 @@ pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
             }
             None
         }
-        ExprKind::Call { callee, .. } => callee.role_ref().map(|role| Identity::Role(role.into())),
+        ExprKind::Call { callee, args } => callee
+            .role_ref()
+            .map(|role| Identity::Role(role.into()))
+            .or_else(|| forwarded(args.iter().map(|a| &a.value), scope)),
+        ExprKind::Binary { lhs, rhs, .. } => forwarded([lhs.as_ref(), rhs.as_ref()], scope),
+        ExprKind::Unary { operand, .. } => forwarded([operand.as_ref()], scope),
         ExprKind::Let { var, value, body } => {
             let mut inner = scope.clone();
             let bind = alias(value, scope, &Dim::Any).unwrap_or(Bind::Val(Dim::Any));
