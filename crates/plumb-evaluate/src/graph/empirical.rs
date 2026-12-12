@@ -480,6 +480,30 @@ fn trace<'p>(
     result
 }
 
+// A published reduction may explicitly hold the original centre, name its
+// source in "derived from", and supply the uncertainty of the new statistic.
+// Check the value for a second read without counting that citation twice.
+// All external comparisons and the receipt retain the full lineage.
+fn reported_inputs(
+    program: &ElaboratedProgram,
+    name: &str,
+    sources: &BTreeSet<SymbolId>,
+) -> Identity {
+    let p = &program.resolved;
+    let mut steps = children(
+        p,
+        Some(program),
+        &Target::Node(Node::Observable(name.into())),
+        true,
+    );
+    steps.retain(|step| {
+        step.counts || !matches!(&step.target, Target::Node(Node::Observable(other)) if sources.contains(&symbol_id(p, other)))
+    });
+    let mut leaves = Leaves::stochastic(program);
+    leaves.run(steps, |_| {});
+    leaves.out
+}
+
 // Keep uncertain operands separate from fixed calibration paths, even when
 // the subtraction is split across several named observations.
 fn reused_input(
@@ -502,6 +526,7 @@ fn reused_input(
     }
     let mut seen = BTreeSet::new();
     let mut held = BTreeSet::new();
+    let mut reports = BTreeMap::new();
     let mut measured_tables = BTreeMap::new();
     let mut adjustments = BTreeSet::new();
     while let Some(name) = pending.pop() {
@@ -538,11 +563,15 @@ fn reused_input(
                 }
                 _ => continue,
             };
-            if matches!(stage.node, Stage::Value(_))
+            let reported = matches!(stage.node, Stage::Value(_))
                 && inputs.operands.is_empty()
-                && obs.layer != Layer::Prediction
-            {
+                && obs.layer != Layer::Prediction;
+            if reported {
                 readings.insert(name.clone());
+                if !inputs.fixed.is_empty() {
+                    let sources = inputs.fixed.iter().map(|n| symbol_id(p, n)).collect();
+                    reports.insert(name.clone(), reported_inputs(program, &name, &sources));
+                }
                 for table in inputs.tables {
                     measured_tables.insert(table, name.clone());
                 }
@@ -550,14 +579,25 @@ fn reused_input(
                 adjustments.extend(inputs.tables);
             }
             pending.extend(inputs.operands);
-            held.extend(inputs.fixed);
+            held.extend(
+                inputs
+                    .fixed
+                    .into_iter()
+                    .map(|source| (source, reported.then(|| name.clone()))),
+            );
         }
     }
-    for source in held {
+    for (source, report) in held {
         let reference = stochastic_leaves(program, &source);
         if readings.iter().any(|input| {
-            symbol_id(p, input) == symbol_id(p, &source)
-                || overlap(program, &reference, &stochastic_leaves(program, input)).is_some()
+            if symbol_id(p, input) == symbol_id(p, &source) {
+                return true;
+            }
+            if report.as_ref() == Some(input) {
+                overlap(program, &reference, &reports[input]).is_some()
+            } else {
+                overlap(program, &reference, &stochastic_leaves(program, input)).is_some()
+            }
         }) {
             return Some((
                 source.clone(),

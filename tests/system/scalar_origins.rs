@@ -40,6 +40,37 @@ fn circular(f: &Finding) {
 }
 
 #[test]
+fn reported_differences_keep_the_source_without_counting_a_second_observation() {
+    let study = r#"
+role lab.signal: Dimensionless
+def centre = 4
+measurement primary: lab.signal = centre +- 1
+assumption stat.printed: StatisticalModel "Use the printed value with the separately reported error."
+def nominal = centre fixed from primary assuming stat.printed
+inference difference: lab.signal = (6 - nominal) +- 0.5 {
+  derived from primary
+  assuming stat.printed
+}
+theory zero { predict lab.signal = 0 }
+compare threshold: difference ~ zero accept chi2 <= 16 by gaussian_ldlt
+compare excludes: difference ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare again: primary ~ difference accept chi2 <= 9 by gaussian_ldlt
+"#;
+    let r = evaluate(study);
+    for (name, status) in [("threshold", "compared"), ("excludes", "conflict")] {
+        let f = &r.findings[name];
+        assert_eq!(f.disposition.class_key(), status, "{f:?}");
+        assert_eq!(f.measures["chi2"], "16");
+        assert!(f.assumptions.contains("stat.printed"));
+    }
+    circular(&r.findings["again"]);
+    for duplicate in ["centre - nominal", "primary - nominal"] {
+        let repeated = evaluate(&study.replace("6 - nominal", duplicate));
+        circular(&repeated.findings["threshold"]);
+    }
+}
+
+#[test]
 fn published_weights_and_relative_errors_are_not_other_measurements() {
     let study = r#"
 role lab.signal: Dimensionless
