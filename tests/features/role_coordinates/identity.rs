@@ -657,3 +657,78 @@ compare reversed: b ~ a accept chi2 <= 1 by gaussian_ldlt
     axis(&mut store, "b.json", &[("row", "demo.length", "z=3")]);
     axis_refusal(&evaluate(source, &store), &ids);
 }
+
+#[test]
+fn only_an_aligned_independent_prediction_can_break_a_fiducial_tie() {
+    let source = format!(
+        r#"
+{DATA}{MODEL}
+assumption regime.valid: RegimeApproximation
+artifact shifted: Axes from "shifted.json"
+inference selected: Vector[samples, m] {{
+  value readings["length"]
+  noise gaussian(cov = cov)
+  conditioned on baseline requires regime.valid valid when fiducial >= 2 m
+}}
+prediction template: Vector[samples, m] {{
+  value 3 m
+  derived from benchmark.template
+  conditioned on baseline requires regime.valid
+}}
+prediction other: Vector[shifted, m] {{
+  value 0 m
+  derived from benchmark.other
+  conditioned on baseline requires regime.valid
+}}
+{CONDITIONED_CHECK}
+"#
+    );
+    let mut store = data(["z=0.5", "z=3"]);
+    axis(
+        &mut store,
+        "shifted.json",
+        &[
+            ("release/A", "demo.length", "z=0.75"),
+            ("release/B", "demo.length", "z=3"),
+        ],
+    );
+    let aligned = source.replace("Vector[shifted", "Vector[samples");
+    let echo = aligned.replace("value 0 m", r#"value readings["length"]"#);
+    for src in [source, echo] {
+        score(&evaluate(&src, &store), THREE, "compared", "0");
+        score(
+            &evaluate(&src.replace("z * 1 m", "z * 2 m"), &store),
+            THREE,
+            "conflict",
+            "37/4",
+        );
+        let report = evaluate(&src.replace("value 3 m", "value 1 m"), &store);
+        for id in THREE {
+            let f = &report.findings[*id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::DomainViolation,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+    let report = evaluate(&aligned, &store);
+    for id in THREE {
+        let f = &report.findings[*id];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::IncompatibleConditioning,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+    }
+}

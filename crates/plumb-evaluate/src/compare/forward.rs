@@ -3266,10 +3266,13 @@ impl<'a> Kernel<'a> {
             [] => Ok(None),
             [only] => Ok(Some(*only)),
             many => {
-                let mut predictions = many
-                    .iter()
-                    .copied()
-                    .filter(|o| o.layer == Layer::Prediction);
+                // A shifted model or an echo of the observed data is not an
+                // independent template for this particular observation.
+                let mut predictions = many.iter().copied().filter(|o| {
+                    o.layer == Layer::Prediction
+                        && self.gate_model_shape(obs, o).is_ok()
+                        && crate::graph::pin_overlap(self.prog, &obs.name, &o.name).is_none()
+                });
                 match (predictions.next(), predictions.next()) {
                     (Some(peer), None) => Ok(Some(peer)),
                     _ => Err(Halt::Blocked(
