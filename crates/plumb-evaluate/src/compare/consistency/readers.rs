@@ -1,5 +1,6 @@
 //! Effective parameters of observation rows on the audit and comparison domains.
 mod constraints;
+mod controls;
 mod guards;
 mod identity;
 
@@ -85,8 +86,10 @@ impl Reads {
                 .into_iter()
                 .map(str::to_owned),
         );
+        let independent =
+            theory.constraints.is_empty() && domain.is_some_and(|d| d.controls.is_empty());
         if reads.mentioned.is_empty()
-            || (theory.constraints.is_empty()
+            || (independent
                 && !reads
                     .mentioned
                     .iter()
@@ -178,7 +181,7 @@ impl Reads {
         }
         for (name, slice) in &domain.probes {
             if !goal.wanted().contains(name.as_str())
-                || (theory.constraints.is_empty() && !reads.mentioned.contains(name))
+                || (independent && !reads.mentioned.contains(name))
             {
                 continue;
             }
@@ -221,6 +224,7 @@ impl Coordinate {
 }
 
 pub struct ReaderDomain<'a> {
+    controls: controls::Controls,
     fixed: &'a BTreeMap<String, Expr>,
     free: Option<Slice>,
     probes: BTreeMap<String, Slice>,
@@ -233,7 +237,30 @@ impl<'a> ReaderDomain<'a> {
         fixed: &'a BTreeMap<String, Expr>,
         wanted: &BTreeSet<&str>,
     ) -> Option<Self> {
-        Self::build(program, theory, fixed, wanted, &BTreeMap::new())
+        Self::build(
+            program,
+            theory,
+            fixed,
+            wanted,
+            &BTreeMap::new(),
+            Default::default(),
+        )
+    }
+
+    pub fn for_audit(
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        fixed: &'a BTreeMap<String, Expr>,
+        wanted: &BTreeSet<&str>,
+    ) -> Option<Self> {
+        Self::build(
+            program,
+            theory,
+            fixed,
+            wanted,
+            &BTreeMap::new(),
+            controls::Controls::required(program, theory),
+        )
     }
 
     fn for_comparison<'b>(
@@ -262,6 +289,7 @@ impl<'a> ReaderDomain<'a> {
                     // No assignment can satisfy both restrictions.
                     return Some(Self {
                         fixed: self.fixed,
+                        controls: self.controls.clone(),
                         free: None,
                         probes: BTreeMap::new(),
                     });
@@ -279,7 +307,14 @@ impl<'a> ReaderDomain<'a> {
                 return None;
             }
         }
-        Self::build(program, theory, self.fixed, wanted, &bindings)
+        Self::build(
+            program,
+            theory,
+            self.fixed,
+            wanted,
+            &bindings,
+            self.controls.clone(),
+        )
     }
 
     fn build(
@@ -288,6 +323,7 @@ impl<'a> ReaderDomain<'a> {
         fixed: &'a BTreeMap<String, Expr>,
         wanted: &BTreeSet<&str>,
         bindings: &BTreeMap<&str, BindingValue>,
+        controls: controls::Controls,
     ) -> Option<Self> {
         // A fixed-point test still uses a parameter when changing just that input
         // would change the prediction. Keep every other restriction in force.
@@ -300,16 +336,27 @@ impl<'a> ReaderDomain<'a> {
             }
             probes.insert(
                 name.to_owned(),
-                Slice::new(program, theory, fixed, bindings, wanted, Some(name))?,
+                Slice::new(
+                    program,
+                    theory,
+                    fixed,
+                    bindings,
+                    wanted,
+                    Some(name),
+                    &controls,
+                )?,
             );
         }
         let free = if probes.len() < wanted.len() {
-            Some(Slice::new(program, theory, fixed, bindings, wanted, None)?)
+            Some(Slice::new(
+                program, theory, fixed, bindings, wanted, None, &controls,
+            )?)
         } else {
             None
         };
         Some(Self {
             fixed,
+            controls,
             free,
             probes,
         })
@@ -317,6 +364,7 @@ impl<'a> ReaderDomain<'a> {
 }
 
 struct Slice {
+    controls: BTreeSet<String>,
     params: Parameters,
     conditioned: bool,
     coordinates: Vec<Coordinate>,
@@ -339,6 +387,7 @@ impl Slice {
         at: &BTreeMap<&str, BindingValue>,
         wanted: &BTreeSet<&str>,
         probe: Option<&str>,
+        controls: &controls::Controls,
     ) -> Option<Self> {
         let ctx = Ctx::new(program);
         let unit = UnitScale::one();
@@ -380,7 +429,8 @@ impl Slice {
             params,
             outer,
             inner: Vec::new(),
-            unresolved: BTreeSet::new(),
+            controls: controls.owners.clone(),
+            unresolved: controls.unprojected.clone(),
         };
         let ev = Ev {
             theory: Some(theory),

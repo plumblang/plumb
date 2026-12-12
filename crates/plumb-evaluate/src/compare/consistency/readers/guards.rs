@@ -36,9 +36,7 @@ impl Slice {
         let admitted = |axis: usize, at: &Q| {
             let mut edge = self.outer.clone();
             edge[axis] = Interval::point(at.clone());
-            self.params
-                .domain_truth(row.ev.cx, Some(row.theory), &self.values(&edge))
-                != Some(false)
+            self.admitted(row.ev.cx, row.theory, &self.values(&edge)) != Some(false)
         };
         // A nonzero monomial vanishes on exactly the union of its coordinate zero sets.
         if matches!(op, CmpOp::Eq | CmpOp::Ne) && diff.0.len() == 1 {
@@ -169,10 +167,7 @@ impl Slice {
             .iter()
             .zip(&self.params.inner)
             .all(|(value, bound)| value.lo >= bound.lo && value.hi <= bound.hi)
-            && self
-                .params
-                .domain_truth(row.ev.cx, Some(row.theory), &values)
-                == Some(true))
+            && self.admitted(row.ev.cx, row.theory, &values) == Some(true))
         .then(|| self.bindings(&values))
     }
 

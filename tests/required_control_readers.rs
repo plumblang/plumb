@@ -1,0 +1,155 @@
+use plumb::check::{MemoryStore, audit_with_modules_and_fixed};
+use plumb::domain::{BaselineAssessment, EmpiricalResult, SurplusStatus};
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
+
+const STUDY: &str = r#"
+role r
+role s
+role t
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+measurement c: t = 0 +- 1
+theory common { param y in [0,1] }
+theory reference extends common { predict r=0 predict s=0 }
+theory model extends reference {
+    param x in [0,8]
+    override predict r=x*y/8
+    override predict s=x
+}
+theory control extends common { RESTRICT predict t=y }
+compare other: c ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check trial: a,b accept chi2 <= 1 check other }
+"#;
+
+fn assess(source: &str, y: Option<&str>, fix_x: bool) -> BaselineAssessment {
+    let point = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    let mut seed = BTreeMap::new();
+    if let Some(y) = y {
+        seed.insert("y".to_owned(), y.to_owned());
+    }
+    let fixed = fix_x.then(|| BTreeMap::from([point("x", "6")]));
+    if !fix_x {
+        seed.insert("x".to_owned(), "6".to_owned());
+    }
+    let report = audit_with_modules_and_fixed(
+        &[SourceFile::new("proposal.plumb", "")],
+        &BTreeMap::from([(
+            "std.referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", source),
+        )]),
+        &MemoryStore::default(),
+        "model",
+        "frozen",
+        (!seed.is_empty()).then_some(&seed),
+        fixed.as_ref(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{source}");
+    summary.predictive_surplus.baselines["reference"].clone()
+}
+
+fn readers(result: BaselineAssessment, reads_a: bool) {
+    assert!(result.unverified_observations.is_empty(), "{result:?}");
+    assert!(result.readers["x"].contains("b"), "{result:?}");
+    assert_eq!(result.readers["x"].contains("a"), reads_a, "{result:?}");
+}
+
+#[test]
+fn shared_restrictions_apply_in_the_declaring_theory_including_linked_scopes() {
+    for linkage in [
+        "check other",
+        "share witness with companion } scope companion { check other",
+    ] {
+        let study = STUDY
+            .replace("check other", linkage)
+            .replace("param x", "def cutoff=1 param x");
+        for restriction in [
+            "where y == 0",
+            "where y^2 == 0",
+            "def cutoff=0 where y == cutoff",
+        ] {
+            let source = study.replace("RESTRICT", restriction);
+            let result = assess(&source, Some("0"), false);
+            assert_eq!(result.status, SurplusStatus::Accommodation, "{source}");
+            readers(result, false);
+        }
+    }
+}
+
+#[test]
+fn neither_an_optimum_nor_an_unrelated_namesake_restricts_variation() {
+    let independent = STUDY.replace(
+        "control extends common { RESTRICT",
+        "control { param y in [0,1] where y==0",
+    );
+    for (source, y) in [
+        (independent, "0"),
+        (STUDY.replace("RESTRICT", ""), "0"),
+        (
+            STUDY
+                .replace("RESTRICT", "where y==1")
+                .replace("c: t = 0", "c: t = 1"),
+            "1",
+        ),
+    ] {
+        let result = assess(&source, Some(y), false);
+        assert_eq!(result.status, SurplusStatus::OutsideCore, "{source}");
+        readers(result, true);
+    }
+}
+
+const AXES: &str = r#"
+role r
+role s
+role t
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+measurement c: t = 6 +- 1
+theory common { param x in [0,8] OTHER }
+theory reference { predict r=0 predict s=0 }
+theory model extends common { predict r=TERM predict s=x }
+theory control extends common { RESTRICT }
+compare other: c ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check trial: a,b accept chi2 <= 1 check other }
+"#;
+
+#[test]
+fn a_control_tie_can_either_introduce_or_cancel_a_reader() {
+    let study = AXES
+        .replace("OTHER", "param y in [0,8]")
+        .replace("RESTRICT", "where x==y predict t=(x+y)/2");
+    for (term, live) in [("y/8", true), ("(x-y)/8", false)] {
+        readers(assess(&study.replace("TERM", term), Some("6"), false), live);
+    }
+}
+
+#[test]
+fn a_shared_bound_excludes_an_exceptional_guard_even_for_fixed_sensitivity() {
+    let study = AXES
+        .replace("OTHER", "")
+        .replace("TERM", "if (x-4)^2==2 then 1 else 0");
+    for fixed in [false, true] {
+        readers(
+            assess(
+                &study.replace("RESTRICT", "where x>=6 predict t=x"),
+                None,
+                fixed,
+            ),
+            false,
+        );
+        readers(
+            assess(&study.replace("RESTRICT", "predict t=x"), None, fixed),
+            true,
+        );
+    }
+}
+
+#[test]
+fn an_unknown_projection_cannot_establish_an_independent_reader() {
+    let study = STUDY.replace("RESTRICT", "param u in [0,1] where y==u where u==0");
+    let result = assess(&study, Some("0"), false);
+    assert!(result.unverified_observations.contains("a"), "{result:?}");
+    assert_eq!(result.status, SurplusStatus::Inconclusive);
+}

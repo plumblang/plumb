@@ -273,6 +273,13 @@ interval to explore. Check `tested_domain.constraints` and `profiled` to
 distinguish the two cases. If the checker cannot establish how a parameter
 affects a prediction, the surplus assessment can remain inconclusive.
 
+A required control can also restrict the domain. Suppose two theories
+inherit the same `param y` and the control requires `where y == 0`. Then
+`x*y` is zero throughout the shared domain, so that prediction cannot
+distinguish values of `x`. An independently declared `y` in the control has
+no such effect. A best fit at `y = 0` alone leaves other allowed values
+available when Plumb tests sensitivity.
+
 ### What the baseline can establish
 
 After empirical agreement, Plumb checks which observations read each

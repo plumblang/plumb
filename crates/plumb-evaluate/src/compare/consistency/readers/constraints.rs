@@ -30,30 +30,36 @@ impl Slice {
         theory: &ResolvedTheory,
         wanted: &BTreeSet<&str>,
     ) -> Option<()> {
-        if theory.constraints.is_empty() {
+        if theory.constraints.is_empty() && self.controls.is_empty() {
             return Some(());
         }
-        let mut pending = theory
-            .constraints
+        let domains = self.domains(ev.cx.program, theory);
+        let mut pending = domains
             .iter()
+            .flat_map(|&owner| {
+                let at = Ev {
+                    theory: Some(owner),
+                    ..ev
+                };
+                owner.constraints.iter().map(move |c| (at, &c.predicate))
+            })
             .rev()
-            .map(|c| &c.predicate)
             .collect::<Vec<_>>();
         let mut relations = Vec::new();
         let mut unsupported = false;
-        while let Some(predicate) = pending.pop() {
+        while let Some((at, predicate)) = pending.pop() {
             match &predicate.kind {
                 ExprKind::Binary {
                     op: BinOp::And,
                     lhs,
                     rhs,
                 } => {
-                    pending.extend([rhs.as_ref(), lhs.as_ref()]);
+                    pending.extend([(at, rhs.as_ref()), (at, lhs.as_ref())]);
                 }
                 ExprKind::Chain { first, links } => {
                     let mut left = first.as_ref();
                     for &(op, ref right) in links {
-                        relations.push(Relation { left, op, right });
+                        relations.push((at, Relation { left, op, right }));
                         left = right;
                     }
                 }
@@ -64,18 +70,19 @@ impl Slice {
         while !relations.is_empty() {
             let before = relations.len();
             let mut bounds = Bounds::new();
-            relations.retain(|relation| self.restrict(ev, *relation, &mut bounds).is_none());
+            relations.retain(|(at, relation)| self.restrict(*at, *relation, &mut bounds).is_none());
             if relations.len() == before {
                 break;
             }
         }
-        if !unsupported && let [relation] = relations.as_slice() {
-            self.product = self.solve_product(ev, *relation, wanted);
+        if !unsupported && let [(at, relation)] = relations.as_slice() {
+            self.product = self.solve_product(*at, *relation, wanted);
         }
         if unsupported || (!relations.is_empty() && self.product.is_none()) {
             self.unresolved.extend(
-                domain_parameters_read(&ev.cx.program.resolved, theory)
-                    .into_iter()
+                domains
+                    .iter()
+                    .flat_map(|owner| domain_parameters_read(&ev.cx.program.resolved, owner))
                     .map(str::to_owned),
             );
         }
@@ -88,10 +95,7 @@ impl Slice {
         // An open endpoint or a != cut kept in a closed projection may have
         // become the entire slice after another relation was applied.
         if self.outer.iter().any(Interval::is_point)
-            && self
-                .params
-                .domain_truth(ev.cx, Some(theory), &self.values(&self.outer))
-                == Some(false)
+            && self.admitted(ev.cx, theory, &self.values(&self.outer)) == Some(false)
         {
             return None;
         }

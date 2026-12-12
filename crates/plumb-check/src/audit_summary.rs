@@ -1137,7 +1137,7 @@ pub(super) fn summarize(
             .flat_map(|member| added_parameters(scope_baseline(p, member))),
     );
     let domain = (!added.is_empty())
-        .then(|| ReaderDomain::new(program, theory, fixed, &added))
+        .then(|| ReaderDomain::for_audit(program, theory, fixed, &added))
         .flatten();
     let relaxed = |t: &ResolvedTheory| {
         t.relaxed
@@ -1447,11 +1447,12 @@ pub(super) fn summarize(
                     })
                 })
                 .collect();
+        let outside_domain = ReaderDomain::new(program, theory, fixed, &absent);
         let elsewhere = surplus::Readers::collect(
             program,
             &selected,
             other.iter(),
-            domain.as_ref(),
+            outside_domain.as_ref(),
             memo,
             ReaderGoal::Activity(&absent),
         );
