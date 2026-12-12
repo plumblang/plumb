@@ -105,6 +105,12 @@ claim survival_today: forall k in [0.5, 1],
 
 Plumb replaces each read by the surrogate of the piece that contains `t`, plus an offset anywhere within that piece's `error`, and checks the claim as an interval enclosure over the offsets. Reads of one state with the same arguments share one offset, because they are the same value of the solution. The claim cites the premise, so its verdict rests on the premise and `plumb axioms` lists it as discharged or open.
 
+When two reads resolve to the same state, premise, arguments and pieces,
+their difference is exactly zero wherever both reads are defined. A direct
+comparison of these reads records `difference` in the receipt. The domain
+checks and the premise still apply. A bound on a state value alone gives
+no bound on its derivative.
+
 - The time is an exact constant or an expression of exact constants and the claim's `forall` variables, such as `y(0.5 / k, k)`. Plumb encloses it once over those variables' boxes, and the enclosure must lie inside the `ode` interval; an open end of the interval is excluded.
 - When the enclosure crosses knots, each time reads the earlier piece whose span contains it, with that piece's own offset, so the receipt lists one `read.k` per piece, marked `on [a, b]`. The pieces must cover the enclosure without gaps. At a knot, the earlier piece's bound applies.
 - Each error bound the claim reads must be a nonnegative exact number.
