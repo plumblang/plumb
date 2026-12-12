@@ -433,6 +433,20 @@ published contours that enclose the prediction over the entire admitted
 box, the box itself certifies the shared witness. Any unresolved or
 uncertified obligation withholds the shared witness.
 
+For a parameter shared by Gaussian checks, closed cuts that meet at a
+single value can have a witness. A strict cut that excludes that value
+can make the intersection empty. The same offset must also satisfy
+every check that uses a shared calibration. Even an unbounded offset
+can be ruled out if two checks require disjoint ranges.
+
+For an affine prediction against a published interval, `param.x` can
+enclose all values of `x` that could satisfy the interval. If it ends
+at 3 while a Gaussian check requires at least 5, no common assignment
+exists. The joint finding records `joint.disjoint_parameter` and
+`joint.disjoint_checks`. The two findings give the bounds and units.
+Overlapping ranges alone leave the question open. A published interval
+contributes no Gaussian likelihood or variance.
+
 ### Tier routing with `supersedes`
 
 A candidate that drops an observation's conditioning premise is never excused from that observation. If the referee library declares a deeper-tier observation that supersedes it, the scope block faces that observation instead:

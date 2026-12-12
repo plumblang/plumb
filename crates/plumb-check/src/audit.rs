@@ -1,3 +1,5 @@
+mod contours;
+
 use super::{ArtifactLookup, DeclaredJudges, Disposition, ElaboratedProgram, Finding};
 use plumb_domain::{
     AssumptionLedger, ComparisonRecord, ConflictKind, EvidenceMethod, ExecutionState, ObligationId,
@@ -1938,6 +1940,7 @@ impl Audit<'_> {
         }
         let mut excluded = Vec::new();
         let scopes = p.scope_closure(self.scope);
+        let mut projected = Vec::new();
         // A selected contour tests the audited domain, whether it is named
         // or inline. A pass applies at every point of the joint search.
         let is_block = |entry: &ScopeEntry, id: &str| {
@@ -1999,6 +2002,7 @@ impl Audit<'_> {
             let scope = &p.scopes[name];
             let mut covered = Vec::new();
             let mut endpoints = Vec::new();
+            let first = projected.len();
             let mut scope_premises = AssumptionLedger::default();
             let mut partition_complete = true;
             let mut other_obligations_complete = true;
@@ -2030,6 +2034,15 @@ impl Audit<'_> {
                     continue;
                 };
                 let finding = &findings[&id];
+                if self.mode == AuditMode::Search
+                    && p.audit_comparisons.contains(&id)
+                    && finding.measures.keys().any(|key| key.starts_with("param."))
+                {
+                    let cmp = block(p, routed, &id);
+                    if cmp.name == id && self.selects(p, cmp) {
+                        projected.push(cmp);
+                    }
+                }
                 if !is_block(&entry.node, &id) {
                     let coupled = named_inputs.get(&id).is_some_and(|inputs| {
                         self.control_restricts_domain(program, &id, inputs)
@@ -2152,7 +2165,6 @@ impl Audit<'_> {
                 }
                 findings.insert(joint_id.clone(), joint);
             }
-            shared_endpoints.extend(endpoints);
             if self.mode == AuditMode::Search
                 && let Some(limit) = scope.q_dmap_limit()
             {
@@ -2164,6 +2176,14 @@ impl Audit<'_> {
                 incomplete_shared |= finding.measures["q_dmap.result"] != "passed";
                 findings.insert(finding.obligation_id.clone(), finding);
             }
+            if projected[first..].len() >= 2
+                && !endpoints.is_empty()
+                && let Some(mut joint) = findings.remove(&joint_id)
+            {
+                contours::check_shared_support(program, &projected[first..], findings, &mut joint);
+                findings.insert(joint_id, joint);
+            }
+            shared_endpoints.extend(endpoints);
         }
         if scopes.len() > 1 && self.mode != AuditMode::BackendPoint {
             let id = p.scopes[self.scope].block_id("shared_witness");
@@ -2214,6 +2234,7 @@ impl Audit<'_> {
             };
             joint.assumptions.extend_from(&shared_premises);
             if !shared_endpoints.is_empty() {
+                contours::check_shared_support(program, &projected, findings, &mut joint);
                 joint
                     .measures
                     .insert("joint.endpoints".into(), shared_endpoints.join(",").into());

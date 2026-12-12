@@ -221,10 +221,15 @@ impl<'a> Kernel<'a> {
         let mut prediction = self.predictions(ctx, run, model)?;
         // Check the unsimplified expression first so exact cancellation cannot
         // discharge an undefined branch or bypass an arm's domain guard.
-        if !prediction.vals[0].iv().is_point()
+        let affine = if !prediction.vals[0].iv().is_point()
             && self.p.audit_comparisons.contains(&self.cmp.name)
             && let Model::Plan(plan) = model
-            && let Some(form) = consistency::AffineContour::read(ctx, self.cmp, run, *i, plan)
+        {
+            consistency::AffineContour::read(ctx, self.cmp, run, *i, plan)
+        } else {
+            None
+        };
+        if let Some(form) = &affine
             && let Some(bound) = form.range().intersection(&prediction.vals[0].iv())
         {
             prediction.vals[0] = Real::from_interval(bound);
@@ -255,6 +260,20 @@ impl<'a> Kernel<'a> {
             self.put("predicted", predicted);
         }
         if let Noise::PublishedInterval(interval) = &run.noise {
+            if let Some(form) = affine
+                && matches!(
+                    interval_membership(center, &shift, &interval.lower, &interval.upper),
+                    Membership::Unresolved
+                )
+            {
+                form.record_support(
+                    self,
+                    &Interval::new(
+                        &interval.lower - &shift.outer,
+                        &interval.upper + &shift.outer,
+                    ),
+                );
+            }
             return Ok(self.interval_result(run, model, center, shift, interval));
         }
         let Noise::Limit { confidence } = &run.noise else {

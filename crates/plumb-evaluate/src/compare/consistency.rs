@@ -1625,6 +1625,37 @@ impl AffineContour {
             |sum, (w, domain)| sum.add(&domain.mul(&Interval::point(w.clone()))),
         )
     }
+
+    /// Necessary projections only. The other coordinates and all finite
+    /// shifts may take their most favourable values independently.
+    pub(super) fn record_support(&self, kernel: &mut Kernel<'_>, limits: &Interval) {
+        let range = self.range();
+        for (i, weight) in self.weights.iter().enumerate() {
+            if weight.is_zero() {
+                continue;
+            }
+            let domain = &self.parameters.outer[i];
+            let a = weight * &domain.lo;
+            let b = weight * &domain.hi;
+            let (low, high) = if weight.is_positive() { (a, b) } else { (b, a) };
+            let other = Interval::new(&range.lo - low, &range.hi - high);
+            if let Some(bound) = limits
+                .sub(&other)
+                .div(&Interval::point(weight.clone()))
+                .and_then(|iv| iv.intersection(domain))
+                && &bound != domain
+            {
+                let name = &self.parameters.names[i];
+                record_interval(
+                    kernel,
+                    &format!("param.{name}"),
+                    &bound,
+                    self.parameters.pi_pow[i],
+                    self.parameters.units.get(name),
+                );
+            }
+        }
+    }
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]

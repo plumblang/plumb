@@ -249,3 +249,86 @@ fn a_contour_uses_one_parameter_value_at_every_occurrence() {
         );
     }
 }
+
+const MIXED: &str = r#"
+role first
+role second
+assumption stat.published: statistical
+inference endpt: second {
+    noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+measurement a: first = 6 +- 1
+theory model { param x in [-10,10] predict first = x predict second = EXPRESSION }
+compare named: endpt ~ model by exclusion_contour
+compare probe: a ~ model accept chi2 <= 1 by consistency_graph
+scope frozen {
+    check DATA
+    check ENTRY
+}
+"#;
+
+#[test]
+fn a_disjoint_contour_excludes_a_common_assignment_without_inventing_a_likelihood() {
+    for entry in ["named", "edge: endpt by exclusion_contour"] {
+        for data in ["probe", "signal: a accept chi2 <= 1"] {
+            let study = MIXED.replace("ENTRY", entry).replace("DATA", data);
+            for (separator, id) in [
+                ("check ", "frozen::global_joint"),
+                (
+                    "share witness with other } scope other { check ",
+                    "frozen::shared_witness",
+                ),
+            ] {
+                let study = study.replace(
+                    &format!("    check {entry}"),
+                    &format!("    {separator}{entry}"),
+                );
+                for expression in ["x", "4 - x"] {
+                    let report = audit(&study.replace("EXPRESSION", expression), "");
+                    let joint = &report.findings[id];
+                    assert_eq!(
+                        joint.disposition.class_key(),
+                        "conflict",
+                        "{study} {joint:?}"
+                    );
+                    assert_eq!(joint.measures["joint.disjoint_parameter"], "x");
+                    assert_eq!(joint.observed.len(), 2);
+                    assert!(joint.assumptions.contains("stat.published"));
+                    assert!(!joint.measures.contains_key("witness.x"));
+                    assert_eq!(
+                        report.audit_summary.unwrap().empirical,
+                        EmpiricalResult::Conflict
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn contour_projections_enclose_all_values_of_the_other_parameters() {
+    let study = MIXED
+        .replace("DATA", "probe")
+        .replace("ENTRY", "named")
+        .replace("predict first", "param y in [-4,0] predict first")
+        .replace("EXPRESSION", "x + y");
+    let report = audit(&study, "");
+    let bounds = report.findings["named"].measures["param.x"]
+        .as_interval()
+        .unwrap();
+    assert_eq!((&bounds.lo[..], &bounds.hi[..]), ("1", "7"));
+    assert_eq!(
+        report.audit_summary.unwrap().empirical,
+        EmpiricalResult::Undetermined
+    );
+    let aligned = audit(&study.replace("[-4,0]", "[0,1]"), "");
+    assert_eq!(
+        aligned.audit_summary.unwrap().empirical,
+        EmpiricalResult::Conflict
+    );
+    let touching = audit(&study.replace("x + y", "x - 2"), "");
+    assert_eq!(
+        touching.audit_summary.unwrap().empirical,
+        EmpiricalResult::Undetermined
+    );
+}

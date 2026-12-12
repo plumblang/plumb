@@ -1307,7 +1307,19 @@ scope companion {
 }
 "#;
     let proposal = "theory proposal { param x in [0, 8] assume regime.fit predict r = x }";
-    let unresolved = run(&library.replace("UPPER", "1"), proposal);
+    let disjoint = run(&library.replace("UPPER", "1"), proposal);
+    assert_eq!(status(&disjoint), AuditStatus::Contradicted);
+    assert_eq!(
+        bounds(&disjoint, "companion::contour_block", "param.x").hi,
+        q_int(1)
+    );
+    assert!(bounds(&disjoint, "frozen::anchor_block", "param.x").lo > q_int(1));
+    let joint = &disjoint.findings["frozen::shared_witness"];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert!(joint.assumptions.contains("stat.published"));
+    assert!(!joint.measures.contains_key("witness.x"));
+
+    let unresolved = run(&library.replace("UPPER", "4"), proposal);
     assert_eq!(status(&unresolved), AuditStatus::Unresolved);
     assert_eq!(
         unresolved.findings["companion::contour_block"]
@@ -1606,7 +1618,20 @@ scope frozen {
     check second: b accept chi2 <= 1
 }
 "#;
-    let unresolved = run(&library.replace("UPPER", "1"), THEORY);
+    let disjoint = run(&library.replace("UPPER", "1"), THEORY);
+    assert_eq!(status(&disjoint), AuditStatus::Contradicted);
+    assert_eq!(
+        disjoint.findings["frozen::contour"].observed[0].name,
+        "deep"
+    );
+    assert_eq!(bounds(&disjoint, "frozen::contour", "param.x").hi, q_int(1));
+    assert!(bounds(&disjoint, "frozen::first", "param.x").lo > q_int(1));
+    let joint = &disjoint.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert!(joint.assumptions.contains("stat.published"));
+    assert!(!joint.measures.contains_key("witness.x"));
+
+    let unresolved = run(&library.replace("UPPER", "4"), THEORY);
     let contour = &unresolved.findings["frozen::contour"];
     assert_eq!(contour.disposition.class_key(), "unresolved", "{contour:?}");
     assert_eq!(contour.observed[0].name, "deep");
