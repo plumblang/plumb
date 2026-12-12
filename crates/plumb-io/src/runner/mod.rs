@@ -11,6 +11,8 @@ pub mod lineage;
 #[doc(hidden)]
 pub mod memo;
 pub mod modules;
+mod replay;
+pub use replay::{ReplayOptions, ReplayResult, ReplayStatus, run_replay};
 
 pub use memo::{
     BUILD_ID, CacheBucketStatus, CacheCleanReport, CacheStatus, cache_clean, cache_status,

@@ -38,6 +38,7 @@ enum Method {
     Axioms,
     Show,
     Diff,
+    Replay,
     Invalidate,
 }
 
@@ -345,6 +346,13 @@ impl Server {
                     Err(message) => return invalid(Some(id), "invalid_params", message),
                 };
                 (super::receipts::diff(true, p, &mut out), false)
+            }
+            Method::Replay => {
+                let p = match params(raw) {
+                    Ok(p) => p,
+                    Err(message) => return invalid(Some(id), "invalid_params", message),
+                };
+                (super::receipts::replay(true, p, &mut out), false)
             }
             Method::Invalidate => {
                 if let Err(message) = params::<InvalidateParams>(raw) {

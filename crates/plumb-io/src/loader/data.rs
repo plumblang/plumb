@@ -109,6 +109,8 @@ fn parse_file_mirror_path(rest: &str, original: &str) -> Result<PathBuf, LoaderE
 #[derive(Debug, Clone)]
 pub struct DataConfig {
     pub offline: bool,
+    /// Replay rehashes local blobs and never populates a cache.
+    pub(crate) replay: bool,
     pub cache_root: Option<PathBuf>,
     pub mirrors: Vec<DataMirror>,
     pub local_std_dir: Option<PathBuf>,
@@ -130,6 +132,7 @@ impl DataConfig {
         let local_std_dir = discover_local_std_dir();
         Ok(Self {
             offline,
+            replay: false,
             cache_root,
             mirrors,
             local_std_dir,
@@ -450,7 +453,8 @@ pub(crate) fn resolve_pins(
                                 actual: pin_label(&actual_sha, actual_len),
                             });
                         }
-                        if let Some(root) = config.cache_root.as_deref()
+                        if !config.replay
+                            && let Some(root) = config.cache_root.as_deref()
                             && let Ok(dir) = ensure_data_dir(root)
                         {
                             let _ = persist_verified_blob(&dir, &sha, &bytes);
@@ -488,7 +492,7 @@ pub(crate) fn resolve_pins(
         });
     }
 
-    if config.offline {
+    if config.offline || config.replay {
         let entries = missing
             .iter()
             .map(|pin| {

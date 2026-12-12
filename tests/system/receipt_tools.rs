@@ -221,6 +221,8 @@ fn diff_keeps_attempt_noise_out_of_science_and_refuses_malformed_evidence() {
     }
     assert_eq!(diff["packaging"].as_array().unwrap().len(), 2);
 
+    let reproduced = run(root, &["replay", "first"]);
+    assert_eq!(run(root, &["replay", "second.json"]), reproduced);
     let mut tampered = original.clone();
     tampered["body"]["coverage"]["total_obligations"] = json!(0);
     let mut unknown = original.clone();
@@ -235,6 +237,7 @@ fn diff_keeps_attempt_noise_out_of_science_and_refuses_malformed_evidence() {
         ("{".to_owned(), "invalid JSON"),
     ] {
         fs::write(&second, contents).unwrap();
+        replay_error(root, &["second.json"], why);
         for args in [
             ["diff", "first", "second.json"],
             ["diff", "second.json", "first"],
@@ -244,4 +247,368 @@ fn diff_keeps_attempt_noise_out_of_science_and_refuses_malformed_evidence() {
             assert!(error["message"].as_str().unwrap().contains(why), "{error}");
         }
     }
+}
+
+fn replay_error(root: &Path, args: &[&str], why: &str) {
+    let report = json_result(cli(root).arg("replay").args(args), 2);
+    assert_eq!(report["status"], "error");
+    assert!(
+        report["message"].as_str().unwrap().contains(why),
+        "{report}"
+    );
+}
+
+#[test]
+fn replay_reproduces_named_conflict_with_pinned_witness_in_a_relocated_workspace() {
+    use plumb::evidence::sha256_hex;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let bytes = r#"{"offset":"1e-4"}"#;
+    let source = CASES.replace(
+        "fix offset = 1e-4",
+        &format!(
+            "fix offset = 1e-4\n  witness from \"point.json\" sha256 \"{}\"",
+            sha256_hex(bytes.as_bytes())
+        ),
+    );
+    fs::write(root.join("model.plumb"), &source).unwrap();
+    fs::write(root.join("point.json"), bytes).unwrap();
+    lock_dir(root).unwrap();
+    let archived = case(root, "excluded");
+    let receipt_path = root.join("excluded/receipt.json");
+    let report_path = root.join("excluded/report.md");
+    let snapshot = || {
+        (
+            fs::read(&receipt_path).unwrap(),
+            fs::read(&report_path).unwrap(),
+        )
+    };
+    let original = snapshot();
+
+    let result = run(root, &["replay", "excluded/receipt.json"]);
+    assert_eq!(result["status"], "reproduced");
+    assert_eq!(result["case"], "excluded");
+    assert_eq!(result["scientific"], json!([]));
+    assert_eq!(
+        result["actual_body_sha256"],
+        archived["envelope"]["body_sha256"]
+    );
+    for key in [
+        "attempt_id",
+        "compiler_sha256",
+        "build_id",
+        "std_lock_sha256",
+        "workspace_lock_sha256",
+        "inputs_sha256",
+        "ir_sha256",
+    ] {
+        assert_eq!(result[key], archived["envelope"][key], "{key}");
+    }
+    assert_eq!(run(root, &["replay", "excluded"]), result);
+    replay_error(
+        root,
+        &["excluded", "--fix", "point.json"],
+        "does not take an external",
+    );
+
+    let relocated = tempdir().unwrap();
+    for file in ["model.plumb", "point.json", "plumb.lock"] {
+        fs::rename(root.join(file), relocated.path().join(file)).unwrap();
+    }
+    replay_error(root, &["excluded"], "--target");
+    let target = relocated.path().join("model.plumb");
+    let replay = ["excluded", "--target", target.to_str().unwrap()];
+    let moved = run(root, &["replay", replay[0], replay[1], replay[2]]);
+    assert_eq!(moved["status"], "reproduced");
+    assert_eq!(moved["actual_body_sha256"], result["actual_body_sha256"]);
+    fs::write(relocated.path().join("point.json"), "{}").unwrap();
+    replay_error(root, &replay, "differs from its declared SHA-256");
+    fs::remove_file(relocated.path().join("point.json")).unwrap();
+    replay_error(root, &replay, "point.json");
+    assert_eq!(snapshot(), original);
+    assert_eq!(fs::read_dir(root.join("excluded")).unwrap().count(), 2);
+}
+
+#[test]
+fn replay_restores_explicit_audit_selection_and_requires_original_coordinate_bytes() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let theory = CASES.split("audit null").next().unwrap();
+    fs::write(
+        root.join("model.plumb"),
+        format!("{theory}\ntheory another {{}}"),
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let value = r#"{"offset":"0"}"#;
+    for (flag, name) in [("--fix", "fixed"), ("--witness", "witness")] {
+        fs::write(root.join("coordinates.json"), value).unwrap();
+        run(
+            root,
+            &[
+                "audit",
+                "model.plumb",
+                "--locked",
+                "--scope",
+                "std.gravity.cassini",
+                "--theory",
+                "light_time",
+                flag,
+                "coordinates.json",
+                "--out",
+                name,
+            ],
+        );
+        replay_error(root, &[name], flag);
+        let replay = ["replay", name, flag, "coordinates.json"];
+        let result = run(root, &replay);
+        assert!(result.get("case").is_none());
+        assert_eq!(result["status"], "reproduced");
+        fs::write(root.join("coordinates.json"), format!("{value}\n")).unwrap();
+        replay_error(root, &replay[1..], "SHA-256");
+    }
+}
+
+#[test]
+fn replay_checks_all_pins_including_unused_modules_and_the_exact_lock() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("model.plumb");
+    let extra = root.join("unused.plumb");
+    let lock = root.join("plumb.lock");
+    fs::write(&path, "claim truth: 1 == 1 by exact_rational").unwrap();
+    fs::write(&extra, "def spare = 1").unwrap();
+    run(root, &["check", "model.plumb", "--out", "live"]);
+    replay_error(root, &["live"], "--locked");
+    check(root, "locked");
+    let lock_bytes = fs::read(&lock).unwrap();
+    assert_eq!(run(root, &["replay", "locked"])["status"], "reproduced");
+    fs::write(&extra, "def spare = 2").unwrap();
+    replay_error(root, &["locked"], "unused.plumb");
+    fs::write(&extra, "def spare = 1").unwrap();
+    fs::write(&lock, [&lock_bytes[..], b"\n"].concat()).unwrap();
+    replay_error(root, &["locked"], "workspace_lock_sha256");
+    fs::write(&lock, br#"{"modules":{},"modules":{}}"#).unwrap();
+    replay_error(root, &["locked"], "duplicate JSON key");
+    fs::remove_file(&lock).unwrap();
+    replay_error(root, &["locked"], "missing required workspace lockfile");
+    assert!(!lock.exists());
+    fs::write(&lock, &lock_bytes).unwrap();
+    fs::write(&path, "claim truth: 1 == 2 by exact_rational").unwrap();
+    replay_error(root, &["locked"], "lockfile pin");
+    assert_eq!(fs::read(&lock).unwrap(), lock_bytes);
+    lock_dir(root).unwrap();
+    replay_error(root, &["locked"], "workspace_lock_sha256");
+}
+
+#[test]
+fn replay_rechecks_a_custom_standard_library_and_ignores_parent_packaging() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("experiment");
+    let std = dir.path().join("std");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&std).unwrap();
+    let reference = std.join("reference.plumb");
+    fs::write(&reference, "def exact = 1").unwrap();
+    fs::write(
+        root.join("model.plumb"),
+        "import std.reference\nclaim truth: std.reference.exact == 1 by exact_rational",
+    )
+    .unwrap();
+    lock_dir(&std).unwrap();
+    lock_dir(&root).unwrap();
+    let check = ["check", "model.plumb", "--locked", "--std", "../std"];
+    let first = json_result(cli(&root).args(check).args(["--out", "first"]), 0);
+    json_result(
+        cli(&root)
+            .args(check)
+            .args(["--parent", "first/receipt.json", "--out", "linked"]),
+        0,
+    );
+    let diff = run(&root, &["diff", "first", "linked"]);
+    assert_eq!(diff["same_body"], true);
+    assert_eq!(diff["scientific"], json!([]));
+    assert_eq!(diff["provenance"], json!([]));
+    assert!(diff["packaging"].as_array().unwrap().iter().any(|entry| {
+        entry["path"] == "/envelope/predecessor_attempt_id"
+            && entry["new"] == first["envelope"]["attempt_id"]
+    }));
+    let replay = ["replay", "linked", "--std", "../std"];
+    assert_eq!(run(&root, &replay)["status"], "reproduced");
+    fs::write(&reference, "def exact = 2").unwrap();
+    replay_error(&root, &replay[1..], "reference.plumb");
+    lock_dir(&std).unwrap();
+    replay_error(&root, &replay[1..], "std_lock_sha256");
+}
+
+#[test]
+fn replay_rejects_missing_or_edited_data_and_does_not_repair_a_cache() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("axes.json"), r#"{"schema_version":"plumb.axis_manifest/v1","id":"a","items":[{"id":"a","role":"demo.flux","coordinate":"","unit":"1"}]}"#).unwrap();
+    let csv = root.join("data.csv");
+    fs::write(&csv, "1\n").unwrap();
+    fs::write(
+        root.join("model.plumb"),
+        r#"
+role demo.flux: Dimensionless
+artifact ax: Axes from "axes.json"
+artifact cov: CSV layout matrix from "data.csv" axes ax
+measurement data: Vector[ax,Dimensionless] {value 0 noise gaussian(cov = cov)}
+theory flat {predict demo.flux = 3}
+compare shifted: data ~ flat accept chi2 <= 1 by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    check(root, "first");
+    let empty = tempdir().unwrap();
+    let result = json_result(
+        cli(root)
+            .env("PLUMB_CACHE_DIR", empty.path())
+            .args(["replay", "first"]),
+        0,
+    );
+    assert_eq!(result["status"], "reproduced");
+    assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
+    fs::write(&csv, "2\n").unwrap();
+    replay_error(root, &["first"], "lockfile pin");
+    fs::remove_file(&csv).unwrap();
+    replay_error(root, &["first"], "data.csv");
+    assert!(!csv.exists());
+}
+
+#[test]
+fn replay_checks_the_running_binary_even_with_the_same_build_id() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("model.plumb");
+    fs::write(&path, "claim truth: 1 == 1 by exact_rational").unwrap();
+    lock_dir(root).unwrap();
+    // The test executable and the CLI link the same build with different executable bytes.
+    let out = root.join("other");
+    let run = plumb::runner::run_check(
+        &path,
+        plumb::runner::RunOptions {
+            locked: true,
+            cache: false,
+            offline: true,
+            out_dir: Some(&out),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(run.receipt.envelope.build_id, plumb::runner::BUILD_ID);
+    replay_error(root, &["other"], "compiler_sha256 mismatch");
+}
+
+// An editor can recalculate unkeyed hashes. Replay must independently check the inputs and result.
+pub(super) fn rehashed(path: &Path, mut receipt: plumb::domain::Receipt) {
+    use plumb::evidence::{hash_audit_body, sha256_hex};
+    receipt.envelope.body_sha256 = hash_audit_body(&receipt.body).unwrap();
+    receipt.envelope.ir_sha256 = receipt.body.ir_sha256.clone();
+    let mut stable = receipt.envelope.clone();
+    stable.attempt_id.clear();
+    stable.timestamp_utc.clear();
+    stable.certificate_memo_hits.clear();
+    receipt.envelope.attempt_id = format!(
+        "attempt-{}",
+        sha256_hex(&serde_json::to_vec(&stable).unwrap())
+    );
+    fs::write(path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    plumb::runner::load_receipt(path).unwrap();
+}
+
+#[test]
+fn replay_distinguishes_rehashed_identity_errors_from_a_result_mismatch() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("model.plumb"),
+        "claim truth: 1 == 1 by exact_rational",
+    )
+    .unwrap();
+    let receipt: plumb::domain::Receipt = serde_json::from_value(check(root, "first")).unwrap();
+    let path = root.join("edited.json");
+    let mut changed = receipt.clone();
+    changed.envelope.inputs_sha256 = "1".repeat(64);
+    rehashed(&path, changed);
+    replay_error(root, &["edited.json"], "inputs_sha256");
+    let mut changed = receipt.clone();
+    changed.envelope.std_lock_sha256 = "2".repeat(64);
+    rehashed(&path, changed);
+    replay_error(root, &["edited.json"], "std_lock_sha256");
+    let diff = run(root, &["diff", "first", "edited.json"]);
+    assert_eq!(diff["scientific"], json!([]));
+    assert_eq!(
+        diff["comparison_refusals"][0]["reason"],
+        "incompatible_conditioning"
+    );
+    let mut changed = receipt.clone();
+    changed.body.ir_sha256 = "3".repeat(64);
+    rehashed(&path, changed);
+    replay_error(root, &["edited.json"], "ir_sha256");
+    let mut changed = receipt.clone();
+    changed.envelope.execution = plumb::domain::ExecutionState::NotRun;
+    rehashed(&path, changed);
+    replay_error(root, &["edited.json"], "did not complete");
+    let mut changed = receipt.clone();
+    changed.envelope.target = "model.plumb; touch EXECUTED.plumb".into();
+    rehashed(&path, changed);
+    replay_error(root, &["edited.json"], "--target");
+    assert!(!root.join("EXECUTED.plumb").exists());
+
+    let mut changed = receipt.clone();
+    changed.body.coverage.total_obligations += 1;
+    rehashed(&path, changed);
+    let bytes = fs::read(&path).unwrap();
+    let mismatch = json_result(cli(root).args(["replay", "edited.json"]), 1);
+    assert_eq!(mismatch["status"], "mismatch");
+    assert_eq!(mismatch["actual_body_sha256"], receipt.envelope.body_sha256);
+    assert_ne!(
+        mismatch["actual_body_sha256"],
+        mismatch["expected_body_sha256"]
+    );
+    assert_eq!(
+        change(&mismatch, "/body/coverage/total_obligations")["new"],
+        1
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn replay_rejects_reachable_lean_before_tool_discovery() {
+    use plumb::domain::ExecutionState;
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+    use plumb::runner::{ReplayOptions, run_replay};
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let target = root.join("model.plumb");
+    fs::write(&target, "claim truth: 1 == 1 by lean \"proof.lean\"").unwrap();
+    fs::write(root.join("proof.lean"), "by decide").unwrap();
+    lock_dir(root).unwrap();
+    let loaded = plumb::loader::load_program_with_lock_mode(&target, None, None, true).unwrap();
+    let report =
+        plumb::check::check_with_modules(&[loaded.entry_file], &loaded.modules, &loaded.store);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: target.display().to_string(),
+            workspace_lock_sha256: loaded.workspace_lock_sha256,
+            audit: None,
+            std_lock_sha256: loaded.std_lock_sha256,
+            inputs_sha256: loaded.inputs_sha256,
+            execution: ExecutionState::Completed,
+        },
+        report.to_audit_body(None),
+    )
+    .unwrap();
+    let path = root.join("receipt.json");
+    fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let error = run_replay(&path, ReplayOptions::default()).unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(
+        error.to_string().contains("does not run external Lean"),
+        "{error}"
+    );
 }

@@ -138,6 +138,32 @@ fn rewrite_proposal(dir: &Path, rewrite: impl FnOnce(String) -> String) {
 }
 
 #[test]
+fn replay_refuses_an_external_point_without_invoking_a_replacement_solver() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_point(root, "0.674", "0.674", "147.1");
+    let pins = install_mock(root, MOCK);
+    let attempt = camb(root, "frozen", Path::new("camb"), &pins)
+        .args(["--locked", "--out", "original"])
+        .output()
+        .unwrap();
+    assert!(attempt.status.success(), "{attempt:?}");
+    let sentinel = root.join("unexpected-replay");
+    install_mock(root, "#!/bin/sh\n: > \"$REPLAY_SENTINEL\"\nexit 17\n");
+    let replay = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .current_dir(root)
+        .env("REPLAY_SENTINEL", &sentinel)
+        .args(["replay", "original", "--json"])
+        .output()
+        .unwrap();
+    assert_cli_refused(
+        replay,
+        "does not run external numerical backends (recorded camb",
+    );
+    assert!(!sentinel.exists());
+}
+
+#[test]
 fn camb_receipts_pin_the_solver_request_and_template() {
     let dir = tempfile::tempdir().unwrap();
     write_point(dir.path(), "0.674", "0.674", "147.1");

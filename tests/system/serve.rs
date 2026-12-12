@@ -15,10 +15,14 @@ struct Session {
 
 impl Session {
     fn start(root: &Path, cache: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_plumb"));
+        cmd.current_dir(root).env("PLUMB_CACHE_DIR", cache);
+        Self::start_command(cmd)
+    }
+
+    fn start_command(mut cmd: Command) -> Self {
+        let mut child = cmd
             .arg("serve")
-            .current_dir(root)
-            .env("PLUMB_CACHE_DIR", cache)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -74,6 +78,156 @@ impl Session {
         drop(self.input);
         assert!(self.child.wait().unwrap().success());
     }
+}
+
+#[test]
+fn receipt_requests_match_cli_success_and_error_results_without_using_worker_memos() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    let cache = tmp.path().join("cache");
+    fs::create_dir(&root).unwrap();
+    let path = root.join("truth.plumb");
+    fs::write(&path, "claim truth: 1 == 1 by exact_rational").unwrap();
+    lock_dir(&root).unwrap();
+    let mut server = Session::start(&root, &cache);
+    for (id, name) in [(1, "old"), (2, "new")] {
+        let saved = server.call(
+            id,
+            "check",
+            json!({"target":"truth.plumb","out":name,"locked":true}),
+        );
+        assert_eq!(saved["exit_code"], 0, "{saved}");
+        if id == 1 {
+            fs::write(&path, "claim truth: 1 == 2 by exact_rational").unwrap();
+            lock_dir(&root).unwrap();
+        }
+    }
+    let mut changed = plumb::runner::load_receipt(&root.join("new/receipt.json")).unwrap();
+    changed.body.coverage.total_obligations += 1;
+    super::receipt_tools::rehashed(&root.join("changed.json"), changed);
+    for (id, code, method, params, args) in [
+        (
+            3,
+            0,
+            "diff",
+            json!({"old":"old", "new":"new/receipt.json"}),
+            vec!["diff", "old", "new/receipt.json"],
+        ),
+        (
+            4,
+            0,
+            "replay",
+            json!({"receipt":"new","target":"truth.plumb"}),
+            vec!["replay", "new", "--target", "truth.plumb"],
+        ),
+        (
+            5,
+            2,
+            "replay",
+            json!({"receipt":"old"}),
+            vec!["replay", "old"],
+        ),
+        (
+            6,
+            2,
+            "diff",
+            json!({"old":"missing","new":"new"}),
+            vec!["diff", "missing", "new"],
+        ),
+        (
+            7,
+            1,
+            "replay",
+            json!({"receipt":"changed.json"}),
+            vec!["replay", "changed.json"],
+        ),
+    ] {
+        let response = server.call(id, method, params);
+        assert_eq!(response["exit_code"], code, "{response}");
+        assert_eq!(response["result"], cli(&root, &cache, &args));
+        assert!(response.get("modules").is_none() && response.get("artifacts").is_none());
+    }
+    for (id, method, params) in [
+        (8, "diff", json!({"old":"old","new":"new","extra":1})),
+        (9, "replay", json!({"receipt":"new","offline":false})),
+        (10, "replay", json!({"receipt":"new","out":"old"})),
+        (
+            11,
+            "replay",
+            json!({"receipt":"new","command":"do not run"}),
+        ),
+        (12, "replay", json!(["new"])),
+    ] {
+        assert_eq!(
+            server.call(id, method, params)["error"]["code"],
+            "invalid_params"
+        );
+    }
+    assert_eq!(
+        server.call(13, "replay", json!({"receipt":"new"}))["exit_code"],
+        0
+    );
+    server.finish();
+}
+
+#[test]
+fn replay_rereads_std_blobs_offline_after_a_warm_check_without_writing_the_cache() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    let cache = tmp.path().join("cache");
+    let local = tmp.path().join("local");
+    let mirror = tmp.path().join("mirror");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(mirror.join("sha256")).unwrap();
+    fs::create_dir_all(local.join("data")).unwrap();
+    let lock = plumb::loader::verify_embedded_std_lock().unwrap();
+    let original = crate::support::fixtures::repo_root().join("std");
+    let pins = &lock.modules["std.particle.charm_cp"].artifacts;
+    for key in pins {
+        let file = &lock.artifacts[key].path;
+        fs::copy(original.join(file), local.join(file)).unwrap();
+    }
+    fs::write(
+        root.join("probe.plumb"),
+        "import std.particle.charm_cp\nclaim ok: 1 == 1 by exact_rational",
+    )
+    .unwrap();
+    lock_dir(&root).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_plumb"));
+    cmd.current_dir(&root)
+        .env("PLUMB_CACHE_DIR", &cache)
+        .env(
+            "PLUMB_DATA_MIRROR",
+            super::data_cache::file_mirror_url(&mirror),
+        )
+        .env("PLUMB_STD_DATA_DIR", &local)
+        .env_remove("PLUMB_DATA_NO_LOCAL")
+        .env_remove("PLUMB_OFFLINE");
+    let mut server = Session::start_command(cmd);
+    let first = server.call(
+        1,
+        "check",
+        json!({"target":"probe.plumb","locked":true,"out":"saved"}),
+    );
+    assert_eq!(first["exit_code"], 0, "{first}");
+    let pin = &lock.artifacts[&pins[0]];
+    fs::remove_file(local.join(&pin.path)).unwrap();
+    let replay = json!({"receipt":"saved"});
+    let missing = server.call(2, "replay", replay.clone());
+    assert_eq!(missing["exit_code"], 2, "{missing}");
+    let message = missing["result"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("offline mode") && message.contains(&pin.sha256),
+        "{message}"
+    );
+    let blob = mirror.join("sha256").join(&pin.sha256);
+    fs::copy(original.join(&pin.path), &blob).unwrap();
+    let fresh = server.call(3, "replay", replay.clone());
+    assert_eq!(fresh["result"]["status"], "reproduced", "{fresh}");
+    assert!(!cache.join("sha256").exists());
+    fs::write(&blob, "damaged").unwrap();
+    assert_eq!(server.call(4, "replay", replay)["exit_code"], 2);
+    server.finish();
 }
 
 fn cli(root: &Path, cache: &Path, args: &[&str]) -> Value {

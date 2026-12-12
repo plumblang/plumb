@@ -9,7 +9,7 @@ fn plumb_bin() -> &'static str {
     env!("CARGO_BIN_EXE_plumb")
 }
 
-fn file_mirror_url(dir: &Path) -> String {
+pub(super) fn file_mirror_url(dir: &Path) -> String {
     let raw = dir.to_string_lossy().replace('\\', "/");
     if raw.starts_with('/') {
         format!("file://{raw}")

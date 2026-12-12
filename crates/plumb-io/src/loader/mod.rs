@@ -413,7 +413,9 @@ impl EmbeddedStd {
         }
 
         let mut to_resolve = Vec::new();
-        {
+        if config.replay {
+            to_resolve = needed;
+        } else {
             let guard = self.loaded.read().expect("std data lock poisoned");
             for pin in &needed {
                 if guard.validated.contains(&pin.path)
@@ -459,7 +461,7 @@ impl EmbeddedStd {
             ));
         }
 
-        {
+        if !config.replay {
             let mut guard = self.loaded.write().expect("std data lock poisoned");
             for (path, sha, bytes, decoded) in &newly_validated {
                 guard
@@ -604,7 +606,7 @@ pub fn load_and_verify_lockfile(
     root: &Path,
     lock_file_name: &str,
 ) -> Result<VerifiedLibrary, LoaderError> {
-    verify_lockfile(root, lock_file_name, None, ParseCache::default())
+    verify_lockfile(root, lock_file_name, None, ParseCache::default(), true)
 }
 
 fn verify_lockfile(
@@ -612,6 +614,7 @@ fn verify_lockfile(
     lock_file_name: &str,
     memo: Option<&mut ArtifactMemo>,
     mut parses: ParseCache,
+    reuse_embedded: bool,
 ) -> Result<VerifiedLibrary, LoaderError> {
     let root = canonical_root(root)?;
     let is_std = lock_file_name == STD_LOCK;
@@ -636,7 +639,9 @@ fn verify_lockfile(
         1..=STD_FILE_ID - 1
     };
     // The embedded bundle only memoizes work on bytes that were already read and pinned here.
-    let embedded = is_std.then(|| embedded_std().ok()).flatten();
+    let embedded = (is_std && reuse_embedded)
+        .then(|| embedded_std().ok())
+        .flatten();
     if let Some(embedded) = embedded {
         parses = embedded.parses.clone();
     }
@@ -1270,7 +1275,7 @@ pub(crate) fn lockfile_for(
     let root_canon = canonical_root(root)?;
     let symbols = parses.symbols().clone();
     let existing = if check {
-        Some(verify_lockfile(&root_canon, lock_file_name, None, parses)?.lockfile)
+        Some(verify_lockfile(&root_canon, lock_file_name, None, parses, true)?.lockfile)
     } else {
         load_existing_lockfile(&root_canon, lock_file_name)?.map(|(lock, _)| lock)
     };
@@ -1372,8 +1377,10 @@ pub fn load_program_with_lock_mode(
         false,
         None,
         None,
-        locked,
-        false,
+        LoadMode::Run {
+            locked,
+            offline: false,
+        },
         None,
     )
 }
@@ -1387,7 +1394,14 @@ pub(crate) fn load_program_in(
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path, None, std_root, false, None, None, locked, offline, memo,
+        entry_path,
+        None,
+        std_root,
+        false,
+        None,
+        None,
+        LoadMode::Run { locked, offline },
+        memo,
     )
 }
 
@@ -1411,8 +1425,38 @@ pub(crate) fn load_audit_program_in(
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path, None, std_root, true, scope, case, locked, offline, memo,
+        entry_path,
+        None,
+        std_root,
+        true,
+        scope,
+        case,
+        LoadMode::Run { locked, offline },
+        memo,
     )
+}
+
+pub(crate) fn load_replay_program(
+    entry_path: &Path,
+    std_root: Option<&Path>,
+    scope: Option<&str>,
+    case: Option<&str>,
+) -> Result<LoadedProgram, LoaderError> {
+    load_library(
+        entry_path,
+        None,
+        std_root,
+        scope.is_some(),
+        scope,
+        case,
+        LoadMode::Replay,
+        None,
+    )
+}
+
+enum LoadMode {
+    Run { locked: bool, offline: bool },
+    Replay,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1423,10 +1467,13 @@ fn load_library(
     external_audit: bool,
     requested_scope: Option<&str>,
     requested_case: Option<&str>,
-    locked: bool,
-    offline: bool,
+    mode: LoadMode,
     mut memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
+    let (locked, offline) = match mode {
+        LoadMode::Run { locked, offline } => (locked, offline),
+        LoadMode::Replay => (true, true),
+    };
     let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
     if locked {
         reject_redirected_locked_entry(entry_path, &entry_absolute)?;
@@ -1452,16 +1499,23 @@ fn load_library(
     } else {
         None
     };
-    let std_facts = if std_root.is_none() {
-        std_facts()?
-    } else {
+    let std_facts = if std_root.is_some() {
         &StdFacts::default()
+    } else if matches!(mode, LoadMode::Replay) {
+        verify_embedded_std_once()?
+    } else {
+        std_facts()?
     };
     let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses, std_digests) =
         match std_root.as_deref() {
             Some(root) => {
-                let mut library =
-                    verify_lockfile(root, STD_LOCK, memo.as_deref_mut(), ParseCache::default())?;
+                let mut library = verify_lockfile(
+                    root,
+                    STD_LOCK,
+                    memo.as_deref_mut(),
+                    ParseCache::default(),
+                    !matches!(mode, LoadMode::Replay),
+                )?;
                 let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
                     let (name, pin) = library
                         .lockfile
@@ -1758,7 +1812,8 @@ fn load_library(
     }
     if std_root.is_none() && !needed_std_modules.is_empty() {
         let embedded = embedded_std()?;
-        let data_config = DataConfig::from_env(offline)?;
+        let mut data_config = DataConfig::from_env(offline)?;
+        data_config.replay = matches!(mode, LoadMode::Replay);
         let suggested = if audit
             && std_has_scope
             && let Some(scope_name) = scope

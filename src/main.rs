@@ -261,7 +261,7 @@ enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
     #[command(
-        about = "Answer check, audit, goals, axioms, show and diff requests as JSON lines over stdio, keeping checked modules warm"
+        about = "Answer check, audit, goals, axioms, show, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
     )]
     Serve {
         #[arg(long, hide = true)]
@@ -468,6 +468,8 @@ enum Commands {
     },
     /// Show scientific and provenance changes between receipts. Use compare for comparability.
     Diff(receipts::Diff),
+    /// Recheck a locked receipt offline without cached results or external tools.
+    Replay(receipts::Replay),
     #[command(about = "Inspect a Lean goal or create its proof source")]
     Lean {
         #[command(subcommand)]
@@ -892,6 +894,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             Ok(())
         }
         Commands::Diff(args) => receipts::diff(cli.json, args, &mut Out::Stdout),
+        Commands::Replay(args) => receipts::replay(cli.json, args, &mut Out::Stdout),
         Commands::Compare { left, right } => {
             let verdicts =
                 run_compare(&left, &right).map_err(|e| (e.exit_code(), e.to_string()))?;
