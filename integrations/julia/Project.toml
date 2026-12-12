@@ -1,0 +1,16 @@
+name = "Plumb"
+uuid = "d7bad552-8ded-43af-9c9c-f9de7215fcd8"
+version = "0.0.0"
+
+[deps]
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+
+[compat]
+julia = "1.10"
+JSON = "1.13"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

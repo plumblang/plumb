@@ -1,0 +1,19 @@
+-- Trial arrival lags for GW170817 and GRB 170817A. An emission lag alone leaves the arrival lag open.
+theory timing {
+  lag in [-10, 10] s
+  predict multimessenger.photon_minus_gw_arrival = lag
+}
+
+theory source_only {
+  predict multimessenger.photon_minus_gw_emission = 0 s
+}
+
+audit delayed: timing against std.gravity.gw_propagation {
+  fix lag = 1.75 s
+}
+
+audit simultaneous: timing against std.gravity.gw_propagation {
+  fix lag = 0 s
+}
+
+audit missing_path: source_only against std.gravity.gw_propagation
