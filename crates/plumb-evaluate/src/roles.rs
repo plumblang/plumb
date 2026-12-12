@@ -1245,6 +1245,25 @@ impl<'p> Plan<'p> {
         self.parameters_read_by(self.producers.values().copied())
     }
 
+    /// Declared physical coordinates that a row or an explicit role call did not supply.
+    /// Unsigned arms can instead fall back to a theory parameter.
+    pub fn scalar_coordinates(&self) -> BTreeSet<&'p str> {
+        let mut coordinates = BTreeSet::new();
+        for (role, producer) in &self.producers {
+            if self.p.roles[role].coordinates.is_empty() {
+                continue;
+            }
+            for locals in self.arm_locals(producer.arm) {
+                for binder in &producer.arm.binders {
+                    if !locals.contains(&binder.text.as_str()) {
+                        coordinates.insert(binder.text.as_str());
+                    }
+                }
+            }
+        }
+        coordinates
+    }
+
     pub(crate) fn parameters_read_for_selection(
         &self,
         roles: BTreeSet<String>,

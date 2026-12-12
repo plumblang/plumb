@@ -1,13 +1,36 @@
 use super::*;
 
+fn parameter_axes<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> BTreeMap<&'p str, Span> {
+    let Some(Ok(plan)) = compare_plan(&program.resolved, Some(program), compare) else {
+        return BTreeMap::new();
+    };
+    let local = plan.scalar_coordinates();
+    plan.theory
+        .into_iter()
+        .flat_map(|theory| &theory.params)
+        .filter(|param| !local.contains(param.name.text.as_str()))
+        .map(|param| (param.name.text.as_str(), param.name.span))
+        .collect()
+}
+
 /// A proven outer projection may exclude a common point. Overlap is never a witness.
-fn separation<'a>(endpoint: &'a Finding, likelihood: &Finding) -> Option<(&'a str, String)> {
+fn separation<'a>(
+    endpoint: &'a Finding,
+    likelihood: &Finding,
+    edge_axes: &BTreeMap<&str, Span>,
+    scored_axes: &BTreeMap<&str, Span>,
+) -> Option<(&'a str, String)> {
     for (key, limit) in &endpoint.measures {
         let Some(name) = key.strip_prefix("param.") else {
             continue;
         };
         let unit = format!("{key}.unit");
-        if let Some((a, b)) = limit.as_interval().and_then(|iv| iv.rationals())
+        if let Some(axis) = edge_axes.get(name)
+            && scored_axes.get(name) == Some(axis)
+            && let Some((a, b)) = limit.as_interval().and_then(|iv| iv.rationals())
             && let Some((c, d)) = likelihood
                 .measures
                 .get(key)
@@ -66,6 +89,10 @@ pub(super) fn check_shared_support(
         ) {
             continue;
         }
+        let edge_axes = parameter_axes(program, endpoint);
+        if edge_axes.is_empty() {
+            continue;
+        }
         for block in entries
             .iter()
             .filter(|c| c.method.name.text != "exclusion_contour")
@@ -79,7 +106,8 @@ pub(super) fn check_shared_support(
             ) {
                 continue;
             }
-            let Some((name, witness)) = separation(edge, scored) else {
+            let scored_axes = parameter_axes(program, block);
+            let Some((name, witness)) = separation(edge, scored, &edge_axes, &scored_axes) else {
                 continue;
             };
             let mut pair = (*block).clone();
