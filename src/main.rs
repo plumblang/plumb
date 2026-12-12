@@ -912,10 +912,12 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     {
                         continue;
                     }
-                    map.insert(
-                        oid.clone(),
-                        serde_json::to_value(&f.assumptions).map_err(|e| (3, e.to_string()))?,
-                    );
+                    let mut trace =
+                        serde_json::to_value(&f.assumptions).map_err(|e| (3, e.to_string()))?;
+                    if let Some(checker) = &f.checker_id {
+                        trace["checker_id"] = checker.as_str().into();
+                    }
+                    map.insert(oid.clone(), trace);
                 }
                 println!(
                     "{}",

@@ -1,4 +1,5 @@
 mod authoring_diagnostics;
+mod automatic_methods;
 mod axioms;
 mod backend_ranges;
 mod bounded_offsets;

@@ -438,6 +438,38 @@ fn multipole_range_bindings_resolve_in_the_editor() {
 }
 
 #[test]
+fn automatic_methods_are_visible_in_hover_and_disappear_on_ambiguity() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let uri = uri(&root.path().join("methods.plumb"));
+    let source = concat!(
+        "claim identity: 1 == 1\n",
+        "role demo.length: m\n",
+        "measurement reading: demo.length = 5 +- 1 m\n",
+        "theory fixed { predict demo.length = 6 m }\n",
+        "compare point: reading ~ fixed accept chi2 <= 1\n",
+    );
+    assert_empty(client.open(&uri, source));
+    assert!(
+        client
+            .hover(&uri, 0, 7)
+            .contains("claim identity by exact_rational")
+    );
+    assert!(
+        client
+            .hover(&uri, 4, 9)
+            .contains("compare point by gaussian_ldlt")
+    );
+    client.change(&uri, 2, &source.replace("1 == 1", "sqrt(1) == 1"));
+    let diagnostics = client.diagnostics(&uri, Some(2));
+    assert_eq!(diagnostics[0]["code"], "P0106", "{diagnostics}");
+    let hover = client.hover(&uri, 0, 7);
+    assert!(!hover.contains(" by "), "{hover}");
+    client.finish(true);
+}
+
+#[test]
 fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("workspace #Δ");

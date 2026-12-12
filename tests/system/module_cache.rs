@@ -49,6 +49,48 @@ fn write_twin_tower(root: &Path) -> PathBuf {
 }
 
 #[test]
+fn automatic_methods_preserve_imported_proof_identity_and_invalidate_on_change() {
+    let tmp = tempdir().unwrap();
+    let up = tmp.path().join("up.plumb");
+    let entry = tmp.path().join("main.plumb");
+    fs::write(
+        &up,
+        "assumption math.q: MathematicalPremise states 1 + 1 == 2\nclaim proof discharges math.q\n",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import up\nclaim consumer: 1 == 1 assuming math.q\n",
+    )
+    .unwrap();
+    let mut cache = CheckCache::in_memory();
+    let cold = check(&entry, &mut cache);
+    assert_eq!(cold.modules, stats(0, 1, 1));
+    let warm = check(&entry, &mut cache);
+    assert_eq!(warm.modules, stats(1, 0, 1));
+    assert_eq!(cold.report, warm.report);
+    assert_eq!(cold.report, uncached(&entry).report);
+
+    edit(
+        &up,
+        "discharges math.q",
+        "discharges math.q by exact_rational",
+    );
+    let explicit = check(&entry, &mut cache);
+    assert_eq!(explicit.report, cold.report);
+    edit(&up, "by exact_rational", "by exact_symbolic");
+    let changed = check(&entry, &mut cache);
+    assert_eq!(changed.modules, stats(0, 1, 1));
+    assert_eq!(changed.report, uncached(&entry).report);
+    assert_ne!(changed.report.ir_sha256, cold.report.ir_sha256);
+    let proof = changed.report.findings["consumer"].assumptions.assumptions["math.q"]
+        .discharged_by
+        .as_ref()
+        .unwrap();
+    assert_eq!(proof.checker, "exact_symbolic");
+}
+
+#[test]
 fn checked_modules_follow_interfaces_and_never_change_results() {
     let tmp = tempdir().unwrap();
     let audit = write_tower(tmp.path()).join("audit.plumb");

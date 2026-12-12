@@ -2340,7 +2340,10 @@ fn record_artifact_refs(
         }
     }
     for item in &module.items {
-        if let ItemKind::Claim { method, .. } = &item.kind
+        if let ItemKind::Claim {
+            method: Some(method),
+            ..
+        } = &item.kind
             && method.name.text == "lean"
         {
             match &method.arg {

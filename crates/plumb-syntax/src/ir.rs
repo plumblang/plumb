@@ -1250,7 +1250,7 @@ impl ResolvedCompare {
         let mut names = ["chi2", "pull", "p_value", "excess"]
             .map(String::from)
             .to_vec();
-        if self.method.name.text == "consistency_graph" {
+        if self.method.name.text == "consistency_graph" || self.method.is_pending() {
             names.extend(self.observed.iter().map(|p| format!("{}.chi2", p.dotted())));
         }
         names

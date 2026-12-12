@@ -5705,7 +5705,7 @@ fn goal_shape(goal: &Goal) -> GoalShape {
     }
 }
 
-fn claim_method_help(goal: &Goal) -> String {
+pub(crate) fn claim_method_help(goal: &Goal) -> String {
     let shape = goal_shape(goal);
     let methods = CLAIM_METHODS
         .iter()

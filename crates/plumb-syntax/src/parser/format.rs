@@ -984,7 +984,7 @@ impl Formatter<'_> {
             } => {
                 let Some(goal) = goal else {
                     let text = format!("claim {} discharges {}", name.text, paths_text(discharges));
-                    self.obligation(span, |_| text.into(), judges, method);
+                    self.obligation(span, |_| text.into(), judges, method.as_ref());
                     return;
                 };
                 let head = format!("claim {}: ", name.text);
@@ -1025,9 +1025,9 @@ impl Formatter<'_> {
                             vec!["discharges ".into(), f.paths(discharges)]
                         })
                     });
-                    self.clauses(&judges[split..], method);
+                    self.clauses(&judges[split..], method.as_ref());
                 } else {
-                    self.obligation(span, header, judges, method);
+                    self.obligation(span, header, judges, method.as_ref());
                 }
             }
             ItemKind::Compare {
@@ -1056,7 +1056,7 @@ impl Formatter<'_> {
                         })
                     },
                     judges,
-                    method,
+                    method.as_ref(),
                 );
             }
             ItemKind::Scope { name, entries } => {
@@ -1426,20 +1426,24 @@ impl Formatter<'_> {
         span: Span,
         header: impl FnOnce(&mut Self) -> Doc,
         judges: &[Spanned<Judge>],
-        method: &Method,
+        method: Option<&Method>,
     ) {
         self.header(
             span,
-            Some(judges.first().map_or(method.span, |judge| judge.span)),
+            judges
+                .first()
+                .map(|j| j.span)
+                .or_else(|| method.map(|m| m.span)),
             header,
         );
         self.clauses(judges, method);
     }
 
-    fn clauses(&mut self, judges: &[Spanned<Judge>], method: &Method) {
+    fn clauses(&mut self, judges: &[Spanned<Judge>], method: Option<&Method>) {
         for judge in judges {
             self.clause(judge.span, |f| f.judge(&judge.node));
         }
+        let Some(method) = method else { return };
         let mut text = format!("by {}", method.name.text);
         if let Some(arg) = &method.arg {
             append_phrase(&mut text, &method_arg_text(arg));

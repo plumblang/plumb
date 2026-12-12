@@ -72,11 +72,33 @@ enum Target<'a> {
 }
 
 impl Target<'_> {
-    fn markdown(&self) -> String {
-        match self {
-            Self::Entry(symbol) | Self::Module(_, Some(symbol)) => symbol.markdown(),
-            Self::Module(dep, None) => format!("Plumb module `{}`", dep.doc.source.name),
+    fn markdown(&self, p: &ResolvedProgram, checkers: &CheckerRegistry) -> String {
+        let symbol = match self {
+            Self::Entry(symbol) | Self::Module(_, Some(symbol)) => symbol,
+            Self::Module(dep, None) => return format!("Plumb module `{}`", dep.doc.source.name),
+        };
+        let method = match symbol.detail() {
+            "claim" => p
+                .claims
+                .values()
+                .find(|c| c.name_span == symbol.selection)
+                .map(|c| &c.method),
+            "compare" => p
+                .compares
+                .values()
+                .find(|c| c.name_span == symbol.selection)
+                .map(|c| &c.method),
+            _ => None,
+        };
+        if let Some(checker) = method.and_then(|m| checkers.get(&m.name.text)) {
+            return markdown_code(&format!(
+                "{} {} by {}",
+                symbol.detail(),
+                symbol.name,
+                checker.id
+            ));
         }
+        symbol.markdown()
     }
 }
 
@@ -470,9 +492,10 @@ impl Workspace {
             .or_else(|| word.unit.then(unit).flatten())
             .or_else(|| assumption_help(&word.text))
             .or_else(|| {
+                let program = &buffer.snapshot.as_ref()?.resolved;
                 buffer
                     .target(&word.text, offset)
-                    .map(|target| target.markdown())
+                    .map(|target| target.markdown(program, &self.checkers))
             })
             .or_else(unit)
             .or_else(|| {

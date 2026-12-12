@@ -545,8 +545,12 @@ pub fn format_finding_line(f: &Finding) -> String {
         .assumptions
         .by_kind(AssumptionKind::PhysicalOntology)
         .len();
+    let checker = f
+        .checker_id
+        .as_deref()
+        .map_or_else(String::new, |id| format!("  by {id}"));
     format!(
-        "  - {:<32} {}  [assumptions={}, ontology={}]\n",
+        "  - {:<32} {}{checker}  [assumptions={}, ontology={}]\n",
         f.obligation_id,
         status,
         f.assumptions.assumptions.len(),
@@ -608,6 +612,9 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
             "obligation {oid} [{}]\n",
             finding.disposition.class_key()
         ));
+        if let Some(checker) = &finding.checker_id {
+            out.push_str(&format!("  by {checker}\n"));
+        }
         if !finding.active_biases.is_empty() {
             out.push_str(&format!("  biases: {}\n", finding.active_biases.join(", ")));
         }

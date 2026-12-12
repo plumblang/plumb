@@ -452,7 +452,9 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                 },
                 Kind::Function,
             );
-            s.signature.push_str(&format!(" by {}", method.name.text));
+            if let Some(method) = method {
+                s.signature.push_str(&format!(" by {}", method.name.text));
+            }
             s
         }
         Scope { name, entries } => {

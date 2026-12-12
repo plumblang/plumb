@@ -290,14 +290,14 @@ pub enum ItemKind {
         goal: Option<Goal>,
         discharges: Box<[Path]>,
         judges: Vec<Spanned<Judge>>,
-        method: Method,
+        method: Option<Method>,
     },
     Compare {
         name: Ident,
         observed: Vec<Path>,
         model: Expr,
         judges: Vec<Spanned<Judge>>,
-        method: Method,
+        method: Option<Method>,
     },
     Scope {
         name: Path,

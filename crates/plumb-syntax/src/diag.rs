@@ -134,7 +134,7 @@ impl Code {
                 "Keep one clause of the reported kind on the declaration. Combine its contents if the clause accepts a list."
             }
             Code::MissingClause => {
-                "End the `claim` or `compare` with `by method`, using a verification method that accepts its goal."
+                "Supply the missing clause. When Plumb cannot select a unique certified checker, end the declaration with an explicit `by method`. See `plumb doc checkers`."
             }
             Code::Juxtaposition => {
                 "Insert `*` between a number and the following function call to express multiplication."

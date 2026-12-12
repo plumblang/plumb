@@ -850,7 +850,7 @@ impl<'a> Parser<'a> {
                     discharges = Some(self.list(Self::path)?);
                     judges.extend(self.judges()?);
                 }
-                let method = self.method(header)?;
+                let method = self.optional_method(header)?;
                 Ok(ItemKind::Claim {
                     name,
                     goal,
@@ -875,7 +875,7 @@ impl<'a> Parser<'a> {
                         "prove the premise with a `claim` and write `discharges` there",
                     )));
                 }
-                let method = self.method(header)?;
+                let method = self.optional_method(header)?;
                 Ok(ItemKind::Compare {
                     name,
                     observed,
@@ -2192,7 +2192,7 @@ impl<'a> Parser<'a> {
                 span: self.through(at),
             });
         }
-        let method = self.method(self.through(start))?;
+        let method = self.method(self.through(start), "end the fit with `by validated_gls`")?;
         Ok(ItemKind::Fit(Box::new(FitDecl {
             name,
             observed,
@@ -2295,13 +2295,21 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn method(&mut self, header: Span) -> Parsed<Method> {
+    fn optional_method(&mut self, header: Span) -> Parsed<Option<Method>> {
+        if self.at_item_boundary() {
+            return Ok(None);
+        }
+        self.method(header, "end the declaration with `by method`")
+            .map(Some)
+    }
+
+    fn method(&mut self, header: Span, help: &str) -> Parsed<Method> {
         let start = self.eat_kw(Kw::By).ok_or_else(|| {
             Box::new(Diagnostic::syntax_error(
                 Code::MissingClause,
                 header,
                 "missing verification method",
-                "end the declaration with `by method`",
+                help,
             ))
         })?;
         let name = self.ident()?;

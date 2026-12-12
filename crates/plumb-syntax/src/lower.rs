@@ -295,7 +295,7 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
     Ok(lowered)
 }
 
-fn integer(expr: &Expr) -> Option<i128> {
+pub(crate) fn integer(expr: &Expr) -> Option<i128> {
     match &expr.kind {
         ExprKind::Number(Decimal { digits, exp10, .. }) if *exp10 >= 0 => digits
             .parse::<i128>()

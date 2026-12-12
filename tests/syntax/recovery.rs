@@ -49,20 +49,27 @@ fn missing_closing_delimiter_keeps_following_declaration() {
 }
 
 #[test]
-fn missing_method_points_at_the_obligation_header() {
-    for header in ["claim missing: x == 0", "compare missing: obs ~ model"] {
-        let text = format!("{header}\n  expect blocked\ndef kept = 0");
-        let parsed = parse(&SourceFile::new("missing-method.plumb", &text));
-        let [error] = &parsed.diagnostics[..] else {
-            panic!("{:?}", parsed.diagnostics);
-        };
-        assert_eq!(error.code, Code::MissingClause);
-        let span = error.primary.span;
-        assert_eq!(&text[span.start as usize..span.end as usize], header);
-        assert!(
-            matches!(&parsed.module.items[1].kind, ItemKind::Def(def) if def.name.text == "kept")
-        );
+fn optional_method_ends_at_the_next_item_and_round_trips() {
+    let text = "claim first: 1 == 1 -- closed\nclaim second: x == 0\n  discharges math.zero\n  expect conditional_result -- keep\ncompare point: obs ~ model\n  accept chi2 <= 9\ndef kept = 0\nclaim last discharges math.zero\n";
+    let file = SourceFile::new("optional-method.plumb", text);
+    let parsed = parse(&file);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.module.items.len(), 5);
+    for (i, item) in parsed.module.items.iter().enumerate() {
+        assert!(match &item.kind {
+            ItemKind::Claim { method: None, .. } | ItemKind::Compare { method: None, .. } => true,
+            ItemKind::Def(d) => i == 3 && d.name.text == "kept",
+            _ => false,
+        });
     }
+    let formatted = format(&parsed.module, &file);
+    assert!(!formatted.contains("by "));
+    assert!(formatted.contains("-- closed") && formatted.contains("-- keep"));
+    let again = SourceFile::new("optional-method.plumb", &formatted);
+    let reparsed = parse(&again);
+    assert!(reparsed.diagnostics.is_empty());
+    assert_eq!(dump(&parsed.module), dump(&reparsed.module));
+    assert_eq!(format(&reparsed.module, &again), formatted);
 }
 
 #[test]
@@ -145,7 +152,8 @@ fn malformed_item_variants_report_actionable_diagnostics() {
             "artifact data: Table from \"a\" from \"b\"",
             Code::DuplicateClause,
         ),
-        ("claim missing: x == 0", Code::MissingClause),
+        ("claim missing: x == 0 by", Code::UnexpectedToken),
+        ("fit missing: obs ~ theory_name", Code::MissingClause),
         (
             "claim malformed: x + 1 supports c(1) by proof",
             Code::MalformedGoal,

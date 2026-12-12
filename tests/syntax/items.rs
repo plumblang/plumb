@@ -232,15 +232,15 @@ fn every_declaration_and_clause_round_trips() {
         matches!(&invariant.kind, ItemKind::Condition { body: Prop::Invariant { vars, images, .. }, .. } if vars.len() == images.len())
     );
     assert!(
-        matches!(&claim.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Supports, .. }), judges, method, .. } if
+        matches!(&claim.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Supports, .. }), judges, method: Some(method), .. } if
         judges.len() == 5 && method.arg.is_none())
     );
     assert!(
-        matches!(&conflict.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Conflicts, .. }), method, .. } if
+        matches!(&conflict.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Conflicts, .. }), method: Some(method), .. } if
         matches!(&method.arg, Some(MethodArg::Str(s)) if s.value == "external note"))
     );
     assert!(
-        matches!(&compare.kind, ItemKind::Compare { observed, method, .. } if observed.len() == 2 && method.arg.is_none())
+        matches!(&compare.kind, ItemKind::Compare { observed, method: Some(method), .. } if observed.len() == 2 && method.arg.is_none())
     );
     assert!(matches!(&scope.kind, ItemKind::Scope { entries, .. } if entries.len() == 3));
 

@@ -1,5 +1,26 @@
 # 7. Built-In Checkers & Diagnostics
 
+## When you can omit `by`
+
+<!-- plumb:check -->
+```plumb
+claim conversion: 1 km == 1000 m
+  expect conditional_result
+
+role demo.length: m
+measurement reading: demo.length = 5 +- 1 m
+theory fixed { predict demo.length = 6 m }
+compare agreement: reading ~ fixed
+  accept chi2 <= 1
+  expect compared
+```
+
+`conversion` uses `exact_rational`. Plumb recognises closed comparisons of rational quantities, including unit conversions with rational scales, integer powers, unguarded arithmetic definitions and conjunctions with `and`.
+
+`agreement` uses `gaussian_ldlt`. Compare one measurement with explicit Gaussian errors (σ, covariance or precision) against a theory or named prediction. Fix every theory parameter with `at` and give one upper cut on `chi2` or, for a scalar, `abs(pull)`. The bindings and cut must be closed rational expressions. Measurements and σ can also come from direct table columns. Here χ² is exactly 1, so changing `<=` to `<` gives a conflict.
+
+Plumb never supplies a noise model, assumption or threshold. Other cases need an explicit method (`P0106`), including symbolic or interval proofs, Lean proofs, fits, coordinate-dependent predictions, bounded shifts and parameter searches. The selected checker has the same evidence requirements as an explicit check. A refusal or inconclusive result never triggers a second method. `plumb fmt` preserves the omission. `plumb show`, `plumb trace` and the receipt’s `checker_id` identify the checker.
+
 ## Built-In Claim Checkers (`claim ... by <method>`)
 
 | Method | Best for | What it certifies |

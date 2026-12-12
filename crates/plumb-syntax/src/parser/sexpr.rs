@@ -374,7 +374,9 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
             .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
-        ItemKind::Fit(fit) => dump_obligation("fit", fit_header(fit), &fit.judges, &fit.method),
+        ItemKind::Fit(fit) => {
+            dump_obligation("fit", fit_header(fit), &fit.judges, Some(&fit.method))
+        }
         ItemKind::Correlated {
             name,
             pair,
@@ -441,7 +443,7 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
             if !discharges.is_empty() {
                 head.push(dump_paths("discharges", discharges));
             }
-            dump_obligation("claim", head, judges, method)
+            dump_obligation("claim", head, judges, method.as_ref())
         }
         ItemKind::Compare {
             name,
@@ -457,7 +459,7 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 dump_expr(model),
             ],
             judges,
-            method,
+            method.as_ref(),
         ),
         ItemKind::Scope { name, entries } => sexpr(
             "scope",
@@ -561,18 +563,20 @@ fn dump_obligation(
     tag: &str,
     header: impl IntoIterator<Item = String>,
     judges: &[Spanned<Judge>],
-    method: &Method,
+    method: Option<&Method>,
 ) -> String {
     sexpr(
         tag,
         header
             .into_iter()
             .chain(judges.iter().map(|judge| dump_judge(&judge.node)))
-            .chain(std::iter::once(sexpr(
-                "by",
-                std::iter::once(method.name.text.clone())
-                    .chain(method.arg.iter().map(method_arg_text)),
-            ))),
+            .chain(method.map(|method| {
+                sexpr(
+                    "by",
+                    std::iter::once(method.name.text.clone())
+                        .chain(method.arg.iter().map(method_arg_text)),
+                )
+            })),
     )
 }
 

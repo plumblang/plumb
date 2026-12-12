@@ -1,5 +1,6 @@
 mod composition;
 mod empirical;
+mod methods;
 mod units;
 
 use crate::ast::{
@@ -424,6 +425,7 @@ pub fn resolve_with_witness(
     composition::finish(&mut declarations);
     inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
+    methods::select(&mut declarations.program, &mut declarations.diagnostics);
     (declarations.program, declarations.diagnostics)
 }
 
@@ -1486,7 +1488,7 @@ impl Declarations {
                         goal,
                         discharges: discharges.to_vec(),
                         judges: judges.clone(),
-                        method: method.clone(),
+                        method: methods::collect(method.as_ref(), name_span),
                         span,
                         name_span,
                     },
@@ -1507,7 +1509,7 @@ impl Declarations {
                         observed: observed.clone(),
                         model: model.clone(),
                         judges: judges.clone(),
-                        method: method.clone(),
+                        method: methods::collect(method.as_ref(), name_span),
                         span,
                         name_span,
                     },

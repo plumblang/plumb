@@ -1441,18 +1441,18 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
         .items
         .iter()
         .find_map(|item| match &item.kind {
-            plumb_syntax::ast::ItemKind::Claim { name, method, .. }
-                if name.text == claim && method.name.text == "lean" =>
-            {
-                match &method.arg {
-                    Some(MethodArg::Str(p) | MethodArg::LeanRefute(p))
-                        if p.value.ends_with(".lean") =>
-                    {
-                        Some(p)
-                    }
-                    _ => None,
+            plumb_syntax::ast::ItemKind::Claim {
+                name,
+                method: Some(method),
+                ..
+            } if name.text == claim && method.name.text == "lean" => match &method.arg {
+                Some(MethodArg::Str(p) | MethodArg::LeanRefute(p))
+                    if p.value.ends_with(".lean") =>
+                {
+                    Some(p)
                 }
-            }
+                _ => None,
+            },
             _ => None,
         })
         .ok_or_else(|| {

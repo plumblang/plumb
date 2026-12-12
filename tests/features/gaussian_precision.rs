@@ -142,6 +142,24 @@ fn score(report: &Report, name: &str, value: Q, expected: &str) {
 }
 
 #[test]
+fn automatic_methods_preserve_vector_covariance_precision_and_explicit_graph_checks() {
+    let store = fixture(2, matrix(2, [["4", "1"], ["1", "2"]], "1"));
+    let implicit = SOURCE.replacen(" by gaussian_ldlt", "", 3);
+    let report = checked(&implicit, &store);
+    assert_eq!(report, checked(SOURCE, &store));
+    for id in ["pass", "conflict", "covariance_parity"] {
+        assert_eq!(
+            report.findings[id].checker_id.as_deref(),
+            Some("gaussian_ldlt")
+        );
+    }
+    assert_eq!(
+        report.findings["graph_pass"].checker_id.as_deref(),
+        Some("consistency_graph")
+    );
+}
+
+#[test]
 fn precision_scores_and_emits_the_same_likelihood_as_covariance() {
     for n in [2, 66] {
         let source = SOURCE
