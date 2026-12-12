@@ -318,15 +318,16 @@
       }
     },
     "audit-decl": {
-      "match": "^\\s*(audit)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(against)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?",
+      "match": "^\\s*(audit)\\s+(?:([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)\\s*:\\s*)?([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(against)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?",
       "captures": {
         "1": { "name": "storage.type.audit.plumb" },
-        "2": {
+        "2": { "name": "entity.name.function.experiment.plumb" },
+        "3": {
           "name": "entity.name.type.class.theory.plumb",
           "patterns": [{ "include": "#namespace-prefix" }]
         },
-        "3": { "name": "keyword.other.clause.plumb" },
-        "4": {
+        "4": { "name": "keyword.other.clause.plumb" },
+        "5": {
           "name": "entity.name.namespace.scope.plumb",
           "patterns": [{ "name": "punctuation.accessor.dot.plumb", "match": "\\." }]
         }
@@ -586,11 +587,11 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:after|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
+          "match": "(?<![\\w.])(?:coordinates|fixed|published|fix|free|datasets|source|pin|uses|reviewed|identity|after|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
         },
         {
           "name": "storage.type.plumb",
-          "match": "(?<![\\w.])(?:import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
+          "match": "(?<![\\w.])(?:study|import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
         }
       ]
     },
@@ -718,6 +719,7 @@
 
     "expression": {
       "patterns": [
+        { "name": "constant.language.hole.plumb", "match": "[?]" },
         { "include": "#comment" },
         { "include": "#string" },
         { "name": "keyword.other.clause.plumb", "match": "(?<![\\w.])precision\\b(?=\\s*=(?![=>]))" },

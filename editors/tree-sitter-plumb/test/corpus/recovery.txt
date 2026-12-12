@@ -8,14 +8,21 @@ rule incomplete: (demo.input) -> demo.output
 ---
 
 ==================
-A placeholder marks unfinished input
-:error
+A typed hole is a first-class expression in an unfinished draft
 ==================
 
 def incomplete = ?
 def complete = 7
 
 ---
+
+(source_file
+  (definition
+    name: (identifier)
+    body: (hole))
+  (definition
+    name: (identifier)
+    body: (number)))
 
 ==================
 Unknown keyword in expression

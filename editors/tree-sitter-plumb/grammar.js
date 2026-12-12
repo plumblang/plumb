@@ -36,7 +36,10 @@ module.exports = grammar({
   ],
 
   rules: {
-    source_file: $ => seq(repeat($.import_declaration), repeat($._declaration)),
+    source_file: $ => choice(
+      $.study_declaration,
+      seq(repeat($.import_declaration), repeat($._declaration)),
+    ),
 
     _declaration: $ => choice(
       $.role_declaration, $.roles_declaration,
@@ -56,10 +59,15 @@ module.exports = grammar({
     import_item: $ => seq(field('name', $.path), optional(seq('as', field('alias', $.identifier)))),
 
     role_declaration: $ => seq(
-      'role', field('name', $.path), optional(seq(':', $.type)), optional($.string),
+      'role', field('name', $.path), optional($.role_coordinates), optional(seq(':', $.type)), optional($.string),
     ),
     roles_declaration: $ => seq('roles', field('prefix', $.path), block(repeat($.role_entry))),
-    role_entry: $ => seq(field('name', $.identifier), optional(seq(':', $.type)), optional($.string)),
+    role_entry: $ => seq(
+      field('name', $.identifier), optional($.role_coordinates), optional(seq(':', $.type)), optional($.string),
+    ),
+    role_coordinates: $ => parens(list($.coordinate)),
+    coordinate: $ => seq(field('name', $.identifier), ':', field('role', $.path)),
+    axis_coordinate: $ => seq($.coordinate, optional(seq('from', field('source', $.string)))),
 
     assumption_declaration: $ => seq(
       'assumption', field('name', $.path), ':', field('kind', $.assumption_kind),
@@ -89,6 +97,7 @@ module.exports = grammar({
     ),
     artifact_declaration: $ => seq('artifact', field('name', $.identifier), ':', $.type, repeat($.artifact_clause)),
     artifact_clause: $ => choice(
+      seq('coordinates', parens(list($.axis_coordinate))),
       seq(choice('producer', 'input'), optional('from'), $.string, 'sha256', $.string),
       seq(choice('from', 'delimiter', 'objects'), $.string),
       seq('hdu', choice($.string, alias($._integer, $.number))),
@@ -214,8 +223,9 @@ module.exports = grammar({
 
     definition: $ => seq(
       'def', field('name', $.identifier), optional($.parameters), optional(seq(':', $.type)),
-      optional($.definition_guard), '=', field('body', $._expression),
+      optional($.definition_guard), '=', field('body', $._expression), optional($.fixed_input),
     ),
+    fixed_input: $ => seq('fixed', 'from', field('source', $.path), 'assuming', field('premise', $.path)),
     definition_guard: $ => seq('when', field('predicate', $._expression)),
     condition_declaration: $ => seq(
       'condition', field('name', $.identifier), optional($.parameters), '=', field('body', $._proposition),
@@ -255,7 +265,7 @@ module.exports = grammar({
         seq(':', field('goal', choice($._proposition, $.relation_goal))),
         seq('discharges', field('discharges', $.path)),
       ),
-      repeat(choice($._judge, seq('discharges', list(field('discharges', $.path))))), $.method_clause,
+      repeat(choice($._judge, seq('discharges', list(field('discharges', $.path))))), optional($.method_clause),
     ),
     relation_goal: $ => seq(
       field('subject', choice($.path, $.call_expression)),
@@ -263,7 +273,7 @@ module.exports = grammar({
     ),
     compare_declaration: $ => seq(
       'compare', field('name', $.identifier), ':', list(field('observed', $.path)), '~',
-      field('model', $._expression), repeat($._judge), $.method_clause,
+      field('model', $._expression), repeat($._judge), optional($.method_clause),
     ),
     _judge: $ => choice($.at_clause, $.witness_clause, $.accept_clause, $.assuming_clause, $.expect_clause),
     at_clause: $ => seq('at', list(choice($.binding, $.interval_binding))),
@@ -312,7 +322,26 @@ module.exports = grammar({
     after_clause: $ => seq('after', list($.path)),
     scope_open: $ => seq('open', field('name', $.path), $.string),
     scope_note: $ => seq('note', optional(field('name', $.path)), $.string),
-    audit_declaration: $ => seq('audit', field('theory', $.path), 'against', field('scope', $.path)),
+    audit_declaration: $ => seq('audit', choice(
+      seq(field('theory', $.path), 'against', field('scope', $.path)),
+      seq(field('name', $.identifier), ':', field('theory', $.path), 'against', field('scope', $.path),
+        optional(block(repeat($.experiment_clause)))),
+    )),
+    experiment_clause: $ => choice(
+      seq('fix', $.binding),
+      seq('free', field('parameter', $.identifier)),
+      seq('published', 'fit', field('fit', $.identifier)),
+      seq('witness', 'from', field('source', $.string), 'sha256', field('digest', $.string)),
+    ),
+    study_declaration: $ => seq('study', field('name', $.identifier), block(repeat($.study_entry))),
+    study_entry: $ => choice(
+      seq('datasets', $.datasets),
+      seq('source', field('name', $.identifier), 'pin', $.string),
+      seq('fit', field('name', $.identifier), 'from', field('source', $.identifier), 'uses', $.datasets),
+      seq('identity', field('observation', $.path), '=', '[', optional(list($.string)), ']'),
+      seq('reviewed', field('observation', $.path)),
+    ),
+    datasets: $ => seq('[', list($.string), ']'),
 
     type: $ => choice(
       alias($._type_unit, $.unit),
@@ -373,9 +402,10 @@ module.exports = grammar({
       $.comparison_expression, $.if_expression, $.let_expression,
     ),
     _atom: $ => choice(
-      $.number, $.quantity, $.string, $.path, $.call_expression, $.fold_expression,
+      $.hole, $.number, $.quantity, $.string, $.path, $.call_expression, $.fold_expression,
       $.lookup_expression, $.array_expression, $.parenthesized_expression,
     ),
+    hole: _ => '?',
     array_expression: $ => seq('[', optional(list(field('element', $._expression))), ']'),
     parenthesized_expression: $ => parens($._expression),
     _indexed: $ => choice($.index_expression, $.subscript_expression),

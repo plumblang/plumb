@@ -28,6 +28,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "if_expression",
           "named": true
         },
@@ -118,6 +122,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -173,6 +181,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "axis_coordinate",
+          "named": true
+        },
         {
           "type": "identifier",
           "named": true
@@ -408,6 +420,16 @@
     "type": "audit_declaration",
     "named": true,
     "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "scope": {
         "multiple": false,
         "required": true,
@@ -428,6 +450,42 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "experiment_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "axis_coordinate",
+    "named": true,
+    "fields": {
+      "source": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "coordinate",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -456,6 +514,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -563,6 +625,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -649,6 +715,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -722,6 +792,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -805,6 +879,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -878,6 +956,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -985,6 +1067,10 @@
         },
         {
           "type": "fold_expression",
+          "named": true
+        },
+        {
+          "type": "hole",
           "named": true
         },
         {
@@ -1103,6 +1189,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -1181,7 +1271,7 @@
     },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "accept_clause",
@@ -1236,6 +1326,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -1307,7 +1401,7 @@
     },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "accept_clause",
@@ -1362,6 +1456,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -1477,6 +1575,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -1550,6 +1652,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -1705,6 +1811,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -1767,6 +1877,32 @@
     }
   },
   {
+    "type": "coordinate",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "role": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "correlated_declaration",
     "named": true,
     "fields": {
@@ -1792,6 +1928,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -1883,6 +2023,21 @@
     }
   },
   {
+    "type": "datasets",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "defect_clause",
     "named": true,
     "fields": {
@@ -1908,6 +2063,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -1987,6 +2146,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -2052,6 +2215,10 @@
           "named": true
         },
         {
+          "type": "fixed_input",
+          "named": true
+        },
+        {
           "type": "parameters",
           "named": true
         },
@@ -2088,6 +2255,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -2202,6 +2373,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -2311,6 +2486,62 @@
       "types": [
         {
           "type": "path",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "experiment_clause",
+    "named": true,
+    "fields": {
+      "digest": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "fit": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "parameter": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "binding",
           "named": true
         }
       ]
@@ -2451,6 +2682,32 @@
     }
   },
   {
+    "type": "fixed_input",
+    "named": true,
+    "fields": {
+      "premise": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "fold_expression",
     "named": true,
     "fields": {
@@ -2476,6 +2733,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -2546,6 +2807,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -2671,6 +2936,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -2738,6 +3007,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -2842,6 +3115,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -2912,6 +3189,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -2979,6 +3260,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3118,6 +3403,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "index_expression",
             "named": true
           },
@@ -3189,6 +3478,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3269,6 +3562,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3374,6 +3671,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -3441,6 +3742,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3517,6 +3822,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3652,6 +3961,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -3732,6 +4045,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -3808,6 +4125,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -3875,6 +4196,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -3955,6 +4280,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4044,6 +4373,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -4117,6 +4450,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4210,6 +4547,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -4277,6 +4618,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4353,6 +4698,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4559,6 +4908,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -4632,6 +4985,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4728,6 +5085,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -4993,6 +5354,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5060,6 +5425,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -5149,6 +5518,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5216,6 +5589,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -5299,6 +5676,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5366,6 +5747,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -5455,6 +5840,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5532,6 +5921,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -5687,6 +6080,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5789,6 +6186,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -5887,6 +6288,10 @@
         },
         {
           "type": "fold_expression",
+          "named": true
+        },
+        {
+          "type": "hole",
           "named": true
         },
         {
@@ -6092,6 +6497,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -6231,6 +6640,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -6400,6 +6813,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -6473,6 +6890,21 @@
     }
   },
   {
+    "type": "role_coordinates",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "coordinate",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "role_declaration",
     "named": true,
     "fields": {
@@ -6491,6 +6923,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "role_coordinates",
+          "named": true
+        },
         {
           "type": "string",
           "named": true
@@ -6521,6 +6957,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "role_coordinates",
+          "named": true
+        },
         {
           "type": "string",
           "named": true
@@ -6584,6 +7024,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -6660,6 +7104,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -6986,6 +7434,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -7069,6 +7521,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -7221,6 +7677,10 @@
           "named": true
         },
         {
+          "type": "study_declaration",
+          "named": true
+        },
+        {
           "type": "table_declaration",
           "named": true
         },
@@ -7269,6 +7729,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -7355,6 +7819,82 @@
     }
   },
   {
+    "type": "study_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "study_entry",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "study_entry",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "observation": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "datasets",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "subscript_expression",
     "named": true,
     "fields": {
@@ -7372,6 +7912,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -7430,6 +7974,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -7590,6 +8138,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -7746,6 +8298,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -7843,6 +8399,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -7963,6 +8523,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -8101,6 +8665,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -8202,6 +8770,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "if_expression",
             "named": true
           },
@@ -8275,6 +8847,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -8451,6 +9027,10 @@
           },
           {
             "type": "fold_expression",
+            "named": true
+          },
+          {
+            "type": "hole",
             "named": true
           },
           {
@@ -8766,6 +9346,10 @@
     "named": false
   },
   {
+    "type": "coordinates",
+    "named": false
+  },
+  {
     "type": "correlated",
     "named": false
   },
@@ -8779,6 +9363,10 @@
   },
   {
     "type": "covariate",
+    "named": false
+  },
+  {
+    "type": "datasets",
     "named": false
   },
   {
@@ -8838,6 +9426,14 @@
     "named": false
   },
   {
+    "type": "fix",
+    "named": false
+  },
+  {
+    "type": "fixed",
+    "named": false
+  },
+  {
     "type": "forall",
     "named": false
   },
@@ -8862,8 +9458,16 @@
     "named": false
   },
   {
+    "type": "hole",
+    "named": true
+  },
+  {
     "type": "identifier",
     "named": true
+  },
+  {
+    "type": "identity",
+    "named": false
   },
   {
     "type": "if",
@@ -9022,6 +9626,10 @@
     "named": false
   },
   {
+    "type": "published",
+    "named": false
+  },
+  {
     "type": "q_dmap",
     "named": false
   },
@@ -9043,6 +9651,10 @@
   },
   {
     "type": "residual",
+    "named": false
+  },
+  {
+    "type": "reviewed",
     "named": false
   },
   {
@@ -9086,7 +9698,15 @@
     "named": false
   },
   {
+    "type": "source",
+    "named": false
+  },
+  {
     "type": "states",
+    "named": false
+  },
+  {
+    "type": "study",
     "named": false
   },
   {
@@ -9144,6 +9764,10 @@
   {
     "type": "unterminated_string",
     "named": true
+  },
+  {
+    "type": "uses",
+    "named": false
   },
   {
     "type": "valid",

@@ -41,6 +41,18 @@ const CLAUSE_WORDS: &[&str] = &[
     "error",
     "within",
     "approx",
+    "coordinates",
+    "fixed",
+    "published",
+    "fix",
+    "free",
+    "study",
+    "datasets",
+    "source",
+    "pin",
+    "uses",
+    "reviewed",
+    "identity",
 ];
 const SELECT_WORDS: &[&str] = &[
     "mask",

@@ -1,4 +1,8 @@
 (identifier) @variable
+(hole) @constant.builtin
+(study_declaration name: (identifier) @type)
+(audit_declaration name: (identifier) @function)
+(coordinate name: (identifier) @variable.parameter)
 (number) @number
 (unit) @type
 (string) @string
@@ -53,7 +57,8 @@
   "artifact" "table" "convention" "nuisance" "measurement" "inference"
   "prediction" "correlated" "theory" "extends" "predict" "rule" "def"
   "condition" "fit" "claim" "compare" "scope" "audit" "against" "open" "check"
-  "producer" "input" "sha256"
+  "producer" "input" "sha256" "fixed" "fix" "published" "coordinates"
+  "study" "datasets" "source" "uses" "identity" "reviewed"
   "from" "delimiter" "objects" "covariance" "labels" "layout" "hdu" "rows" "axes" "includes"
   "value" "transform" "shared" "bounded" "noise" "none" "select" "model"
   "coordinate" "mask" "covariate" "censor" "truncate" "observed" "latent"

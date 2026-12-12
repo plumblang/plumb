@@ -1,0 +1,156 @@
+==================
+Physical coordinates and a held reading
+==================
+
+role rate(t: clock.time): Hz
+roles lab { length(t: clock.time): m }
+artifact rows: Axes from "rows.json" coordinates (t: clock.time from "seconds")
+def offset = centre fixed from calibration assuming stat.hold
+
+---
+
+(source_file
+  (role_declaration
+    (path
+      (identifier))
+    (role_coordinates
+      (coordinate
+        (identifier)
+        (path
+          (identifier)
+          (identifier))))
+    (type
+      (unit)))
+  (roles_declaration
+    (path
+      (identifier))
+    (role_entry
+      (identifier)
+      (role_coordinates
+        (coordinate
+          (identifier)
+          (path
+            (identifier)
+            (identifier))))
+      (type
+        (unit))))
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (axis_coordinate
+        (coordinate
+          (identifier)
+          (path
+            (identifier)
+            (identifier)))
+        (string))))
+  (definition
+    (identifier)
+    (path
+      (identifier))
+    (fixed_input
+      (path
+        (identifier))
+      (path
+        (identifier)
+        (identifier)))))
+
+==================
+Named audits with an explicit source and optional checker inference
+==================
+
+claim sum_two: 1 + 1 == 2
+compare null: sample ~ zero accept chi2 <= 1
+audit test: model against lab.scope {
+  published fit point
+  fix x = 1
+  free y
+  witness from "witness.json" sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
+
+---
+
+(source_file
+  (claim_declaration
+    (identifier)
+    (comparison_expression
+      (binary_expression
+        (number)
+        (number))
+      (number)))
+  (compare_declaration
+    (identifier)
+    (path
+      (identifier))
+    (path
+      (identifier))
+    (accept_clause
+      (comparison_expression
+        (path
+          (identifier))
+        (number))))
+  (audit_declaration
+    (identifier)
+    (path
+      (identifier))
+    (path
+      (identifier)
+      (identifier))
+    (experiment_clause
+      (identifier))
+    (experiment_clause
+      (binding
+        (identifier)
+        (number)))
+    (experiment_clause
+      (identifier))
+    (experiment_clause
+      (string)
+      (string))))
+
+==================
+Standalone study with an explicitly reviewed observation
+==================
+
+study demo {
+  datasets ["d"]
+  source paper pin "release"
+  fit point from paper uses ["d"]
+  identity lab.sample = ["d"]
+  identity lab.other = []
+  reviewed lab.reading
+}
+
+---
+
+(source_file
+  (study_declaration
+    (identifier)
+    (study_entry
+      (datasets
+        (string)))
+    (study_entry
+      (identifier)
+      (string))
+    (study_entry
+      (identifier)
+      (identifier)
+      (datasets
+        (string)))
+    (study_entry
+      (path
+        (identifier)
+        (identifier))
+      (string))
+    (study_entry
+      (path
+        (identifier)
+        (identifier)))
+    (study_entry
+      (path
+        (identifier)
+        (identifier)))))
