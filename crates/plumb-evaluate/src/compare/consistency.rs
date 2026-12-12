@@ -1589,6 +1589,30 @@ struct BoxColumn {
     pi_pow: i32,
 }
 
+struct OffsetSupport {
+    span: Interval,
+    open_lo: bool,
+    open_hi: bool,
+}
+
+impl OffsetSupport {
+    fn intersect(&mut self, other: Interval, open: bool) -> bool {
+        if other.lo > self.span.lo {
+            self.span.lo = other.lo;
+            self.open_lo = open;
+        } else if other.lo == self.span.lo {
+            self.open_lo |= open;
+        }
+        if other.hi < self.span.hi {
+            self.span.hi = other.hi;
+            self.open_hi = open;
+        } else if other.hi == self.span.hi {
+            self.open_hi |= open;
+        }
+        self.span.lo < self.span.hi || (self.span.is_point() && !self.open_lo && !self.open_hi)
+    }
+}
+
 fn covariance_refusal() -> Halt {
     blocked(
         RefusalReason::NonPositiveDefiniteCovariance,
@@ -4141,6 +4165,69 @@ impl<'a> Problem<'a> {
             .map_or(lo.clone(), |outside| lo.min(outside.clone()))
     }
 
+    // For a block satisfying r'C^-1 r <= k, every row satisfies |r_i| <= sqrt(k C_ii).
+    // Marginalize Gaussian priors and enlarge by all finite shifts. An empty intersection
+    // for the remaining shared shift excludes the joint fit, even with no prior on it.
+    fn incompatible_free_offsets(&self) -> bool {
+        let mut supports = BTreeMap::<usize, OffsetSupport>::new();
+        let covariance = self.joint.covariance.upper();
+        let mut eval = Residuals::new(self.joint, &self.joint.parameters.outer);
+        for metric in &self.metrics {
+            let Some(budget) = metric.budget.filter(|_| metric.projection.is_some()) else {
+                continue;
+            };
+            let Some(residuals) = eval.rows(&metric.rows) else {
+                continue;
+            };
+            for (&row, residual) in metric.rows.iter().zip(residuals) {
+                let mut free = self
+                    .joint
+                    .boxes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.bound.is_none() && !c.weights[row].is_zero());
+                let Some((id, offset)) = free.next() else {
+                    continue;
+                };
+                if free.next().is_some() {
+                    continue;
+                }
+                let extra: Q = self
+                    .offsets
+                    .iter()
+                    .filter_map(|c| c.bound.as_ref().map(|limit| limit * c.weights[row].abs()))
+                    .sum();
+                for cut in &budget.0 {
+                    let square = &cut.value.hi * &covariance[row][row];
+                    let Some(radius) = exact_sqrt(&square)
+                        .or_else(|| Interval::point(square).sqrt().map(|r| r.hi))
+                    else {
+                        continue;
+                    };
+                    let width = radius + &extra;
+                    let base = residual.iv();
+                    let weight = &offset.weights[row];
+                    let a = (&base.lo - &width) / weight;
+                    let b = (&base.hi + width) / weight;
+                    let span = if weight.is_positive() {
+                        Interval::new(a, b)
+                    } else {
+                        Interval::new(b, a)
+                    };
+                    let support = supports.entry(id).or_insert_with(|| OffsetSupport {
+                        span: span.clone(),
+                        open_lo: false,
+                        open_hi: false,
+                    });
+                    if !support.intersect(span, cut.strict) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Intersect necessary cuts on a single shared coordinate. A rational point of
     /// contact can be invisible to bisection. The original scores check all witnesses.
     fn scalar_support(&self, mut span: Interval) -> Option<Interval> {
@@ -4206,6 +4293,16 @@ impl<'a> Problem<'a> {
 
     fn solve_nodes(&self, cap: SearchCap, max_nodes: usize) -> (Decision, usize) {
         let mut frontier = Frontier::root(&self.outer);
+        if max_nodes > 0
+            && self.metrics.len() > 1
+            && self.metrics.iter().any(|m| m.projection.is_some())
+            && self.incompatible_free_offsets()
+        {
+            return (
+                Decision::Infeasible(self.global_lower(self.lower(&self.outer).0)),
+                1,
+            );
+        }
         if let Some(witness) = &self.joint.parameters.witness
             && let Some(fit) = self.declared_witness(witness)
         {

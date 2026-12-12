@@ -2086,11 +2086,23 @@ impl Audit<'_> {
                     } else {
                         partition_complete = false;
                     }
-                    if jointly_eligible(finding) {
+                    let eligible = jointly_eligible(finding);
+                    // A shared shift with no finite bound can still be excluded by
+                    // incompatible blocks. It cannot certify a complete assignment.
+                    if eligible
+                        || matches!(
+                            &finding.disposition,
+                            Disposition::Evaluated {
+                                outcome: Outcome::NonIdentifiable {
+                                    direction: plumb_domain::Degeneracy::UnboundedSystematics(_),
+                                    ..
+                                },
+                            }
+                        )
+                    {
                         shared.push(cmp);
-                    } else {
-                        incomplete_shared = true;
                     }
+                    incomplete_shared |= !eligible;
                 }
             }
             shared_premises.extend_from(&scope_premises);
