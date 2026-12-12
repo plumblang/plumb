@@ -1,6 +1,6 @@
 -- Trial linear drifts in the LUNAR fit. The last theory withholds its ephemeris premise.
 theory drift {
-  rate in [-1e-12, 1e-12] yr^-1
+  param rate in [-1e-12, 1e-12] yr^-1
   predict gravity.g_dot_over_g = rate
     assuming regime.llr_linear_ephemeris
 }

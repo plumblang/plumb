@@ -944,7 +944,7 @@ specific value of the same parameter.
 
 ```plumb
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }
 

@@ -17,7 +17,7 @@ Save this example as `light.plumb` in your study folder.
 
 ```plumb
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }
 
