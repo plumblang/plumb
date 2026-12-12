@@ -1,4 +1,4 @@
-use plumb::check::{MemoryStore, audit_with_modules_and_fixed};
+use plumb::check::{MemoryStore, Report, audit_with_modules_and_fixed};
 use plumb::domain::{BaselineAssessment, EmpiricalResult, SurplusStatus};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ compare other: c ~ control accept chi2 <= 1 by consistency_graph
 scope frozen { baseline reference check trial: a,b accept chi2 <= 1 check other }
 "#;
 
-fn assess(source: &str, y: Option<&str>, fix_x: bool) -> BaselineAssessment {
+fn run(source: &str, y: Option<&str>, fix_x: bool) -> Report {
     let point = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     let mut seed = BTreeMap::new();
     if let Some(y) = y {
@@ -45,7 +45,11 @@ fn assess(source: &str, y: Option<&str>, fix_x: bool) -> BaselineAssessment {
         fixed.as_ref(),
     );
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    let summary = report.audit_summary.unwrap();
+    report
+}
+
+fn assess(source: &str, y: Option<&str>, fix_x: bool) -> BaselineAssessment {
+    let summary = run(source, y, fix_x).audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{source}");
     summary.predictive_surplus.baselines["reference"].clone()
 }
@@ -163,5 +167,61 @@ fn explicit_control_points_and_boxes_have_the_same_support_as_hard_constraints()
         readers(assess(&study, Some("0"), false), bound == "at y in [0,1]");
         let independent = study.replace("control extends common {", "control { param y in [0,1]");
         readers(assess(&independent, Some("0"), false), true);
+    }
+}
+
+#[test]
+fn shared_checks_can_certify_a_second_optimum_of_a_required_control() {
+    for bound in ["", "where x==y"] {
+        let study = AXES
+            .replace("OTHER", "param y in [0,8]")
+            .replace("RESTRICT", "predict t=(x+y)/2")
+            .replace("TERM", "(x-y)/8")
+            .replace("predict r=(x-y)/8", &format!("{bound} predict r=(x-y)/8"));
+        let report = run(&study, Some("6"), false);
+        for id in ["other", "frozen::trial", "frozen::global_joint"] {
+            let measures = &report.findings[id].measures;
+            assert_eq!(measures["chi2"], "0");
+            for key in ["witness.x", "witness.y"] {
+                assert_eq!(measures[key], "6");
+            }
+        }
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(
+            summary.tested_domain.witness_obligation.as_deref(),
+            Some("frozen::global_joint")
+        );
+        readers(
+            summary.predictive_surplus.baselines["reference"].clone(),
+            bound.is_empty(),
+        );
+    }
+}
+
+#[test]
+fn the_candidate_point_cannot_replace_a_control_exclusion_or_a_better_optimum() {
+    let study = AXES
+        .replace("OTHER", "param y in [0,8]")
+        .replace("RESTRICT", "predict t=(x+y)/2")
+        .replace("TERM", "(x-y)/8")
+        .replace(
+            "model extends common {",
+            "model extends common { where x==y",
+        );
+    for (control, outcome) in [("1", "compared"), ("20", "conflict")] {
+        let report = run(
+            &study.replace("c: t = 6", &format!("c: t = {control}")),
+            Some("6"),
+            false,
+        );
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+        assert_eq!(report.findings["other"].disposition.class_key(), outcome);
+        if outcome == "conflict" {
+            assert_eq!(summary.status, plumb::domain::AuditStatus::Contradicted);
+        }
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        let control = &report.findings["other"].measures;
+        assert_ne!(control.get("witness.x").and_then(|v| v.as_str()), Some("6"));
     }
 }

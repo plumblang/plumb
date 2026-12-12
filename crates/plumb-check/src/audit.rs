@@ -2062,6 +2062,11 @@ impl Audit<'_> {
                 .iter()
                 .all(|name| p.scopes[*name].q_dmap_limit().is_none())
         {
+            if let Some(tied) =
+                self.tied_control_witness(program, &blocks, &named_inputs, findings, memo, factors)
+            {
+                findings.insert(tied.obligation_id.clone(), tied);
+            }
             self.reconcile_control(
                 program,
                 &blocks,
