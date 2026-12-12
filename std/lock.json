@@ -363,10 +363,10 @@
     },
     "std.astronomy.sirens.gw170817": {
       "path": "astronomy/sirens/gw170817.plumb",
-      "sha256": "1a922b3848eb5f0285e5f5a033a5868fe8ff84c1c27e40427861d39886af5076",
-      "byte_length": 7394,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "000be9443e164fd0991969a7aef331c3697324eca11482969c574f83d6556be6",
+      "byte_length": 7951,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.flrw"
       ],
