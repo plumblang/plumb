@@ -1000,6 +1000,29 @@ claim hidden: numeric.mix.y(0,2,0,0) < 0.1 by ode_enclosure
 }
 
 #[test]
+fn a_parameter_shadowed_by_time_still_identifies_the_solution() {
+    let report = report(
+        r#"
+assumption numeric.hidden: NumericalApproximation "The initial parameter fixes the whole solution."
+  states forall t in [0,1], ode t in [0,1] { y' = 0 from t approx 0.5 }
+    residual <= 1e-8, error <= 0.6
+claim proof discharges numeric.hidden by ode_residual
+claim right: numeric.hidden.y(1,0) - numeric.hidden.y(1,1) > -1.3 by ode_enclosure
+claim wrong: numeric.hidden.y(1,0) - numeric.hidden.y(1,1) > -0.5 by ode_enclosure
+claim repeated: numeric.hidden.y(1,0) - numeric.hidden.y(1,0) > -0.5 by ode_enclosure
+claim outside: numeric.hidden.y(1,1.1) - numeric.hidden.y(1,1) > -0.5 by ode_enclosure
+"#,
+    );
+    for name in ["proof", "right", "repeated"] {
+        expect(&report, name, "conditional_result");
+    }
+    expect(&report, "wrong", "conflict");
+    assert!(report.findings["wrong"].measures.contains_key("read.1"));
+    assert!(!report.findings["repeated"].measures.contains_key("read.1"));
+    refused(&report, "outside", RefusalReason::DomainViolation);
+}
+
+#[test]
 fn certified_partial_derivatives_precede_simultaneous_argument_substitution() {
     let report = report(
         r#"
