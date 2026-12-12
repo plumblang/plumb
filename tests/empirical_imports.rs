@@ -1,0 +1,315 @@
+use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules};
+use plumb::domain::{Disposition, Finding, RefusalReason};
+use plumb::runner::{RunOptions, lock_dir, run_check};
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
+use std::fs;
+
+const CALIBRATION: &str = r#"
+role lab.signal: Dimensionless
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.fit: StatisticalModel "Published calibration."
+def reading = 4
+def spare = 4
+def scale = 10
+def confidence = 0.9
+def offset(x) = x + reading
+theory provider {
+  def convert(x) = offset(x)
+  def estimate = convert(0)
+  def unrelated = spare
+}
+theory child extends provider {}
+def alias = child.estimate
+"#;
+
+fn calibration(value: &str) -> String {
+    format!(
+        r#"{CALIBRATION}
+inference anchor: lab.signal {{
+  {value}
+  derived from benchmark.analysis
+  assuming stat.fit
+  conditioned on instrument requires ontology.instrument
+}}
+"#
+    )
+}
+
+fn modules(sources: &[(&str, &str)]) -> BTreeMap<String, SourceFile> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(i, &(name, source))| {
+            (
+                name.to_owned(),
+                SourceFile::with_id(FileId(i as u32 + 1), format!("{name}.plumb"), source),
+            )
+        })
+        .collect()
+}
+
+fn finding(mut report: Report, name: &str) -> Finding {
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report.findings.remove(name).unwrap()
+}
+
+fn refused(f: &Finding, expected: RefusalReason) {
+    assert!(
+        matches!(&f.disposition, Disposition::Blocked { reason, .. } if *reason == expected),
+        "{f:?}"
+    );
+    assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+    assert!(f.assumptions.contains("stat.fit"), "{f:?}");
+    assert!(
+        !f.measures.keys().any(|key| key.starts_with("chi2")),
+        "{f:?}"
+    );
+}
+
+fn check(library: &str, imports: &str, prediction: &str) -> Finding {
+    let source = format!(
+        "import calibration (lab.signal, {imports})
+measurement raw: lab.signal = 0 +- 1
+theory trial {{ predict lab.signal = {prediction} }}
+compare result: raw ~ trial accept chi2 <= 9 by gaussian_ldlt"
+    );
+    finding(
+        check_with_modules(
+            &[SourceFile::new("probe.plumb", source)],
+            &modules(&[("calibration", library)]),
+            &MemoryStore::default(),
+        ),
+        "result",
+    )
+}
+
+#[test]
+fn selective_centres_and_both_endpoints_keep_the_same_owner_as_an_explicit_import() {
+    for value in [
+        "value provider.estimate noise gaussian(sigma = scale)",
+        "value alias noise gaussian(sigma = scale)",
+        "noise published_interval(lower = child.estimate, upper = 6, level = confidence)",
+        "noise published_interval(lower = 2, upper = alias, level = confidence)",
+    ] {
+        let library = calibration(value);
+        for (imports, prediction) in [
+            ("reading as input", "input"),
+            ("reading as input, anchor", "input"),
+            ("provider as instrument", "instrument.estimate"),
+            ("child as instrument", "instrument.estimate"),
+            ("offset as convert", "convert(0)"),
+            ("alias as sample", "sample"),
+            ("spare", "calibration.reading"),
+        ] {
+            let f = check(&library, imports, prediction);
+            refused(&f, RefusalReason::UnspecifiedUncertainty);
+        }
+        for (imports, prediction, status, score) in [
+            ("spare", "spare", "conflict", "16"),
+            ("provider", "provider.unrelated", "conflict", "16"),
+            ("scale", "scale / 10", "compared", "1"),
+            ("confidence", "confidence", "compared", "81/100"),
+        ] {
+            let f = check(&library, imports, prediction);
+            assert_eq!(f.disposition.class_key(), status, "{f:?}");
+            assert_eq!(f.measures["chi2"], score);
+            assert!(!f.assumptions.contains("ontology.instrument"));
+            assert!(!f.assumptions.contains("stat.fit"));
+        }
+    }
+}
+
+#[test]
+fn an_aliased_global_in_an_inherited_member_keeps_shared_audit_lineage() {
+    let library = modules(&[
+        (
+            "calibration",
+            &calibration("value child.estimate noise gaussian(sigma = scale)"),
+        ),
+        (
+            "referee",
+            "import calibration (lab.signal)
+inference raw: lab.signal = 5 +- 1 { derived from benchmark.analysis }
+scope frozen { check result: raw accept chi2 <= 9 }",
+        ),
+    ]);
+    for imports in ["reading as input", "reading as input, anchor"] {
+        let candidate = format!(
+            "import calibration ({imports})
+theory trial {{ predict lab.signal = input }}"
+        );
+        let f = finding(
+            audit_with_modules(
+                &[SourceFile::new("candidate.plumb", candidate)],
+                &library,
+                &MemoryStore::default(),
+                "trial",
+                "frozen",
+                None,
+            ),
+            "frozen::result",
+        );
+        refused(&f, RefusalReason::CircularCalibration);
+    }
+}
+
+#[test]
+fn inherited_members_use_the_child_override_and_the_declaring_modules_globals() {
+    let library = calibration("value child.estimate noise gaussian(sigma = scale)")
+        .replace(
+            "def estimate = convert(0)",
+            "def estimate = convert(0) + reading",
+        )
+        .replace(
+            "extends provider {}",
+            "extends provider { def convert(x) = x + spare def reading = 7 }",
+        );
+    for selected in ["reading", "spare"] {
+        refused(
+            &check(&library, selected, selected),
+            RefusalReason::UnspecifiedUncertainty,
+        );
+    }
+    let f = check(&library, "child", "child.reading");
+    assert_eq!(f.measures["chi2"], "49", "{f:?}");
+}
+
+#[test]
+fn unrelated_members_and_shadowed_names_do_not_activate_an_unused_observation() {
+    let library = calibration("value child.estimate noise gaussian(sigma = missing)").replace(
+        "def convert(x) = offset(x)",
+        "def convert(spare) = let spare = spare in reading + spare",
+    );
+    for (imports, prediction) in [("spare", "spare"), ("child", "child.unrelated")] {
+        let f = check(&library, imports, prediction);
+        assert_eq!(f.measures["chi2"], "16", "{f:?}");
+    }
+}
+
+#[test]
+fn a_locked_reexport_keeps_the_lexical_binding_through_two_aliased_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (file, source) in [
+        (
+            "calibration.plumb",
+            calibration("value child.estimate noise gaussian(sigma = scale)"),
+        ),
+        (
+            "relay.plumb",
+            "import calibration (reading as original)\ndef exported = original".to_owned(),
+        ),
+        (
+            "probe.plumb",
+            "import calibration (lab.signal)
+import relay (exported as sample)
+def reading = 4
+measurement raw: lab.signal = 0 +- 1
+theory trial { predict lab.signal = sample }
+theory control { predict lab.signal = reading }
+compare result: raw ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare independent: raw ~ control accept chi2 <= 9 by gaussian_ldlt"
+                .to_owned(),
+        ),
+    ] {
+        fs::write(root.join(file), source).unwrap();
+    }
+    lock_dir(root).unwrap();
+    let report = run_check(
+        &root.join("probe.plumb"),
+        RunOptions {
+            locked: true,
+            offline: true,
+            cache: false,
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    refused(
+        &report.findings["result"],
+        RefusalReason::UnspecifiedUncertainty,
+    );
+    assert_eq!(report.findings["independent"].measures["chi2"], "16");
+}
+
+#[test]
+fn predicted_members_follow_inheritance_and_mixin_bindings() {
+    for model in [
+        "theory base { def estimate = 1 predict lab.signal = estimate }
+         theory model extends base { def estimate = reading }",
+        "theory base { def estimate = reading }
+         theory model extends base { predict lab.signal = estimate }",
+        "mixin sensor { def estimate = reading predict lab.signal = estimate }
+         theory model { include sensor }",
+        "mixin sensor { def estimate = reading }
+         theory model { include sensor predict lab.signal = estimate }",
+    ] {
+        let library = calibration("value reading noise gaussian(sigma = scale)") + model;
+        let f = finding(
+            check_with_modules(
+                &[SourceFile::new(
+                    "probe.plumb",
+                    "import calibration (lab.signal, model as chosen)
+measurement raw: lab.signal = 0 +- 1
+compare result: raw ~ chosen accept chi2 <= 9 by gaussian_ldlt",
+                )],
+                &modules(&[("calibration", &library)]),
+                &MemoryStore::default(),
+            ),
+            "result",
+        );
+        refused(&f, RefusalReason::UnspecifiedUncertainty);
+    }
+}
+
+#[test]
+fn a_mixin_member_is_bound_where_the_mixin_was_declared() {
+    let source = "import instrument (reading as input)
+import calibration (lab.signal)
+theory trial { predict lab.signal = input }
+measurement raw: lab.signal = 0 +- 1
+compare result: raw ~ trial accept chi2 <= 9 by gaussian_ldlt";
+    let library = calibration("value child.estimate noise gaussian(sigma = scale)")
+        .replace("def estimate = convert(0)", "include sensor")
+        .replace(
+            "role lab.signal",
+            "import instrument (sensor)\nrole lab.signal",
+        );
+    let f = finding(
+        check_with_modules(
+            &[SourceFile::new("probe.plumb", source)],
+            &modules(&[
+                (
+                    "instrument",
+                    "def reading = 4\nmixin sensor { def estimate = reading }",
+                ),
+                ("calibration", &library),
+            ]),
+            &MemoryStore::default(),
+        ),
+        "result",
+    );
+    refused(&f, RefusalReason::UnspecifiedUncertainty);
+}
+
+#[test]
+fn explicit_qualification_survives_a_binding_sharing_the_module_name() {
+    for value in ["child.estimate", "calibration.reading"] {
+        let library = calibration(&format!(
+            "value (let calibration = 0 in {value}) noise gaussian(sigma = scale)"
+        ))
+        .replace(
+            "def estimate = convert(0)",
+            "def estimate = let calibration = 0 in calibration.reading",
+        );
+        for imports in ["reading, anchor", "reading"] {
+            refused(
+                &check(&library, imports, "reading"),
+                RefusalReason::UnspecifiedUncertainty,
+            );
+        }
+    }
+}

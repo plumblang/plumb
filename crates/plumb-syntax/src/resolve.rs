@@ -1,4 +1,5 @@
 mod composition;
+mod empirical;
 mod units;
 
 use crate::ast::{
@@ -537,6 +538,7 @@ fn load_selection_dependencies(
         }
     }
     let mut references = References::new();
+    let mut reads = empirical::Reads::default();
     let mut resolver = Resolver::new(
         &candidates.program,
         &candidates.names,
@@ -544,13 +546,23 @@ fn load_selection_dependencies(
     );
     resolver.references = Some(&mut references);
     composition::require_composition(&mut resolver);
+    if !resolver.program.mixins.is_empty() {
+        composition::instantiate(&mut candidates);
+        resolver = Resolver::new(
+            &candidates.program,
+            &candidates.names,
+            &mut candidates.diagnostics,
+        );
+        resolver.references = Some(&mut references);
+    }
+    resolver.reads = Some(&mut reads);
     resolver.check_program(witness);
     let lookup = Resolver::new(
         &candidates.program,
         &candidates.names,
         &mut candidates.diagnostics,
     );
-    retain_empirical_sources(&lookup, selections, &mut references);
+    reads.retain_sources(&lookup, selections, &declarations.program, &mut references);
     for (key, artifact) in &lookup.program.artifacts {
         let owner = lookup.module_of(key);
         if let (Some(record), Some((path, _))) = (&artifact.provenance, &artifact.from)
@@ -646,71 +658,6 @@ fn load_selection_dependencies(
     for (name, items) in closures {
         for item in items {
             declarations.collect(item, name, None, Load::Dependency);
-        }
-    }
-}
-
-// A selective import of a published centre must retain its uncertainty and
-// conditioning. These are private dependencies, not additional visible names.
-fn retain_empirical_sources(
-    lookup: &Resolver<'_>,
-    selections: &BTreeMap<String, Vec<usize>>,
-    references: &mut References,
-) {
-    let p = lookup.program;
-    let mut owners = BTreeMap::<_, BTreeSet<String>>::new();
-    for (name, obs) in &p.observables {
-        let module = lookup.module_of(name);
-        if obs.layer == crate::ast::Layer::Prediction || !selections.contains_key(module) {
-            continue;
-        }
-        let mut pending = Vec::new();
-        let mut register = |expr: &Expr| {
-            crate::ast::free_names(expr, &mut Vec::new(), &mut |path, _| {
-                let raw = path.dotted();
-                if let Some((key, _)) = lookup.direct_binding(module, &raw).or_else(|| {
-                    lookup
-                        .lexical_member(module, &raw)
-                        .map(|(key, member)| (key, Some(member)))
-                }) {
-                    pending.push(key.to_owned());
-                }
-            });
-        };
-        for stage in &obs.stages {
-            match &stage.node {
-                Stage::Value(value) => register(value),
-                Stage::Noise { model, .. } => {
-                    crate::ast::interval_endpoints(model).for_each(&mut register)
-                }
-                _ => {}
-            }
-        }
-        let mut seen = BTreeSet::new();
-        while let Some(key) = pending.pop() {
-            if !seen.insert(key.clone()) {
-                continue;
-            }
-            if let Some(d) = p.defs.get(&key) {
-                if d.def.fixed.is_some() {
-                    continue;
-                }
-                pending.extend(references.get(&key).into_iter().flatten().cloned());
-            } else if !p.theories.contains_key(&key) {
-                continue;
-            }
-            owners
-                .entry(symbol_id(p, &key))
-                .or_default()
-                .insert(name.clone());
-        }
-    }
-    for (name, origin) in &p.symbol_origins {
-        if let Some(sources) = owners.get(origin) {
-            references
-                .entry(name.clone())
-                .or_default()
-                .extend(sources.iter().cloned());
         }
     }
 }
@@ -2004,6 +1951,7 @@ struct Resolver<'a> {
     diagnostics: &'a mut Vec<Diagnostic>,
     rewrites: Rewrites,
     references: Option<&'a mut References>,
+    reads: Option<&'a mut empirical::Reads>,
     /// The item being checked and the module that declares it.
     item: &'a str,
     module: &'a str,
@@ -2024,6 +1972,7 @@ impl<'a> Resolver<'a> {
             diagnostics,
             rewrites: Rewrites::new(),
             references: None,
+            reads: None,
             item: "",
             module: ENTRY,
             arm_roles: None,
@@ -3971,9 +3920,7 @@ impl<'a> Resolver<'a> {
         let Some((theory, mixin, site)) = self.mixin_context else {
             return;
         };
-        let owner = self.theory_chain(theory).into_iter().find(|level| {
-            level.defs.contains_key(name) || level.params.iter().any(|p| p.name.text == name)
-        });
+        let owner = self.member_owner(theory, name);
         let own = |origin: &str| symbol_id(self.program, origin) == symbol_id(self.program, mixin);
         if owner.is_some_and(|level| {
             level
@@ -4072,6 +4019,9 @@ impl<'a> Resolver<'a> {
                         | BindingKind::VariantParam
                 )
             {
+                if let Some(reads) = &mut self.reads {
+                    reads.member(self.item, path.span, None, first);
+                }
                 self.check_mixin_capture(first, path.span, call);
             }
             return match segments.len() {
@@ -4109,12 +4059,17 @@ impl<'a> Resolver<'a> {
             self.record_reference(key);
             return match member {
                 None if admits(self, key) => {
+                    if let Some(reads) = &mut self.reads
+                        && self.program.defs.contains_key(key)
+                    {
+                        reads.global(self.item, path.span, key);
+                    }
                     let declaration = declaration(self, key);
                     self.rewrite_path(path.span, vec![key.to_string()], declaration);
                     true
                 }
                 Some(member) if self.is_member(key, member) => {
-                    self.rewrite_path(path.span, vec![key.to_string(), member.to_string()], true);
+                    self.rewrite_member(path, key, member);
                     true
                 }
                 // A module-qualified theory may expose a prediction group from its mixins.
@@ -4136,7 +4091,7 @@ impl<'a> Resolver<'a> {
         if let Some((key, member)) = self.lexical_member(self.module, &dotted) {
             self.record_reference(key);
             if self.is_member(key, member) {
-                self.rewrite_path(path.span, vec![key.to_owned(), member.to_owned()], true);
+                self.rewrite_member(path, key, member);
                 return true;
             }
         }
@@ -4156,17 +4111,32 @@ impl<'a> Resolver<'a> {
         false
     }
 
+    fn rewrite_member(&mut self, path: &Path, key: &str, member: &str) {
+        if let Some(reads) = &mut self.reads
+            && self.program.theories.contains_key(key)
+        {
+            reads.member(self.item, path.span, Some(key), member);
+        }
+        self.rewrite_path(path.span, vec![key.to_owned(), member.to_owned()], true);
+    }
+
+    fn member_owner(&self, theory: &'a ResolvedTheory, name: &str) -> Option<&'a ResolvedTheory> {
+        self.theory_chain(theory).into_iter().find(|level| {
+            level.defs.contains_key(name) || level.params.iter().any(|p| p.name.text == name)
+        })
+    }
+
     fn is_member(&self, owner: &str, member: &str) -> bool {
-        self.program.theories.get(owner).is_some_and(|theory| {
-            self.theory_chain(theory).iter().any(|level| {
-                level.defs.contains_key(member)
-                    || level.params.iter().any(|param| param.name.text == member)
-            })
-        }) || self
-            .program
-            .bridges
+        self.program
+            .theories
             .get(owner)
-            .is_some_and(|bridge| bridge.arms.iter().any(|arm| arm.leaf() == member))
+            .and_then(|theory| self.member_owner(theory, member))
+            .is_some()
+            || self
+                .program
+                .bridges
+                .get(owner)
+                .is_some_and(|bridge| bridge.arms.iter().any(|arm| arm.leaf() == member))
             || self
                 .program
                 .tables
