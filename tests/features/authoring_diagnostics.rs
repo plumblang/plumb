@@ -319,9 +319,9 @@ fn authoring_diagnostics_keep_codes_and_suggest_concrete_fixes() {
             "did you mean `Mpc`?",
         ),
         (
-            "assumption stat.reading: StatisticModel",
+            "assumption stat.reading: statistcal",
             Code::UnknownAssumptionKind,
-            "did you mean `StatisticalModel`?",
+            "did you mean `statistical`?",
         ),
         (
             "import std.cosmology.flr",

@@ -4,14 +4,6 @@ use crate::ast::*;
 use crate::lexer::{Token, TokenKind, lex};
 use crate::span::{SourceFile, Span, Spanned};
 
-pub(super) fn layer_spelling(layer: Layer) -> &'static str {
-    match layer {
-        Layer::Measurement => "measurement",
-        Layer::Inference => "inference",
-        Layer::Prediction => "prediction",
-    }
-}
-
 pub fn select_spelling(mode: SelectMode) -> &'static str {
     match mode {
         SelectMode::ModelCoordinate => "model coordinate",
@@ -605,14 +597,14 @@ impl Formatter<'_> {
                 statement,
                 states,
             } => {
-                let mut text = format!("assumption {}: {}", name.dotted(), kind.text);
+                let head = format!("assumption {}: {}", name.dotted(), kind.node.label());
+                let mut text = head.clone();
                 if let Some(statement) = statement {
                     append_phrase(&mut text, &quoted(&statement.value));
                 }
                 self.header(span, None, |f| {
                     f.laid(text, |_| {
-                        let mut parts =
-                            vec![format!("assumption {}: {}", name.dotted(), kind.text).into()];
+                        let mut parts = vec![head.into()];
                         Self::statement(&mut parts, statement.as_ref());
                         parts
                     })
@@ -758,7 +750,7 @@ impl Formatter<'_> {
             } => {
                 let head = format!(
                     "{} {}: {}",
-                    layer_spelling(*layer),
+                    layer.keyword(),
                     name.text,
                     observable_type_text(ty)
                 );

@@ -565,7 +565,7 @@ impl Workspace {
         };
         let text = method()
             .or_else(|| word.unit.then(unit).flatten())
-            .or_else(|| assumption_help(&word.text))
+            .or_else(|| assumption_help(&buffer.doc, word.span))
             .or_else(|| {
                 let program = &buffer.snapshot.as_ref()?.resolved;
                 buffer

@@ -166,7 +166,7 @@ impl Code {
                 "Check the `import` path or run `plumb list modules` to find the module."
             }
             Code::UnknownAssumptionKind => {
-                "Use `PhysicalOntology`, `RegimeApproximation`, `NumericalApproximation`, `CalibrationAndInstrument`, `StatisticalModel`, or `MathematicalPremise` to classify the assumption."
+                "Use `ontology`, `regime`, `numerical`, `calibration`, `statistical`, or `mathematical` to classify the assumption."
             }
             Code::UnknownUnit => {
                 "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."
@@ -175,7 +175,7 @@ impl Code {
                 "Only std.core declares units. A base unit (m, s, kg, A, K, mol, arcsec, mag) takes only an authority. A derived unit needs a name, a dimension in coherent base units, a scale and an authority. Its scale must have the declared dimension and equal a positive exact rational times an integer power of `pi`."
             }
             Code::MethodGoalMismatch => {
-                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `ode_enclosure` claims, which must contain at least one."
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `mathematical` or `numerical` premise may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `ode_enclosure` claims, which must contain at least one."
             }
             Code::DimensionMismatch => {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
@@ -205,10 +205,10 @@ impl Code {
                 "The covariance already includes this nuisance parameter. Remove the separate `shared` clause or use a covariance that excludes the nuisance."
             }
             Code::PredictionWithoutLineage => {
-                "Add a `derived from` clause to the `prediction` and name the inputs that contributed to it."
+                "Add a `derived from` clause to the `benchmark` and name the inputs that contributed to it."
             }
             Code::OntologyInMeasurement => {
-                "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
+                "Keep `ontology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
             }
             Code::InvalidSupersession => {
                 "Declare `supersedes <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. A scope replacement budget names its complete observation group once and sets a fixed upper chi2 cut."

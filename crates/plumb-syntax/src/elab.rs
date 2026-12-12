@@ -1373,13 +1373,15 @@ fn check_supersessions(
         let replaced = resolved.observables.get(&name);
         let invalid = if obs.layer == Layer::Prediction {
             Some(format!(
-                "prediction `{}` cannot supersede an observation",
+                "benchmark `{}` cannot supersede an observation",
                 obs.name
             ))
         } else if symbol_id(resolved, &name) == symbol_id(resolved, &obs.name) {
             Some(format!("`{name}` cannot supersede itself"))
         } else if replaced.is_some_and(|t| t.layer == Layer::Prediction) {
-            Some(format!("`{name}` is a prediction, not an observation"))
+            Some(format!(
+                "`{name}` is a benchmark. Only measurements and inferences can be superseded"
+            ))
         } else {
             None
         };
@@ -1455,8 +1457,8 @@ pub fn check_epistemics(
             diags.push(error(
                 Code::PredictionWithoutLineage,
                 obs.name_span,
-                format!("prediction `{}` has no `derived from` lineage", obs.name),
-                "add a `derived from` clause naming the inputs that contributed to the prediction",
+                format!("benchmark `{}` has no `derived from` lineage", obs.name),
+                "add a `derived from` clause naming the inputs that contributed to the benchmark",
             ));
         }
 
@@ -5323,8 +5325,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                     Code::MethodGoalMismatch,
                     premise.name_span,
                     format!(
-                        "`{}` has kind `{:?}`; only `MathematicalPremise` and `NumericalApproximation` premises may declare `states`",
-                        premise.name, premise.kind
+                        "`{}` has kind `{}`, but only `mathematical` and `numerical` premises may declare `states`",
+                        premise.name, premise.kind.label()
                     ),
                     match premise.kind {
                         AssumptionKind::RegimeApproximation => {

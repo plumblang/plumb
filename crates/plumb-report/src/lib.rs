@@ -406,19 +406,6 @@ pub fn render_goals(goals: &[OpenGoal]) -> String {
     out
 }
 
-/// The kind as a `.plumb` declaration spells it; a generated parameter range has no spelling.
-fn kind_name(kind: AssumptionKind) -> &'static str {
-    match kind {
-        AssumptionKind::PhysicalOntology => "PhysicalOntology",
-        AssumptionKind::RegimeApproximation => "RegimeApproximation",
-        AssumptionKind::NumericalApproximation => "NumericalApproximation",
-        AssumptionKind::CalibrationAndInstrument => "CalibrationAndInstrument",
-        AssumptionKind::StatisticalModel => "StatisticalModel",
-        AssumptionKind::MathematicalPremise => "MathematicalPremise",
-        AssumptionKind::ParameterDomain => "tested domain",
-    }
-}
-
 fn markdown_cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
@@ -438,7 +425,7 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
                 (Some(role), Some(unit), _) => {
                     format!("`{role}`{}", plumb_domain::goals::unit_suffix(unit))
                 }
-                (_, _, Some(kind)) => format!("`{}`", kind_name(kind)),
+                (_, _, Some(kind)) => format!("`{}`", kind.label()),
                 _ => String::new(),
             }
         } else {
@@ -623,7 +610,7 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
         } else {
             for a in finding.assumptions.assumptions.values() {
                 let src = a.introduced_by.as_deref().unwrap_or("declared");
-                out.push_str(&format!("  [{}] {}  ({src})", kind_name(a.kind), a.id));
+                out.push_str(&format!("  [{}] {}  ({src})", a.kind.label(), a.id));
                 if !a.statement.is_empty() {
                     out.push_str(&format!(" — {}", a.statement));
                 }
@@ -672,7 +659,7 @@ pub fn render_axioms(report: &AxiomReport) -> String {
             let src = a.introduced_by.as_deref().unwrap_or("declared");
             out.push_str("  ");
             if tagged {
-                out.push_str(&format!("[{}] ", kind_name(a.kind)));
+                out.push_str(&format!("[{}] ", a.kind.label()));
             }
             out.push_str(&format!("{}  ({src})", a.id));
             if !a.statement.is_empty() {

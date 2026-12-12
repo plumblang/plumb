@@ -601,8 +601,13 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "path"
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_bundle_path"
+            },
+            "named": true,
+            "value": "path"
           }
         },
         {
@@ -644,9 +649,134 @@
         }
       ]
     },
+    "_bundle_path": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "ontology"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "regime"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "numerical"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "calibration"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "statistical"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "mathematical"
+                  }
+                ]
+              },
+              "named": true,
+              "value": "identifier"
+            }
+          ]
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "."
+              },
+              {
+                "type": "FIELD",
+                "name": "segment",
+                "content": {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "identifier"
+                    },
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "STRING",
+                            "value": "∀"
+                          },
+                          {
+                            "type": "STRING",
+                            "value": "∃"
+                          },
+                          {
+                            "type": "STRING",
+                            "value": "∈"
+                          }
+                        ]
+                      },
+                      "named": true,
+                      "value": "identifier"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
     "assumption_kind": {
-      "type": "SYMBOL",
-      "name": "identifier"
+      "type": "ALIAS",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "ontology"
+          },
+          {
+            "type": "STRING",
+            "value": "regime"
+          },
+          {
+            "type": "STRING",
+            "value": "numerical"
+          },
+          {
+            "type": "STRING",
+            "value": "calibration"
+          },
+          {
+            "type": "STRING",
+            "value": "statistical"
+          },
+          {
+            "type": "STRING",
+            "value": "mathematical"
+          }
+        ]
+      },
+      "named": true,
+      "value": "identifier"
     },
     "assumption_entry": {
       "type": "SEQ",
@@ -1573,7 +1703,7 @@
               },
               {
                 "type": "STRING",
-                "value": "prediction"
+                "value": "benchmark"
               }
             ]
           }

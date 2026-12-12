@@ -550,7 +550,7 @@ claim pinned: f(x) == x
 Stated premises discharged by a claim
 ==================
 
-assumption math.positive: MathematicalPremise
+assumption math.positive: mathematical
   states forall x in [0, 1], x + 1 > 0
 claim positive: forall x in [0, 1], x + 1 > 0
   discharges math.positive, numeric.bound

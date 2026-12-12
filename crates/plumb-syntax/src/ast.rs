@@ -1,5 +1,5 @@
 use crate::span::{Span, Spanned};
-use plumb_domain::{ArtifactProvenance, ProvenanceFile};
+use plumb_domain::{ArtifactProvenance, AssumptionKind, ProvenanceFile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,7 +182,7 @@ pub struct Item {
 pub enum ItemKind {
     Assumption {
         name: Path,
-        kind: Ident,
+        kind: Spanned<AssumptionKind>,
         statement: Option<StrLit>,
         states: Option<Box<Prop>>,
     },
@@ -335,6 +335,16 @@ pub enum Layer {
     Measurement,
     Inference,
     Prediction,
+}
+
+impl Layer {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Measurement => "measurement",
+            Self::Inference => "inference",
+            Self::Prediction => "benchmark",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

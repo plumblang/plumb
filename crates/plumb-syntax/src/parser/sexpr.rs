@@ -1,6 +1,6 @@
 use super::format::{
-    decimal_text, layer_spelling, method_arg_text, quantifier_spelling, quoted, select_spelling,
-    unit_text, verb_spelling,
+    decimal_text, method_arg_text, quantifier_spelling, quoted, select_spelling, unit_text,
+    verb_spelling,
 };
 use super::{binary_spec, cmp_spelling, unary_spec};
 use crate::ast::*;
@@ -192,7 +192,7 @@ pub(crate) fn dump_item(item: &ItemKind) -> String {
             states,
         } => sexpr(
             "assumption",
-            [name.dotted(), kind.text.clone()]
+            [name.dotted(), kind.node.label().into()]
                 .into_iter()
                 .chain(statement.iter().map(|s| quoted(&s.value)))
                 .chain(states.iter().map(|p| sexpr("states", [dump_prop(p)]))),
@@ -295,7 +295,7 @@ pub(crate) fn dump_item(item: &ItemKind) -> String {
             stages,
             ..
         } => sexpr(
-            layer_spelling(*layer),
+            layer.keyword(),
             [name.text.clone(), dump_type(ty)]
                 .into_iter()
                 .chain(stages.iter().map(|stage| dump_stage(&stage.node))),

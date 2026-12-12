@@ -1349,5 +1349,32 @@ scope frozen { check length : obs accept chi2 <= 4 }
     let diagnostics = client.open(&uri(&path), draft);
     assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
     assert_eq!(&diagnostics[0]["data"]["hole"], hole);
+}
+
+#[test]
+fn assumption_kind_hover_does_not_shadow_an_ordinary_name() {
+    let root = tempfile::tempdir().unwrap();
+    let uri = uri(&root.path().join("vocabulary.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = concat!(
+        "assumptions regime { regime.valid }\n",
+        "assumption p: calibration\n",
+        "def regime = 2\n",
+        "def calibration = regime\n",
+        "role lab.ratio\n",
+        "benchmark reference: lab.ratio { value calibration derived from benchmark.ref }\n",
+    );
+    assert_empty(client.open(&uri, source));
+    for (line, col, expected) in [
+        (0, 13, "`regime` — assumption kind"),
+        (1, 16, "`calibration` — assumption kind"),
+        (3, 20, "def regime"),
+        (5, 42, "def calibration"),
+        (5, 13, "benchmark reference"),
+    ] {
+        let hover = client.hover(&uri, line, col);
+        assert!(hover.contains(expected), "{line}:{col} {hover}");
+    }
     client.finish(true);
 }

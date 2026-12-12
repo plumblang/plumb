@@ -5213,15 +5213,15 @@
         "required": true,
         "types": [
           {
+            "type": "benchmark",
+            "named": false
+          },
+          {
             "type": "inference",
             "named": false
           },
           {
             "type": "measurement",
-            "named": false
-          },
-          {
-            "type": "prediction",
             "named": false
           }
         ]
@@ -9203,6 +9203,10 @@
     "named": false
   },
   {
+    "type": "benchmark",
+    "named": false
+  },
+  {
     "type": "bounded",
     "named": false
   },
@@ -9525,10 +9529,6 @@
   },
   {
     "type": "predict",
-    "named": false
-  },
-  {
-    "type": "prediction",
     "named": false
   },
   {

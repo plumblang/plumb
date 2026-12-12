@@ -10,11 +10,11 @@ roles demo {
   time: s "Elapsed time"
   redshift
 }
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   camera.linear "Linear response"
   clock.stable
 }
-assumption math.identity: MathematicalPremise "The \"identity\" holds.\n"
+assumption math.identity: mathematical "The \"identity\" holds.\n"
   states forall x in [0, 1], x == x
 
 ---
@@ -357,7 +357,7 @@ inference reduced: demo.flux as band {
   derived from raw
   supersedes compressed when not cal.offset
 }
-prediction simulated: demo.flux {
+benchmark simulated: demo.flux {
   value 2 W/m^2
   derived from reduced
   noise none assuming stat.exact

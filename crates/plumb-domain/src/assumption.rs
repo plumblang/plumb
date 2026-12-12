@@ -18,6 +18,29 @@ pub enum AssumptionKind {
 }
 
 impl AssumptionKind {
+    pub const DECLARABLE: [Self; 6] = [
+        Self::PhysicalOntology,
+        Self::RegimeApproximation,
+        Self::NumericalApproximation,
+        Self::CalibrationAndInstrument,
+        Self::StatisticalModel,
+        Self::MathematicalPremise,
+    ];
+
+    /// Source spelling for declared premises and a display label for generated ranges.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PhysicalOntology => "ontology",
+            Self::RegimeApproximation => "regime",
+            Self::NumericalApproximation => "numerical",
+            Self::CalibrationAndInstrument => "calibration",
+            Self::StatisticalModel => "statistical",
+            Self::MathematicalPremise => "mathematical",
+            Self::ParameterDomain => "tested domain",
+        }
+    }
+
+    /// Receipt classification.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::PhysicalOntology => "physical_ontology",

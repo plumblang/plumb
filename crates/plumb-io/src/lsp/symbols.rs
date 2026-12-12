@@ -247,8 +247,8 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
             ..
         } => {
             let mut s = path(name, "assumption", Kind::Constant).documented(statement.as_ref());
-            s.signature.push_str(&format!(": {}", kind.text));
-            s.detail.push_str(&format!(" · {}", kind.text));
+            s.signature.push_str(&format!(": {}", kind.node.label()));
+            s.detail.push_str(&format!(" · {}", kind.node.label()));
             s
         }
         AssumptionBundle { name, .. } => path(name, "assumptions", Kind::Constant),
@@ -318,12 +318,7 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
             stages,
             ..
         } => {
-            let label = match layer {
-                Layer::Measurement => "measurement",
-                Layer::Inference => "inference",
-                Layer::Prediction => "prediction",
-            };
-            let mut s = ident(name, label, Kind::Constant).typed(ty);
+            let mut s = ident(name, layer.keyword(), Kind::Constant).typed(ty);
             s.children
                 .extend(stages.iter().filter_map(|stage| match &stage.node {
                     Stage::Bounded { name, .. } => {
@@ -715,19 +710,18 @@ pub(super) fn word_at(doc: &Document, offset: u32) -> Option<Word> {
     })
 }
 
-pub(super) fn assumption_help(name: &str) -> Option<String> {
-    use AssumptionKind::*;
-    let kind = match name {
-        "PhysicalOntology" => PhysicalOntology,
-        "RegimeApproximation" => RegimeApproximation,
-        "NumericalApproximation" => NumericalApproximation,
-        "CalibrationAndInstrument" => CalibrationAndInstrument,
-        "StatisticalModel" => StatisticalModel,
-        "MathematicalPremise" => MathematicalPremise,
-        _ => return None,
-    };
+pub(super) fn assumption_help(doc: &Document, span: Span) -> Option<String> {
+    let kind = doc
+        .module()
+        .items
+        .iter()
+        .find_map(|item| match &item.kind {
+            ItemKind::Assumption { kind, .. } if kind.span == span => Some(kind.node),
+            _ => None,
+        })?;
     Some(format!(
-        "`{name}` — assumption kind\n\n{}",
+        "`{}` — assumption kind\n\n{}",
+        kind.label(),
         assumption_description(kind)
     ))
 }

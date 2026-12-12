@@ -8,6 +8,7 @@ const lessEqual = choice('<=', '≤');
 const greek = '[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ]';
 const subscript = `_(?:[A-Za-z0-9]*|${greek}[0-9]*)`;
 const identifier = new RegExp(`(?:[A-Za-z][A-Za-z0-9]*|${greek}[0-9]*|${subscript})(?:${subscript})*|∞`);
+const assumptionKinds = choice('ontology', 'regime', 'numerical', 'calibration', 'statistical', 'mathematical');
 const path = ($, head) => seq(head, repeat(seq('.', field('segment', choice(
   $.identifier, alias(choice('∀', '∃', '∈'), $.identifier),
 )))));
@@ -74,8 +75,11 @@ module.exports = grammar({
     assumptions_declaration: $ => seq(
       'assumptions', field('kind', $.assumption_kind), block(repeat($.assumption_entry)),
     ),
-    assumption_bundle: $ => seq('assumptions', field('name', $.path), '=', list(field('member', $.path))),
-    assumption_kind: $ => $.identifier,
+    assumption_bundle: $ => seq(
+      'assumptions', field('name', alias($._bundle_path, $.path)), '=', list(field('member', $.path)),
+    ),
+    _bundle_path: $ => path($, choice($.identifier, alias(assumptionKinds, $.identifier))),
+    assumption_kind: $ => alias(assumptionKinds, $.identifier),
     assumption_entry: $ => seq(field('name', $.path), optional($.string)),
     states_clause: $ => seq('states', field('proposition', $._proposition)),
 
@@ -127,7 +131,7 @@ module.exports = grammar({
     ),
 
     observable_declaration: $ => seq(
-      field('layer', choice('measurement', 'inference', 'prediction')), field('name', $.identifier), ':',
+      field('layer', choice('measurement', 'inference', 'benchmark')), field('name', $.identifier), ':',
       choice(
         seq($.observable_type, $.observable_block),
         seq($.observable_role, $.gaussian_reading, optional(choice($.observable_block, $.assuming_clause))),

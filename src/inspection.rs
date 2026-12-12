@@ -252,7 +252,7 @@ fn print_requirements(report: &Requirements) {
         for (name, premise) in &report.premises {
             println!(
                 "  {name}  [{}]  {}",
-                premise.kind.as_str(),
+                premise.kind.label(),
                 premise.statement
             );
         }

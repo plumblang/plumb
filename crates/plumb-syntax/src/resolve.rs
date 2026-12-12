@@ -47,20 +47,6 @@ pub fn is_prelude_symbol(name: &str) -> bool {
 }
 
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "certified_root"];
-const ASSUMPTION_KINDS: &[(&str, AssumptionKind)] = &[
-    ("PhysicalOntology", AssumptionKind::PhysicalOntology),
-    ("RegimeApproximation", AssumptionKind::RegimeApproximation),
-    (
-        "NumericalApproximation",
-        AssumptionKind::NumericalApproximation,
-    ),
-    (
-        "CalibrationAndInstrument",
-        AssumptionKind::CalibrationAndInstrument,
-    ),
-    ("StatisticalModel", AssumptionKind::StatisticalModel),
-    ("MathematicalPremise", AssumptionKind::MathematicalPremise),
-];
 
 #[doc(hidden)]
 pub const ENTRY: &str = "<entry>";
@@ -1159,35 +1145,11 @@ impl Declarations {
                 states,
                 ..
             } => {
-                let Some((_, assumption_kind)) =
-                    ASSUMPTION_KINDS.iter().find(|(name, _)| *name == kind.text)
-                else {
-                    if kind.text == "ParameterDomain" {
-                        self.diagnostics.push(error(
-                            Code::UnknownAssumptionKind,
-                            kind.span,
-                            "`ParameterDomain` is reserved for the parameter ranges a `compare` tests; declare the range with `at <param> in [lo, hi]`, a theory parameter box or a theory `where` clause instead".to_owned(),
-                        ));
-                        return;
-                    }
-                    self.diagnostics.push(
-                        error(
-                            Code::UnknownAssumptionKind,
-                            kind.span,
-                            format!("unknown assumption kind `{}`", kind.text),
-                        )
-                        .with_suggestion(
-                            &kind.text,
-                            ASSUMPTION_KINDS.iter().map(|(name, _)| *name),
-                        ),
-                    );
-                    return;
-                };
                 self.program.assumptions.insert(
                     name.clone(),
                     ResolvedAssumption {
                         name,
-                        kind: *assumption_kind,
+                        kind: kind.node,
                         discharge: states.as_ref().map(|states| {
                             Box::new(Discharge {
                                 states: (**states).clone(),
@@ -4820,7 +4782,7 @@ pub fn entry_can_discharge(program: &ResolvedProgram, premise: &str) -> bool {
 pub(crate) fn undischargeable_help(kind: AssumptionKind) -> &'static str {
     match kind {
         AssumptionKind::RegimeApproximation => {
-            "restate the approximation as a `MathematicalPremise` or `NumericalApproximation` that states its bound, or derive it directly"
+            "restate the approximation as a `mathematical` or `numerical` premise that states its bound, or derive it directly"
         }
         AssumptionKind::PhysicalOntology
         | AssumptionKind::CalibrationAndInstrument
@@ -4885,8 +4847,8 @@ fn attach_claim_discharges(
                     Code::MethodGoalMismatch,
                     target.span,
                     format!(
-                        "`{name}` has kind `{:?}`; only `MathematicalPremise` and `NumericalApproximation` premises can be discharged",
-                        premise.kind
+                        "`{name}` has kind `{}`, but only `mathematical` and `numerical` premises can be discharged",
+                        premise.kind.label()
                     ),
                     undischargeable_help(premise.kind),
                 ));

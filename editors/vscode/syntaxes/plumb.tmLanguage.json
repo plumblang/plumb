@@ -90,7 +90,7 @@
       ]
     },
     "assumptions-block": {
-      "begin": "^\\s*(assumptions)\\s+(?:(PhysicalOntology|RegimeApproximation|NumericalApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))\\s*(\\{)",
+      "begin": "^\\s*(assumptions)\\s+(?:(ontology|regime|numerical|calibration|statistical|mathematical)|([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))\\s*(\\{)",
       "beginCaptures": {
         "1": { "name": "storage.type.assumption.plumb" },
         "2": { "name": "support.class.assumption-kind.plumb" },
@@ -119,7 +119,7 @@
       }
     },
     "assumption-decl": {
-      "match": "^\\s*(assumption)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s*(:)\\s*(?:(PhysicalOntology|RegimeApproximation|NumericalApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))\\b)?",
+      "match": "^\\s*(assumption)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s*(:)\\s*(?:(ontology|regime|numerical|calibration|statistical|mathematical)|([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))\\b)?",
       "captures": {
         "1": { "name": "storage.type.assumption.plumb" },
         "2": {
@@ -238,7 +238,7 @@
       "patterns": [{ "include": "#type-content" }]
     },
     "observable-decl": {
-      "begin": "^\\s*(measurement|inference|prediction|nuisance)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)\\s*(:)?",
+      "begin": "^\\s*(measurement|inference|benchmark(?=\\s+[A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*\\s*:)|nuisance)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)\\s*(:)?",
       "beginCaptures": {
         "1": { "name": "storage.type.observable.plumb" },
         "2": { "name": "variable.other.constant.observable.plumb" },
@@ -587,7 +587,7 @@
         },
         {
           "name": "storage.type.plumb",
-          "match": "(?<![\\w.])(?:study|import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
+          "match": "(?<![\\w.])(?:study|import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
         }
       ]
     },

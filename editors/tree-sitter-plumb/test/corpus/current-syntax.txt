@@ -2,7 +2,7 @@
 Assumption bundles, mixins and coupled theory domains
 ==================
 
-assumptions CalibrationAndInstrument { calibration.old }
+assumptions calibration { calibration.old }
 assumptions review.instrument = calibration.old, calibration.new
 
 mixin scaling {
@@ -792,3 +792,106 @@ theory decay {
             (path
               (identifier))
             (number)))))))
+
+==================
+Benchmarks and kinds are contextual
+==================
+
+assumptions ontology { ontology.a }
+assumptions regime { regime.valid }
+assumptions numerical { error.bound }
+assumptions calibration { calibration.valid }
+assumption data.errors: statistical
+assumption math.p: mathematical
+assumptions regime = regime.valid, ontology.a
+assumptions calibration.bundle = calibration.valid
+def benchmark = 2
+benchmark prediction: benchmark.signal { value benchmark derived from benchmark.ref }
+theory fixed { predict benchmark.signal = benchmark }
+
+---
+
+(source_file
+  (assumptions_declaration
+    (assumption_kind
+      (identifier))
+    (assumption_entry
+      (path
+        (identifier)
+        (identifier))))
+  (assumptions_declaration
+    (assumption_kind
+      (identifier))
+    (assumption_entry
+      (path
+        (identifier)
+        (identifier))))
+  (assumptions_declaration
+    (assumption_kind
+      (identifier))
+    (assumption_entry
+      (path
+        (identifier)
+        (identifier))))
+  (assumptions_declaration
+    (assumption_kind
+      (identifier))
+    (assumption_entry
+      (path
+        (identifier)
+        (identifier))))
+  (assumption_declaration
+    (path
+      (identifier)
+      (identifier))
+    (assumption_kind
+      (identifier)))
+  (assumption_declaration
+    (path
+      (identifier)
+      (identifier))
+    (assumption_kind
+      (identifier)))
+  (assumption_bundle
+    (path
+      (identifier))
+    (path
+      (identifier)
+      (identifier))
+    (path
+      (identifier)
+      (identifier)))
+  (assumption_bundle
+    (path
+      (identifier)
+      (identifier))
+    (path
+      (identifier)
+      (identifier)))
+  (definition
+    (identifier)
+    (number))
+  (observable_declaration
+    (identifier)
+    (observable_type
+      (observable_role
+        (path
+          (identifier)
+          (identifier))))
+    (observable_block
+      (value_clause
+        (path
+          (identifier)))
+      (derived_clause
+        (path
+          (identifier)
+          (identifier)))))
+  (theory_declaration
+    (identifier)
+    (predict_declaration
+      (mapping_arm
+        (path
+          (identifier)
+          (identifier))
+        (path
+          (identifier))))))

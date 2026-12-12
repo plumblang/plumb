@@ -13,12 +13,12 @@
   },
   "Assumption": {
     "prefix": "assumption",
-    "body": "assumption ${1:stat.gaussian_lab}: ${2|StatisticalModel,CalibrationAndInstrument,RegimeApproximation,NumericalApproximation,MathematicalPremise,PhysicalOntology|} \"${3:Gaussian laboratory reading errors}\""
+    "body": "assumption ${1:stat.gaussian_lab}: ${2|statistical,calibration,regime,numerical,mathematical,ontology|} \"${3:Gaussian laboratory reading errors}\""
   },
   "Assumption group": {
     "prefix": "assumptions",
     "body": [
-      "assumptions ${1|RegimeApproximation,NumericalApproximation,StatisticalModel,CalibrationAndInstrument,MathematicalPremise,PhysicalOntology|} {",
+      "assumptions ${1|regime,numerical,statistical,calibration,mathematical,ontology|} {",
       "  ${2:regime.reference_geometry} \"${3:Reference geometry applies}\"",
       "}"
     ]
@@ -40,6 +40,15 @@
       "  noise gaussian(sigma = ${4:0.1 m}) assuming ${5:stat.gaussian_lab}",
       "  derived from ${6:observed_length}",
       "  conditioned on ${7:reference_geometry} requires ${8:regime.reference_geometry}",
+      "}"
+    ]
+  },
+  "Benchmark observable": {
+    "prefix": "benchmark",
+    "body": [
+      "benchmark ${1:reference_length}: ${2:lab.length} {",
+      "  value ${3:2.4 m}",
+      "  derived from ${4:benchmark.reference}",
       "}"
     ]
   },

@@ -101,6 +101,15 @@ import local.Ω
 ---
 
 ==================
+Retired observable declaration
+:error
+==================
+
+prediction reference: signal { value 2 derived from benchmark.table }
+
+---
+
+==================
 The ohm sign is not Greek omega
 :error
 ==================
@@ -110,10 +119,28 @@ def Ω_m = 1
 ---
 
 ==================
+Unknown single assumption kind
+:error
+==================
+
+assumption premise: PhysicalOntology
+
+---
+
+==================
 Mixed letters require a subscript separator
 :error
 ==================
 
 def ρressure = 0
+
+---
+
+==================
+Unknown group kind even when empty
+:error
+==================
+
+assumptions StatisticalModel {}
 
 ---

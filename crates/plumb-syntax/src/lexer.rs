@@ -59,7 +59,6 @@ pub enum Kw {
     Convention,
     Measurement,
     Inference,
-    Prediction,
     Theory,
     Audit,
     Against,
@@ -130,7 +129,6 @@ impl Kw {
         Kw::Convention,
         Kw::Measurement,
         Kw::Inference,
-        Kw::Prediction,
         Kw::Theory,
         Kw::Audit,
         Kw::Against,
@@ -201,7 +199,6 @@ impl Kw {
             Kw::Convention => "convention",
             Kw::Measurement => "measurement",
             Kw::Inference => "inference",
-            Kw::Prediction => "prediction",
             Kw::Theory => "theory",
             Kw::Audit => "audit",
             Kw::Against => "against",
@@ -279,7 +276,6 @@ impl Kw {
                 | Kw::Bounded
                 | Kw::Measurement
                 | Kw::Inference
-                | Kw::Prediction
                 | Kw::Theory
                 | Kw::Audit
                 | Kw::Condition

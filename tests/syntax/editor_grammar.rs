@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 const GRAMMAR: &str = include_str!("../../editors/vscode/syntaxes/plumb.tmLanguage.json");
 const SCANNER: &str = include_str!("../../editors/tree-sitter-plumb/src/scanner.c");
 const CLAUSE_WORDS: &[&str] = &[
+    "benchmark",
     "on",
     "when",
     "from",
@@ -206,4 +207,35 @@ fn textmate_unit_alternations_match_compiler() {
             assert_known_units(context, symbols.split('|'));
         }
     }
+}
+
+#[test]
+fn editor_kinds_match_declarations_and_benchmark_is_contextual() {
+    use plumb::domain::AssumptionKind;
+    let grammar = grammar();
+    let repo = &grammar["repository"];
+    let snippets: Value =
+        serde_json::from_str(include_str!("../../editors/vscode/snippets/plumb.json")).unwrap();
+    let expected = AssumptionKind::DECLARABLE.map(AssumptionKind::label);
+    for (rule, key, snippet) in [
+        ("assumption-decl", "match", &snippets["Assumption"]["body"]),
+        (
+            "assumptions-block",
+            "begin",
+            &snippets["Assumption group"]["body"][0],
+        ),
+    ] {
+        let options = snippet.as_str().unwrap().split('|').nth(1).unwrap();
+        assert_eq!(
+            options.split(',').collect::<BTreeSet<_>>(),
+            expected.into_iter().collect()
+        );
+        let pattern = repo[rule][key].as_str().unwrap();
+        assert!(pattern.contains(&expected.join("|")), "{pattern}");
+    }
+    let decl = repo["observable-decl"]["begin"].as_str().unwrap();
+    assert!(words(decl).contains("benchmark"));
+    assert!(!words(decl).contains("prediction"));
+    assert_eq!(snippets["Benchmark observable"]["prefix"], "benchmark");
+    assert_eq!(snippets["Prediction inside a theory"]["prefix"], "predict");
 }

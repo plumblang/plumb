@@ -6,3 +6,4 @@ mod pratt;
 mod recovery;
 mod render;
 mod units;
+mod vocabulary;

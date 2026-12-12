@@ -280,7 +280,7 @@ pub(super) fn show(report: &Inspection) {
                 let label = match layer {
                     Layer::Measurement => "measurement",
                     Layer::Inference => "inference",
-                    Layer::Prediction => "prediction",
+                    Layer::Prediction => "benchmark",
                 };
                 println!("  {label} {}{}{}", n.name, quantity(n), location(n));
                 stages(items);

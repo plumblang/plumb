@@ -49,7 +49,7 @@
 [
   "import" "role" "roles" "unit" "units" "assumption" "assumptions" "catalogue" "release"
   "artifact" "table" "convention" "nuisance" "measurement" "inference"
-  "prediction" "correlated" "theory" "extends" "predict" "rule" "def"
+  "benchmark" "correlated" "theory" "extends" "predict" "rule" "def"
   "condition" "fit" "claim" "compare" "scope" "audit" "against" "open" "check"
   "producer" "input" "sha256"
   "from" "delimiter" "objects" "covariance" "labels" "layout" "hdu" "rows" "axes" "includes"

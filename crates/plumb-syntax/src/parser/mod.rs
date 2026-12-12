@@ -17,6 +17,7 @@ use crate::diag::{Code, Diagnostic, Fix, Label};
 use crate::ir::BASE_UNITS;
 use crate::lexer::{Kw, Lexed, Token, TokenKind, lex};
 use crate::span::{SourceFile, Span, Spanned};
+use plumb_domain::AssumptionKind;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
@@ -431,8 +432,13 @@ impl<'a> Parser<'a> {
     fn starts_item(&self) -> bool {
         matches!(self.current().kind, TokenKind::Kw(kw) if kw.starts_item())
             || self.at_word("mixin")
+            || self.at_benchmark()
             || self.at_unit()
             || self.at_unit_group()
+    }
+
+    fn at_benchmark(&self) -> bool {
+        self.at_word("benchmark") && self.next().kind == TokenKind::Ident
     }
 
     fn at_unit(&self) -> bool {
@@ -704,6 +710,9 @@ impl<'a> Parser<'a> {
     }
 
     fn item(&mut self, children: &mut Vec<Item>) -> Parsed<ItemKind> {
+        if self.eat_word("benchmark").is_some() {
+            return self.observable(Layer::Prediction);
+        }
         if self.at_unit() {
             self.advance();
             return self.unit_entry();
@@ -734,7 +743,7 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Assumption) => {
                 let name = self.path()?;
                 self.expect(TokenKind::Colon, "`:`")?;
-                let kind = self.ident()?;
+                let kind = Self::assumption_kind(&self.ident()?)?;
                 let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 let states = if self.eat_word("states").is_some() {
                     Some(Box::new(self.prop()?))
@@ -819,7 +828,6 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Kw(Kw::Measurement) => self.observable(Layer::Measurement),
             TokenKind::Kw(Kw::Inference) => self.observable(Layer::Inference),
-            TokenKind::Kw(Kw::Prediction) => self.observable(Layer::Prediction),
             TokenKind::Kw(Kw::Theory) => self.theory(children),
             TokenKind::Kw(Kw::Def) => self.def(true).map(ItemKind::Def),
             TokenKind::Kw(Kw::Audit) => self.audit(),
@@ -941,6 +949,40 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn assumption_kind(word: &Ident) -> Parsed<Spanned<AssumptionKind>> {
+        let span = word.span;
+        if let Some(node) = AssumptionKind::DECLARABLE
+            .into_iter()
+            .find(|kind| kind.label() == word.text)
+        {
+            return Ok(Spanned { node, span });
+        }
+        let code = Code::UnknownAssumptionKind;
+        let error = if matches!(word.text.as_str(), "ParameterDomain" | "parameter_domain") {
+            Diagnostic::syntax_error(
+                code,
+                span,
+                format!(
+                    "`{}` is reserved for the parameter ranges a `compare` tests",
+                    word.text
+                ),
+                "declare the range with `at <param> in [lo, hi]`, a theory parameter box or a theory `where` clause",
+            )
+        } else {
+            Diagnostic::syntax_error(
+                code,
+                span,
+                format!("unknown assumption kind `{}`", word.text),
+                code.explanation(),
+            )
+            .with_suggestion(
+                &word.text,
+                AssumptionKind::DECLARABLE.map(AssumptionKind::label),
+            )
+        };
+        Err(Box::new(error))
+    }
+
     fn group(&mut self, items: &mut Vec<Item>) -> Parsed<Option<String>> {
         let start = self.current().span;
         let roles = self.eat_kw(Kw::Roles).is_some();
@@ -959,9 +1001,14 @@ impl<'a> Parser<'a> {
             });
             return Ok(None);
         }
-        if !roles && prefix.segments.len() != 1 {
-            return Err(self.expected("an assumption kind followed by `{`"));
-        }
+        let assumption_kind = if roles {
+            None
+        } else {
+            let [kind] = prefix.segments.as_slice() else {
+                return Err(self.expected("an assumption kind followed by `{`"));
+            };
+            Some(Self::assumption_kind(kind)?)
+        };
         let header = format!(
             "{} {}",
             if roles { "roles" } else { "assumptions" },
@@ -970,7 +1017,16 @@ impl<'a> Parser<'a> {
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
             let start = self.current().span;
-            let kind = if roles {
+            let kind = if let Some(kind) = &assumption_kind {
+                let name = self.path()?;
+                let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                ItemKind::Assumption {
+                    name,
+                    kind: kind.clone(),
+                    statement,
+                    states: None,
+                }
+            } else {
                 let entry = self.ident()?;
                 let coordinates = self.role_coordinates()?;
                 let ty = self.optional_type(entry.span)?;
@@ -986,15 +1042,6 @@ impl<'a> Parser<'a> {
                     coordinates,
                     ty,
                     doc,
-                }
-            } else {
-                let name = self.path()?;
-                let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
-                ItemKind::Assumption {
-                    name,
-                    kind: prefix.segments[0].clone(),
-                    statement,
-                    states: None,
                 }
             };
             items.push(Item {
@@ -1256,6 +1303,7 @@ impl<'a> Parser<'a> {
             self.reading_sigma = false;
             let sigma = sigma?;
             let unit = if !self.current().newline_before
+                && !self.at_benchmark()
                 && (self.at(TokenKind::Ident) || self.at(TokenKind::Number))
             {
                 let symbol = self.unit_or_ident()?;
@@ -3221,6 +3269,7 @@ impl<'a> Parser<'a> {
         }
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
+            || self.at_benchmark()
             || follows_number(self.file.slice(self.current().span))
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));

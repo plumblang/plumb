@@ -12,7 +12,7 @@ const ITEM_KEYWORDS: &[&str] = &[
     "nuisance",
     "measurement",
     "inference",
-    "prediction",
+    "benchmark",
     "role",
     "theory",
     "rule",
