@@ -8,7 +8,7 @@ use super::{
     LoaderError, LockedArtifact, Lockfile, embedded_std, pin_label, verify_embedded_std_lock,
 };
 use crate::evidence::sha256_hex;
-use crate::runner::memo::configured_cache_root;
+use crate::runner::memo::data_cache_root;
 use plumb_stdlib::{EMBEDDED_STD_LOCK, is_std_module};
 use plumb_syntax::ast::ItemKind;
 use serde::{Deserialize, Serialize};
@@ -128,7 +128,7 @@ impl DataConfig {
 
     pub fn from_env(offline_flag: bool) -> Result<Self, LoaderError> {
         let offline = offline_flag || env_flag("PLUMB_OFFLINE");
-        let cache_root = configured_cache_root().map(|(root, _)| root);
+        let cache_root = data_cache_root();
         let mirrors = match std::env::var("PLUMB_DATA_MIRROR") {
             Ok(val) if !val.trim().is_empty() => val
                 .split(',')

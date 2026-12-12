@@ -210,6 +210,39 @@ fn air_gap_file_mirror_roundtrip_and_integrity_refusal() {
         "conflict"
     );
 
+    // A cold study run may reuse verified data, even with no mirror available.
+    let results = tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(results.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let cold = |args: &[&str]| {
+        let output = base_cmd(work.path(), client_cache.path())
+            .env("PLUMB_RESULT_CACHE_DIR", results.path())
+            .args(["--offline", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let status = cold(&["cache", "status"]);
+    assert_eq!(status["total_entries"], 0);
+    assert_eq!(
+        Path::new(status["cache_dir"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        results.path().canonicalize().unwrap()
+    );
+    let before = cold(&["data", "path"]);
+    assert!(before["cached_entries"].as_u64().unwrap() > 0);
+    let repeat = cold(&["check", "hubble.plumb"]);
+    assert_eq!(report["findings"], repeat["findings"]);
+    assert!(!results.path().join("sha256").exists());
+    cold(&["cache", "clean"]);
+    assert_eq!(before, cold(&["data", "path"]));
+
     // 3. `plumb data path` reports the cached blobs, and `plumb data clean` removes them.
     let path_out = base_cmd(work.path(), client_cache.path())
         .args(["data", "path", "--json"])
