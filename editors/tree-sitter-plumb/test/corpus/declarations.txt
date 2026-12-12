@@ -553,3 +553,35 @@ def area(unit: m) = unit * unit
         (identifier))
       (path
         (identifier)))))
+
+==================
+External reduction pins
+==================
+
+artifact reduced: Table from "counts.json" axes bins
+  producer from "reduce.py" sha256
+    "ef4b31108b7aaebad544f89d0ff673fdd9538026850987678e57fdfe8e6fd66b"
+  input "samples.txt" sha256 "6f50d1619aec8d87cfda85a39fc9a71a7c270dd263d26a610b5c86c04fb70592"
+  input from "more.csv" sha256 "f288623ee73a16eb4e2e51ed403847b534ca46ba1d2062ed641fe946f627f7a1"
+
+---
+
+(source_file
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (path
+        (identifier)))
+    (artifact_clause
+      (string)
+      (string))
+    (artifact_clause
+      (string)
+      (string))
+    (artifact_clause
+      (string)
+      (string))))

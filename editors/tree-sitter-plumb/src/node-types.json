@@ -8870,6 +8870,10 @@
     "named": false
   },
   {
+    "type": "input",
+    "named": false
+  },
+  {
     "type": "invariant",
     "named": false
   },
@@ -8990,6 +8994,10 @@
     "named": false
   },
   {
+    "type": "producer",
+    "named": false
+  },
+  {
     "type": "projected",
     "named": false
   },
@@ -9046,6 +9054,10 @@
     "named": false
   },
   {
+    "type": "sha256",
+    "named": false
+  },
+  {
     "type": "share",
     "named": false
   },
@@ -9099,11 +9111,11 @@
   },
   {
     "type": "unit",
-    "named": false
+    "named": true
   },
   {
     "type": "unit",
-    "named": true
+    "named": false
   },
   {
     "type": "units",

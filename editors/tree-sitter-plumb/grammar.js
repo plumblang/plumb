@@ -83,6 +83,7 @@ module.exports = grammar({
     ),
     artifact_declaration: $ => seq('artifact', field('name', $.identifier), ':', $.type, repeat($.artifact_clause)),
     artifact_clause: $ => choice(
+      seq(choice('producer', 'input'), optional('from'), $.string, 'sha256', $.string),
       seq(choice('from', 'delimiter', 'objects'), $.string),
       seq('hdu', choice($.string, alias($._integer, $.number))),
       seq('labels', list($.string)),

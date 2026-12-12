@@ -53,6 +53,7 @@
   "artifact" "table" "convention" "nuisance" "measurement" "inference"
   "prediction" "correlated" "theory" "extends" "predict" "rule" "def"
   "condition" "fit" "claim" "compare" "scope" "audit" "against" "open" "check"
+  "producer" "input" "sha256"
   "from" "delimiter" "objects" "covariance" "labels" "layout" "hdu" "rows" "axes" "includes"
   "value" "transform" "shared" "bounded" "noise" "none" "select" "model"
   "coordinate" "mask" "covariate" "censor" "truncate" "observed" "latent"
