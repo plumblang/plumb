@@ -275,3 +275,45 @@ fn a_unique_squared_zero_and_a_multi_branch_constraint_are_distinct() {
         assert!(summary.unused_parameters.is_empty());
     }
 }
+
+#[test]
+fn a_product_projection_keeps_the_other_independent_input_fixed() {
+    let library = PAIR.replace(
+        "reference {",
+        "reference { param y in [0,1] param z in [0,8] param w in [0,1]",
+    );
+    let seed = [("x", "6"), ("y", "0"), ("z", "0"), ("w", "0")];
+    for tie in [
+        "where z == y*x",
+        "where y == w where z == w*x",
+        "where 2*w*x == 2*z where w == y",
+    ] {
+        for (outside, live) in [
+            ("z/6", true),
+            ("z - y*x", false),
+            ("y", false),
+            ("sin(z*1 rad)", true),
+        ] {
+            let proposal = format!(
+                "theory model extends reference {{ param x in [0,8] {tie} override predict r = {outside} override predict s = x }}"
+            );
+            let summary = audit(&library, &proposal, &seed, &[]);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert!(
+                result.unverified_observations.is_empty(),
+                "{proposal} {result:?}"
+            );
+            assert!(result.readers["x"].contains("b"), "{proposal}");
+            assert_eq!(result.readers["x"].contains("a"), live, "{proposal}");
+        }
+    }
+    let clipped = "theory model extends reference { param x in [0,8] where z == y*x where z <= 1 override predict r = z/6 override predict s = x }";
+    let summary = audit(&library, clipped, &seed, &[]);
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(
+        summary.predictive_surplus.status,
+        SurplusStatus::Inconclusive
+    );
+    assert!(summary.unused_parameters.is_empty());
+}

@@ -9,8 +9,27 @@ struct Relation<'a> {
 
 type Bounds = BTreeMap<(usize, usize, Q, Q), CmpOp>;
 
+pub(super) struct Product {
+    pub(super) output: usize,
+    pub(super) inputs: [usize; 2],
+    pub(super) offset: Q,
+    pub(super) scale: Q,
+}
+
+impl Product {
+    pub(super) fn range(&self, axes: &[Interval]) -> Interval {
+        let [a, b] = self.inputs;
+        affine_range(&axes[a].mul(&axes[b]), &self.offset, &self.scale)
+    }
+}
+
 impl Slice {
-    pub(super) fn apply_constraints(&mut self, ev: Ev<'_>, theory: &ResolvedTheory) -> Option<()> {
+    pub(super) fn apply_constraints(
+        &mut self,
+        ev: Ev<'_>,
+        theory: &ResolvedTheory,
+        wanted: &BTreeSet<&str>,
+    ) -> Option<()> {
         if theory.constraints.is_empty() {
             return Some(());
         }
@@ -50,7 +69,10 @@ impl Slice {
                 break;
             }
         }
-        if unsupported || !relations.is_empty() {
+        if !unsupported && let [relation] = relations.as_slice() {
+            self.product = self.solve_product(ev, *relation, wanted);
+        }
+        if unsupported || (!relations.is_empty() && self.product.is_none()) {
             self.unresolved.extend(
                 domain_parameters_read(&ev.cx.program.resolved, theory)
                     .into_iter()
@@ -74,6 +96,52 @@ impl Slice {
             return None;
         }
         Some(())
+    }
+
+    // Eliminating z = c + k*x*y leaves x and y independent only if the
+    // entire image is admitted. Never choose a direction for probing z itself.
+    fn solve_product(
+        &self,
+        ev: Ev<'_>,
+        relation: Relation<'_>,
+        wanted: &BTreeSet<&str>,
+    ) -> Option<Product> {
+        if relation.op != CmpOp::Eq {
+            return None;
+        }
+        let globals = self.polynomials(ev.cx);
+        let graph = GraphEval::new(ev, ev.theory, &globals);
+        let diff = relation.difference(&graph)?;
+        let (mut output, mut inputs, mut constant) = (None, None, q_zero());
+        for (term, coefficient) in diff.0 {
+            match term.as_slice() {
+                [] => constant = coefficient,
+                [(i, 1)] if output.is_none() => output = Some((*i as usize, coefficient)),
+                [(x, 1), (y, 1)] if inputs.is_none() => {
+                    inputs = Some(([*x as usize, *y as usize], coefficient))
+                }
+                _ => return None,
+            }
+        }
+        let (output, a) = output?;
+        let (inputs, b) = inputs?;
+        if inputs.contains(&output) || self.axes(wanted).contains(&output) {
+            return None;
+        }
+        let product = Product {
+            output,
+            inputs,
+            offset: -constant / &a,
+            scale: -b / a,
+        };
+        let image = product.range(&self.outer);
+        let mut allowed = self.outer[output].clone();
+        for (c, bound) in self.coordinates.iter().zip(&self.params.inner) {
+            if c.axis == output {
+                allowed = allowed.intersection(&c.inverse(bound))?;
+            }
+        }
+        (allowed.lo <= image.lo && image.hi <= allowed.hi).then_some(product)
     }
 
     fn restrict(&mut self, ev: Ev<'_>, relation: Relation<'_>, bounds: &mut Bounds) -> Option<()> {

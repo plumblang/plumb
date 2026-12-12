@@ -304,11 +304,11 @@ impl<'a> ReaderDomain<'a> {
             }
             probes.insert(
                 name.to_owned(),
-                Slice::new(program, theory, fixed, bindings, Some(name))?,
+                Slice::new(program, theory, fixed, bindings, wanted, Some(name))?,
             );
         }
         let free = if probes.len() < wanted.len() {
-            Some(Slice::new(program, theory, fixed, bindings, None)?)
+            Some(Slice::new(program, theory, fixed, bindings, wanted, None)?)
         } else {
             None
         };
@@ -324,6 +324,7 @@ struct Slice {
     params: Parameters,
     conditioned: bool,
     coordinates: Vec<Coordinate>,
+    product: Option<constraints::Product>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
     unresolved: BTreeSet<String>,
@@ -340,6 +341,7 @@ impl Slice {
         theory: &ResolvedTheory,
         fixed: &BTreeMap<String, Expr>,
         at: &BTreeMap<&str, BindingValue>,
+        wanted: &BTreeSet<&str>,
         probe: Option<&str>,
     ) -> Option<Self> {
         let ctx = Ctx::new(program);
@@ -371,6 +373,7 @@ impl Slice {
         let outer = params.outer.clone();
         let mut domain = Self {
             conditioned,
+            product: None,
             coordinates: (0..params.names.len())
                 .map(|axis| Coordinate {
                     axis,
@@ -387,7 +390,7 @@ impl Slice {
             theory: Some(theory),
             ..ev
         };
-        domain.apply_constraints(ev, theory)?;
+        domain.apply_constraints(ev, theory, wanted)?;
         let mut inner = domain.outer.clone();
         for (c, allowed) in domain.coordinates.iter().zip(&domain.params.inner) {
             inner[c.axis] = inner[c.axis].intersection(&c.inverse(allowed))?;
@@ -460,7 +463,13 @@ impl Slice {
         }
         for (i, c) in self.coordinates.iter().enumerate() {
             let range = c.range(&self.outer);
-            let terms = if range.is_point() {
+            let terms = if let Some(p) = self.product.as_ref().filter(|p| p.output == c.axis) {
+                let [a, b] = p.inputs;
+                vec![
+                    (Vec::new(), &c.offset + &c.slope * &p.offset),
+                    (vec![(a as u64, 1), (b as u64, 1)], &c.slope * &p.scale),
+                ]
+            } else if range.is_point() {
                 vec![(Vec::new(), range.lo)]
             } else {
                 vec![
@@ -478,7 +487,14 @@ impl Slice {
     }
 
     fn values(&self, axes: &[Interval]) -> Vec<Interval> {
-        self.coordinates.iter().map(|c| c.range(axes)).collect()
+        let derived = self.product.as_ref().map(|p| (p.output, p.range(axes)));
+        self.coordinates
+            .iter()
+            .map(|c| match &derived {
+                Some((axis, range)) if c.axis == *axis => affine_range(range, &c.offset, &c.slope),
+                _ => c.range(axes),
+            })
+            .collect()
     }
 
     fn parameters(&self, axes: &BTreeSet<usize>) -> BTreeSet<String> {
@@ -535,12 +551,19 @@ impl Slice {
     }
 
     fn axes<N: Ord + std::borrow::Borrow<str>>(&self, names: &BTreeSet<N>) -> BTreeSet<usize> {
-        self.coordinates
+        let mut axes: BTreeSet<_> = self
+            .coordinates
             .iter()
             .zip(&self.params.names)
             .filter(|(c, name)| names.contains(name.as_str()) && !self.outer[c.axis].is_point())
             .map(|(c, _)| c.axis)
-            .collect()
+            .collect();
+        if let Some(p) = &self.product
+            && axes.remove(&p.output)
+        {
+            axes.extend(p.inputs);
+        }
+        axes
     }
 
     fn classify(
