@@ -310,17 +310,9 @@ impl<'a> BoundRow<'a> {
     fn cell(&self, name: &str, expand: &Expand<'a>, caller: &Scope<'a>) -> Option<Scalar> {
         match self {
             Self::Formal { level, table } => {
-                let cell = Scalar::Variable(format!("@row:{level}:{name}"));
-                let Some(table) = table else {
-                    return Some(cell);
-                };
-                let (unit, _) = table.columns.get(name)?;
-                let scale = type_arg_scale(&expand.program.units, unit)?;
-                Some(Scalar::binary(
-                    BinOp::Mul,
-                    cell,
-                    Scalar::quantity(q_one(), scale),
-                ))
+                derivative::formal_cell(&expand.program.units, *table, name, |key| {
+                    Scalar::Variable(format!("@row:{level}:{key}"))
+                })
             }
             Self::Inline {
                 table,
@@ -841,10 +833,7 @@ impl<'a> Expand<'a> {
         if matches!(op.as_str(), "sum" | "prod")
             && let Some(statistic) = scope.statistic
         {
-            let (source, row) = statistic.row(over)?;
-            let mut inner = scope.clone();
-            inner.statistic = Some(statistic.nested());
-            inner.rows.insert(var.text.clone(), row);
+            let (source, inner) = statistic.with_row(over, &var.text, scope)?;
             let body = self.expr(body, &inner, depth)?;
             return Some(Scalar::call(
                 Function::Opaque(format!("@{op}:{source}")),
@@ -913,6 +902,9 @@ impl<'a> Expand<'a> {
         scope: &Scope<'a>,
         depth: u32,
     ) -> Option<Scalar> {
+        if let Some(statistic) = scope.statistic {
+            return statistic.indexed_cell(source, self.expr(index, scope, depth)?, column);
+        }
         let table = Table::get(source, self.program, self.typed_tables)?;
         let name = Table::name(source);
         let index = self.expr(index, scope, depth)?;
@@ -964,6 +956,17 @@ impl<'a> Expand<'a> {
         scope: &Scope<'a>,
         depth: u32,
     ) -> Option<Scalar> {
+        if let Some(statistic) = scope.statistic {
+            let (source, inner) = statistic.with_row(source, &var.text, scope)?;
+            // Different queries can happen to select the same physical cell.
+            return Some(Scalar::call(
+                Function::Opaque(format!("@lookup:{source}")),
+                vec![
+                    self.predicate(predicate, &inner, depth)?,
+                    self.expr(body, &inner, depth)?,
+                ],
+            ));
+        }
         let table = Table::get(source, self.program, self.typed_tables)?;
         let name = Table::name(source);
         let mut candidates = Vec::new();
@@ -1689,8 +1692,12 @@ impl<'a> Expand<'a> {
                     && let ExprKind::Name(source) = &arg.value.kind
                     && (source.declaration || !caller.locals.contains_key(&source.dotted()))
                     && self.program.is_table_name(source, caller.theory)
-                    && let Some(table) =
-                        Table::get(&arg.value, self.program, self.typed_tables) =>
+                    && let Some(table) = Table::get(
+                        &arg.value,
+                        self.program,
+                        self.typed_tables
+                            .or_else(|| caller.statistic.map(derivative::Statistic::tables)),
+                    ) =>
             {
                 Some(Scalar::int(table.len() as i128))
             }

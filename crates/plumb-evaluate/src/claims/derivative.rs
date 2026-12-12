@@ -118,39 +118,61 @@ impl<'a> Statistic<'a> {
         })
     }
 
-    // A fold is a function of a formal row, never of the observed cell values.
-    // The lexical level distinguishes two rows of the same table in nested folds.
-    pub(super) fn row(self, over: &Expr) -> Option<(String, BoundRow<'a>)> {
-        let ExprKind::Name(path) = &over.kind else {
-            return None;
-        };
-        let name = path.dotted();
-        let table = self.program.typed_tables.get(&name);
-        let source =
-            if let Some(LoadedArtifact::Table(_, source) | LoadedArtifact::Dense(_, source, _)) =
-                self.program.artifacts.get(&name)
-            {
-                table?;
-                source.dataset_sha256().into_owned()
-            } else {
-                let p = &self.program.resolved;
-                p.tables.get(&name)?;
-                format!("inline:{:?}", plumb_syntax::ir::symbol_id(p, &name))
-            };
-        Some((
-            source,
+    fn table(self, over: &Expr) -> Option<(String, Option<&'a TypedTable>)> {
+        let p = &self.program.resolved;
+        let table = Table::get(over, p, Some(&self.program.typed_tables))?;
+        let name = Table::name(over);
+        match table {
+            Table::Artifact(table) => {
+                let (LoadedArtifact::Table(_, source) | LoadedArtifact::Dense(_, source, _)) =
+                    self.program.artifacts.get(&name)?
+                else {
+                    return None;
+                };
+                Some((source.dataset_sha256().into_owned(), Some(table)))
+            }
+            Table::Inline(_) => Some((
+                format!("inline:{:?}", plumb_syntax::ir::symbol_id(p, &name)),
+                None,
+            )),
+        }
+    }
+
+    // Nested folds and lookups can bind different rows of the same table.
+    pub(super) fn with_row(
+        self,
+        over: &Expr,
+        var: &str,
+        scope: &Scope<'a>,
+    ) -> Option<(String, Scope<'a>)> {
+        let (source, table) = self.table(over)?;
+        let mut inner = scope.clone();
+        inner.statistic = Some(Self {
+            level: self.level + 1,
+            ..self
+        });
+        inner.rows.insert(
+            var.into(),
             BoundRow::Formal {
                 level: self.level,
                 table,
             },
-        ))
+        );
+        Some((source, inner))
     }
 
-    pub(super) fn nested(self) -> Self {
-        Self {
-            level: self.level + 1,
-            ..self
-        }
+    pub(super) fn indexed_cell(self, over: &Expr, index: Scalar, column: &str) -> Option<Scalar> {
+        let (source, table) = self.table(over)?;
+        formal_cell(&self.program.resolved.units, table, column, |key| {
+            Scalar::call(
+                Function::Opaque(format!("@cell:{source}:{key}")),
+                vec![index],
+            )
+        })
+    }
+
+    pub(super) fn tables(self) -> &'a BTreeMap<String, TypedTable> {
+        &self.program.typed_tables
     }
 
     fn raw(self, expr: &Expr) -> Option<Scalar> {
@@ -176,6 +198,32 @@ impl<'a> Statistic<'a> {
             &mut CallArguments::new(),
         )
     }
+}
+
+// Keep the raw cell symbolic. Its printed scale multiplies the symbol in coherent units.
+pub(super) fn formal_cell(
+    units: &Units,
+    table: Option<&TypedTable>,
+    name: &str,
+    symbol: impl FnOnce(&str) -> Scalar,
+) -> Option<Scalar> {
+    use plumb_syntax::{ast::TypeArg, ir::DimRatVec};
+
+    let Some(table) = table else {
+        return Some(symbol(name));
+    };
+    let (unit, _) = table.columns.get(name)?;
+    let scale = type_arg_scale(units, unit)?;
+    let dimension = match unit {
+        TypeArg::Unit(u) => Some(u),
+        TypeArg::Scaled(s) => s.unit.as_ref(),
+        TypeArg::Name(_) => None,
+    }
+    .map_or(Some(DimRatVec::ZERO), |u| {
+        DimRatVec::from_unit_expr(units, u)
+    })?;
+    let cell = symbol(&format!("{dimension:?}:{name}"));
+    Some(mul(cell, Scalar::quantity(q_one(), scale)))
 }
 
 fn identical(a: &Scalar, b: &Scalar) -> bool {
@@ -207,11 +255,12 @@ pub(crate) fn same_reduction(program: &ElaboratedProgram, a: &Expr, b: &Expr) ->
     let Some(left) = statistic.expand(a) else {
         return false;
     };
-    let mut reads_row = false;
+    let mut reads_cell = false;
     left.visit(&mut |node| {
-        reads_row |= matches!(node, Scalar::Variable(name) if name.starts_with("@row:"));
+        reads_cell |= matches!(node, Scalar::Variable(name) if name.starts_with("@row:"))
+            || matches!(node, Scalar::Call(Function::Opaque(name), _) if name.starts_with("@cell:"));
     });
-    reads_row
+    reads_cell
         && statistic
             .expand(b)
             .is_some_and(|right| identical(&left, &right))

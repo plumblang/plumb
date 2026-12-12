@@ -35,6 +35,7 @@ mod scalar_origins;
 mod schemas;
 mod serve;
 mod sirens;
+mod statistic_cells;
 mod stream1_gravity;
 mod surface;
 mod table_folds;
