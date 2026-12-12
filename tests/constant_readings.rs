@@ -268,6 +268,7 @@ measurement b: lab.signal = {first}.reading(3) +- 1
 measurement c: lab.signal = {second}.reading(1) +- 1
 measurement d: lab.signal = {second}.reading(3) +- 1
 theory trial {{ predict lab.signal = 0 }}
+compare control: a ~ trial accept chi2 <= 16 by gaussian_ldlt
 compare earlier: a, b ~ trial accept chi2 <= 9 by gaussian_ldlt
 compare later: c, d ~ trial accept chi2 <= 9 by gaussian_ldlt
 "#
@@ -282,8 +283,14 @@ compare later: c, d ~ trial accept chi2 <= 9 by gaussian_ldlt
             RefusalReason::UnknownDatasetDependence,
             fixed,
         );
+        let control = &report.findings["control"];
+        assert_eq!(control.disposition.class_key(), "compared", "{control:?}");
+        assert_eq!(
+            control.measures["chi2"],
+            if first == "constant" { "16" } else { "9" }
+        );
         let f = &report.findings[independent];
-        assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
-        assert_eq!(f.measures["chi2"], "5");
+        assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
+        assert_eq!(f.measures["chi2"], "10");
     }
 }
