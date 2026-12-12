@@ -1800,7 +1800,8 @@ pub enum Function {
 #[doc(hidden)]
 pub mod derivative;
 pub(crate) use derivative::{
-    calculus, independent_of_arguments, polynomial_integral, stationary_centres,
+    calculus, independent_of_arguments, independent_of_inputs, polynomial_integral,
+    stationary_centres,
 };
 pub use derivative::{collect_non_structural_terms, effective_parameters};
 

@@ -2206,6 +2206,7 @@ pub struct ElaboratedProgram {
     /// Empirical statistics indexed by their named inputs and raw data.
     pub empirical_sources: std::sync::OnceLock<EmpiricalSources>,
     pub argument_independence: BTreeMap<FunctionKey, std::sync::OnceLock<bool>>,
+    pub inherited_origins: BTreeMap<(String, String), std::sync::OnceLock<SymbolId>>,
     pub subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     pub typed_tables: BTreeMap<String, TypedTable>,
     pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,

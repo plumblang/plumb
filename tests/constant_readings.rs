@@ -354,7 +354,8 @@ compare conflict_test: sample ~ changed accept chi2 <= 8 by gaussian_ldlt
             .copied()
     };
     assert_eq!(proof(Some("copy"), "reading"), Some(true));
-    assert_eq!(proof(Some("varied"), "reading"), Some(false));
+    // The change to gain already distinguishes this receiver's origin.
+    assert_eq!(proof(Some("varied"), "reading"), None);
     assert_eq!(proof(Some("reused"), "wrapped"), None);
     assert_eq!(proof(None, "relay"), None);
 }

@@ -270,6 +270,70 @@ compare reuse: sample ~ child
 }
 
 #[test]
+fn inherited_reductions_follow_the_actual_instrument_inputs() {
+    let study = |expression: &str, receivers: &str| {
+        evaluate(&format!(
+            r#"
+role lab.signal: Dimensionless
+theory template {{
+  def sensor = 8
+  def relay = sensor
+  def estimate = {expression}
+}}
+{receivers}
+measurement a: lab.signal = left.estimate +- 1
+measurement b: lab.signal = right.estimate +- 1
+theory trial {{ predict lab.signal = 0 }}
+compare pair: a, b ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare contrast: a ~ b accept chi2 <= 9 by gaussian_ldlt
+"#
+        ))
+    };
+    let independent = r#"
+theory left extends template { def sensor = 1 }
+theory right extends template { def sensor = 3 }
+"#;
+    for (formula, joint, contrast) in [
+        ("sensor", "10", "2"),
+        ("sensor + 0", "10", "2"),
+        ("2 * sensor", "40", "8"),
+        ("2 * relay", "40", "8"),
+    ] {
+        let report = study(formula, independent);
+        for (id, status, score) in [
+            ("pair", "conflict", joint),
+            ("contrast", "compared", contrast),
+        ] {
+            let finding = &report.findings[id];
+            assert_eq!(
+                finding.disposition.class_key(),
+                status,
+                "{formula}: {finding:?}"
+            );
+            assert_eq!(finding.measures["chi2"], score);
+        }
+    }
+    let shared = r#"
+theory calibrated extends template { def sensor = 3 }
+theory left extends calibrated { def unused = 1 }
+theory right extends calibrated { def unused = 2 }
+"#;
+    for report in [
+        study("2 * relay", shared),
+        study("4 + sensor - sensor", independent),
+        study("4 + relay - relay", independent),
+        study("4 + 0 * relay", independent),
+        study("let sensor = 4 in sensor", independent),
+    ] {
+        circular(&report.findings["contrast"]);
+        assert!(matches!(
+            report.findings["pair"].disposition,
+            Disposition::Blocked { .. }
+        ));
+    }
+}
+
+#[test]
 fn exact_conversions_retain_their_identity_through_transparent_aliases() {
     let report = evaluate(
         r#"

@@ -3,6 +3,72 @@ use crate::num::q_from_str;
 use num_traits::Zero;
 use plumb_domain::verdict::{AuditObservation, ObservationLineage, SelectionLineage};
 
+/// An inherited formula keeps the same reading until an input it uses is overridden.
+/// A grandchild that changes an unrelated member still reads the parent's statistic.
+pub(super) fn member_origin(program: &ElaboratedProgram, receiver: &str, member: &str) -> SymbolId {
+    let p = &program.resolved;
+    let symbol = |owner: &str| {
+        let (module, original) = symbol_id(p, owner);
+        (module, format!("{original}.{member}"))
+    };
+    let Some(cached) = program
+        .inherited_origins
+        .get(&(receiver.to_owned(), member.to_owned()))
+    else {
+        return symbol(receiver);
+    };
+    cached
+        .get_or_init(|| {
+            let theory = &p.theories[receiver];
+            let chain = p.theory_chain(theory);
+            let mut nearest = chain
+                .iter()
+                .position(|t| t.name == theory.origins[member])
+                .unwrap_or(0);
+            let mut pending = vec![member.to_owned()];
+            let mut seen = BTreeSet::new();
+            while let Some(name) = pending.pop() {
+                if nearest == 0 || !seen.insert(name.clone()) {
+                    continue;
+                }
+                let Some(def) = theory.defs.get(&name) else {
+                    continue;
+                };
+                let target = Target::Node(Node::TheoryDef(receiver.to_owned(), name));
+                for step in children(p, Some(program), &target, true) {
+                    let Target::Node(Node::TheoryDef(t, input) | Node::TheoryParam(t, input)) =
+                        step.target
+                    else {
+                        continue;
+                    };
+                    if t != receiver || seen.contains(&input) {
+                        continue;
+                    }
+                    let Some(owner) = theory.origins.get(&input) else {
+                        continue;
+                    };
+                    let index = chain.iter().position(|t| t.name == *owner).unwrap_or(0);
+                    if !varies(&def.body, &BTreeSet::from([input.as_str()]))
+                        || (def.params.is_empty()
+                            && !matches!(step.usage, NameUse::Call)
+                            && crate::claims::independent_of_inputs(
+                                p,
+                                Some(theory),
+                                &def.body,
+                                [input.as_str()],
+                            ))
+                    {
+                        continue;
+                    }
+                    nearest = nearest.min(index);
+                    pending.push(input);
+                }
+            }
+            symbol(&chain[nearest].name)
+        })
+        .clone()
+}
+
 #[derive(Default)]
 #[doc(hidden)]
 pub struct Identity {

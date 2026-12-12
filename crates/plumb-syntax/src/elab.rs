@@ -168,6 +168,17 @@ pub fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     let program = ElaboratedProgram {
         empirical_sources: Default::default(),
+        inherited_origins: resolved
+            .theories
+            .iter()
+            .flat_map(|(receiver, theory)| {
+                theory
+                    .defs
+                    .keys()
+                    .filter(move |name| theory.origins.get(*name).is_some_and(|o| o != receiver))
+                    .map(move |name| ((receiver.clone(), name.clone()), Default::default()))
+            })
+            .collect(),
         argument_independence: resolved
             .defs
             .iter()

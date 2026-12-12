@@ -1863,9 +1863,7 @@ fn fixed_origin(
                 .then(|| (id, d.clone()))
         }
         Target::Node(Node::TheoryDef(t, d)) => {
-            let owner = p.theories[t].origins.get(d).unwrap_or(t);
-            let (module, original) = symbol_id(p, owner);
-            let id = (module, format!("{original}.{d}"));
+            let id = identity::member_origin(program, t, d);
             (relevant(&id) && fixed_value(program, Some(t), d, &p.theories[t].defs[d]))
                 .then(|| (id, format!("{t}.{d}")))
         }

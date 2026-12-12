@@ -336,14 +336,27 @@ pub(crate) fn independent_of_arguments<'p>(
     owner: Option<&'p ResolvedTheory>,
     def: &Def,
 ) -> bool {
+    independent_of_inputs(
+        program,
+        owner,
+        &def.body,
+        def.params.iter().map(|p| p.name.text.as_str()),
+    )
+}
+
+pub(crate) fn independent_of_inputs<'p, 'a>(
+    program: &'p ResolvedProgram,
+    owner: Option<&'p ResolvedTheory>,
+    body: &Expr,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> bool {
     let mut scope = calculus_scope(owner, owner, std::iter::empty());
-    for (i, parameter) in def.params.iter().enumerate() {
-        scope.locals.insert(
-            parameter.name.text.clone(),
-            Scalar::Variable(format!("@argument:{i}")),
-        );
+    for (i, name) in inputs.into_iter().enumerate() {
+        scope
+            .locals
+            .insert(name.to_owned(), Scalar::Variable(format!("@argument:{i}")));
     }
-    let Ok(value) = expand_expr(program, None, None, &scope, &def.body, Expansion::Reading) else {
+    let Ok(value) = expand_expr(program, None, None, &scope, body, Expansion::Reading) else {
         return false;
     };
     let Some(simplified) = deep(&value, Reduction::Reading, &mut CallArguments::new()) else {
