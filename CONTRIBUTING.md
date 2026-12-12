@@ -56,6 +56,8 @@ The workspace's default members include every crate, so these commands cover the
 
 CI is kept cheap: each push to `main` runs formatting, lint, the test suite without Lean, and `plumb validate` on a 2-vCPU Linux runner, a newer push cancels a running check, and changes that touch only prose, editors, or release tooling skip it. Dispatch CI with `lean` to require the Lean-backed tests, `cross_os` for macOS and Windows library tests, or `slow_examples` to certify `examples/slow/` on a release build, which CI also does weekly. The verify job of [Release](docs/releasing.md) always runs the full suite with Lean.
 
+Linux CI packs the MuLan library and checks it in a clean workspace. For three days the `mulan-linux` artifact holds its tar and three receipts. To repeat the transfer at the same commit, extract the artifact into a new directory and run `python3 .github/scripts/library_transfer.py target/debug/plumb <directory>`. The macOS job does this on `cross_os` runs. The receiving build must reproduce each scientific result from the source files. Strict replay of a receipt from a different executable must refuse.
+
 If you touched `std/` or `examples/`, also verify lockfiles:
 
 ```sh

@@ -115,6 +115,16 @@ jobs:
         env:
           PLUMB_REQUIRE_LEAN: ${{ inputs.lean && '1' || '0' }}
         run: cargo test --locked
+      - name: Verify the offline MuLan library transfer
+        run: python3 .github/scripts/library_transfer.py target/debug/plumb "$RUNNER_TEMP/mulan" --pack
+      - name: Save the Linux archive and receipts for independent replay
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mulan-linux
+          path: ${{ runner.temp }}/mulan
+          if-no-files-found: error
+          retention-days: 3
       - name: Validate the standard library and examples
         run: target/debug/plumb validate
       - name: Check Plumb formatting
@@ -124,6 +134,7 @@ jobs:
         run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.bwrap != null and .backend.mode == "lake_comparator"'
 
   cross-os:
+    needs: linux
     name: Cross-OS tests (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch' && inputs.cross_os
     runs-on: ${{ matrix.os }}
@@ -165,6 +176,15 @@ jobs:
         env:
           PLUMB_REQUIRE_LEAN: '1'
         run: cargo test --locked --no-fail-fast --test unit --test spec --test lean
+      - name: Obtain the independent Linux study
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mulan-linux
+          path: ${{ runner.temp }}/mulan
+      - name: Reproduce the Linux results with the macOS binary
+        if: runner.os == 'macOS'
+        run: python3 .github/scripts/library_transfer.py target/debug/plumb "$RUNNER_TEMP/mulan"
       - name: Check the Lean sandbox
         if: runner.os == 'macOS'
         run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.sandbox_exec != null and .backend.mode == "lake_comparator"'
