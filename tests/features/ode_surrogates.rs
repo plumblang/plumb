@@ -1232,6 +1232,37 @@ claim across: forall p in [0.5,1.5], numeric.knots.y(p,0) < 1 by ode_enclosure
     }
 }
 
+#[test]
+fn a_certified_value_does_not_certify_its_derivative_through_a_let() {
+    let report = report(
+        r#"
+assumption numeric.flat: NumericalApproximation "A tilted surrogate encloses a flat solution."
+  states ode t in [0,1] { y' = 0 from 0 approx 0.1*t }
+    residual <= 0.11, error <= 0.2
+claim proof discharges numeric.flat by ode_residual
+claim bounded_value: forall x in [0,1], (let u = numeric.flat.y(x) in u) < 0.4 by ode_enclosure
+claim wrong: forall x in [0,1], (let u = numeric.flat.y(x) in u) > 0.05 by ode_enclosure
+claim direct: forall x in [0,1], deriv(x,numeric.flat.y(x)) > 0.05 by ode_enclosure
+claim alias: forall x in [0,1], (let u = numeric.flat.y(x) in deriv(x,u)) > 0.05 by ode_enclosure
+claim indirect: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let v = 2*u in deriv(x,v))) > 0.1 by ode_enclosure
+claim shadowed: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let u = x in deriv(x,u))) > 0.9 by ode_enclosure
+claim independent: forall x in [0,1],
+  (let u = numeric.flat.y(x) in u + deriv(x,x)) < 1.4 by ode_enclosure
+claim folded: forall x in [0,1],
+  integral(z in range(0,numeric.flat.y(x)),z) < 1 by ode_enclosure
+"#,
+    );
+    for name in ["proof", "bounded_value", "shadowed", "independent"] {
+        expect(&report, name, "conditional_result");
+    }
+    expect(&report, "wrong", "conflict");
+    for name in ["direct", "alias", "indirect", "folded"] {
+        refused(&report, name, RefusalReason::Unsupported);
+    }
+}
+
 const READ_PREMISE: &str = r#"
 assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61

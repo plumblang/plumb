@@ -230,11 +230,29 @@ impl<'a> Tube<'_, 'a> {
             }
             ExprKind::Index { base, .. } => self.expr(base, binders),
             // A read below a local binder could depend on it.
-            ExprKind::Let { value, body, .. } => {
+            ExprKind::Let { var, value, body } => {
+                // A fixed offset does not bound a derivative. A second let can
+                // carry the value into a derivative under another name.
+                if body.contains_derivative()
+                    && body.reads(&var.text)
+                    && body.any_subexpression(&|e| match &e.kind {
+                        ExprKind::Deriv { .. } => e.reads(&var.text),
+                        ExprKind::Let { value, body, .. } => {
+                            value.reads(&var.text) && body.contains_derivative()
+                        }
+                        _ => false,
+                    })
+                {
+                    self.unread(value)?;
+                }
                 self.expr(value, binders)?;
                 self.unread(body)
             }
-            ExprKind::Deriv { body, .. } | ExprKind::Fold { body, .. } => self.unread(body),
+            ExprKind::Deriv { body, .. } => self.unread(body),
+            ExprKind::Fold { over, body, .. } => {
+                self.unread(over)?;
+                self.unread(body)
+            }
             ExprKind::Lookup {
                 table,
                 predicate,
