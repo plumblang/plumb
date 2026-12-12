@@ -357,10 +357,21 @@ pub fn theory_parameter_ranges(
         .collect()
 }
 
-pub fn check_fixed_point_bounds(
+fn box_coordinates(lo: &Real, hi: &Real) -> (Interval, Interval, i32) {
+    match (lo.parts(), hi.parts()) {
+        (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
+            let p = if a.is_zero() { r } else { p };
+            (Interval::point(a.clone()), Interval::point(b.clone()), p)
+        }
+        _ => (lo.iv(), hi.iv(), 0),
+    }
+}
+
+/// Check the declared domain before any observation plan projects out unread coordinates.
+pub fn check_parameter_bounds(
     program: &ElaboratedProgram,
     theory_name: &str,
-    witness: &BTreeMap<String, Expr>,
+    fixed: &BTreeMap<String, Expr>,
 ) -> Result<(), Box<plumb_syntax::diag::Diagnostic>> {
     use plumb_syntax::diag::{Code, Diagnostic};
     let Some(theory) = program.resolved.theories.get(theory_name) else {
@@ -374,9 +385,6 @@ pub fn check_fixed_point_bounds(
             continue;
         };
         let name = &param.name.text;
-        let Some(expr) = witness.get(name) else {
-            continue;
-        };
         let eval = |e: &Expr, label: &str| {
             evaluator.real(e, &Env::new()).map_err(|error| {
                 Box::new(Diagnostic::syntax_error(
@@ -388,13 +396,7 @@ pub fn check_fixed_point_bounds(
             })
         };
         let (lo_val, hi_val) = (eval(lo, "lower bound")?, eval(hi, "upper bound")?);
-        let (a, b, pi_pow) = match (lo_val.parts(), hi_val.parts()) {
-            (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
-                let p = if a.is_zero() { r } else { p };
-                (Interval::point(a.clone()), Interval::point(b.clone()), p)
-            }
-            _ => (lo_val.iv(), hi_val.iv(), 0),
-        };
+        let (a, b, pi_pow) = box_coordinates(&lo_val, &hi_val);
         if a.hi > b.lo {
             return Err(Box::new(Diagnostic::syntax_error(
                 Code::UnexpectedToken,
@@ -403,6 +405,9 @@ pub fn check_fixed_point_bounds(
                 "ensure the declared lower bound does not exceed the upper bound",
             )));
         }
+        let Some(expr) = fixed.get(name) else {
+            continue;
+        };
         let inner = Interval::new(a.hi, b.lo);
         let coordinate = UnitScale {
             exact: q_one(),
@@ -1260,13 +1265,7 @@ impl Parameters {
                 }
                 BindingValue::Interval { lo, hi } => {
                     let (lo, hi) = (value(lo)?, value(hi)?);
-                    let (a, b, pi_pow) = match (lo.parts(), hi.parts()) {
-                        (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
-                            let p = if a.is_zero() { r } else { p };
-                            (Interval::point(a.clone()), Interval::point(b.clone()), p)
-                        }
-                        _ => (lo.iv(), hi.iv(), 0),
-                    };
+                    let (a, b, pi_pow) = box_coordinates(&lo, &hi);
                     if a.hi > b.lo {
                         return Err(incompatible(format!(
                             "cannot certify ordered bounds for `{name}`"

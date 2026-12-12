@@ -941,6 +941,102 @@ theory candidate {
 }
 
 #[test]
+fn audit_checks_unread_boxes_without_searching_them() {
+    let spare = (0..12)
+        .map(|i| format!("p{i} in [0,1]\n"))
+        .collect::<String>();
+    let library = BTreeMap::from([(
+        "referee".into(),
+        SourceFile::with_id(
+            FileId(1),
+            "referee.plumb",
+            format!(
+                "role r\nmeasurement reading: r = 0 +- 1\ntheory prior {{ {spare} z in [0,1] predict r = 0 }}\nscope frozen {{ baseline prior check probe: reading accept chi2 <= 1 }}"
+            ),
+        ),
+    )]);
+    let audit = |bounds, value| {
+        let src = format!("theory proposal extends prior {{ z in {bounds} predict r = {value} }}");
+        audit_with_modules_and_fixed(
+            &[SourceFile::new("main.plumb", src)],
+            &library,
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            None,
+            None,
+        )
+    };
+    for (value, disposition) in [("0", "compared"), ("6", "conflict")] {
+        let valid = audit("[0,1]", value);
+        assert_class(&valid, "frozen::probe", disposition);
+        let domain = &valid.audit_summary.as_ref().unwrap().tested_domain;
+        assert_eq!(domain.unprobed.len(), 13);
+        assert!(domain.profiled.is_empty());
+        assert!(
+            !valid.findings["frozen::probe"]
+                .measures
+                .keys()
+                .any(|key| key.starts_with("at."))
+        );
+        for (bounds, error) in [
+            ("[1,0]", "ordered bounds"),
+            ("[0,1 / 0]", "upper bound"),
+            ("[sqrt(-1),1]", "lower bound"),
+        ] {
+            let report = audit(bounds, value);
+            assert!(report.audit_summary.is_none());
+            assert!(
+                report
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == Code::UnexpectedToken
+                        && d.message.contains(error)
+                        && d.message.contains("`z`")),
+                "{:?}",
+                report.diagnostics
+            );
+        }
+    }
+}
+
+#[test]
+fn audit_types_external_parameters_even_without_a_candidate_block() {
+    let library = BTreeMap::from([(
+        "referee".into(),
+        SourceFile::with_id(
+            FileId(1),
+            "referee.plumb",
+            "claim identity: 1 == 1 by exact_rational\nscope frozen { check identity }",
+        ),
+    )]);
+    let wrong = BTreeMap::from([("x".into(), "0 m".into())]);
+    for (seed, fixed) in [(None, Some(&wrong)), (Some(&wrong), None)] {
+        let report = audit_with_modules_and_fixed(
+            &[SourceFile::new(
+                "main.plumb",
+                "theory proposal { x in [-1, 1] }",
+            )],
+            &library,
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            seed,
+            fixed,
+        );
+        assert!(report.audit_summary.is_none());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::DimensionMismatch && d.message.contains("`x`")),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
 fn audit_fixed_and_witness_bindings_respect_the_coupled_domain() {
     let (data, _) = CPL.split_once("theory prior").unwrap();
     let src = CPL

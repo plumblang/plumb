@@ -976,24 +976,24 @@ fn check_witness_values_and_bounds(
         return Err(vec![*diag]);
     }
     if let Some(audit) = audit {
-        if !fixed.is_empty()
-            && let Err(diag) = plumb_evaluate::consistency::check_fixed_point_bounds(
+        if !fixed.is_empty() || !witness.is_empty() {
+            let diagnostics = plumb_syntax::elab::check_audit_dimensions(
                 elaborated,
-                audit.theory,
+                &elaborated.resolved.theories[audit.theory],
                 fixed,
-            )
-        {
-            return Err(vec![*diag]);
-        }
-        if audit.mode == AuditMode::Parity
-            && let Err(diag) = plumb_evaluate::consistency::check_fixed_point_bounds(
-                elaborated,
-                audit.theory,
                 witness,
-            )
-        {
-            return Err(vec![*diag]);
+            );
+            if has_errors(&diagnostics) {
+                return Err(diagnostics);
+            }
         }
+        let point = if audit.mode == AuditMode::Parity {
+            witness
+        } else {
+            fixed
+        };
+        plumb_evaluate::consistency::check_parameter_bounds(elaborated, audit.theory, point)
+            .map_err(|diag| vec![*diag])?;
     }
     Ok(())
 }

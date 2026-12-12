@@ -201,6 +201,34 @@ pub fn elaborate_with_dims(
     (program, diags)
 }
 
+/// A scope may contain only referee controls, with no block to type the audit inputs.
+pub fn check_audit_dimensions(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+    fixed: &BTreeMap<String, Expr>,
+    witness: &BTreeMap<String, Expr>,
+) -> Vec<Diagnostic> {
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(
+        &program.resolved,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        &mut memo,
+    );
+    for (name, expr) in fixed.iter().chain(witness) {
+        if let Some(Bind::Val(want)) = Typer::theory_param(theory, name) {
+            typer.expect_dim(
+                expr,
+                &want,
+                &mut Scope::default(),
+                &format!("the value bound to `{name}`"),
+            );
+        }
+    }
+    typer.diags
+}
+
 /// Only the synthetic scope block judges change between fixed parameter points.
 pub fn recheck_parity_compares(
     program: &mut ElaboratedProgram,
