@@ -1249,6 +1249,42 @@ impl Audit<'_> {
             .is_some_and(|t| symbol_id(p, &t.name) == symbol_id(p, self.theory))
     }
 
+    // Independent minima can establish feasibility without certifying a proposed
+    // joint assignment. The names alone do not identify inherited coordinates.
+    pub(super) fn matches_control_points(
+        &self,
+        p: &ResolvedProgram,
+        source: &Finding,
+        findings: &BTreeMap<String, Finding>,
+    ) -> bool {
+        let candidate = &p.theories[self.theory];
+        p.audit_obligation_scopes.keys().all(|id| {
+            if p.audit_comparisons.contains(id) {
+                return true;
+            }
+            let Some(control) = p.compares.get(id).and_then(|cmp| comparison_theory(p, cmp)) else {
+                return true;
+            };
+            candidate.params.iter().all(|param| {
+                let Some(shared) = control
+                    .params
+                    .iter()
+                    .find(|other| other.name.span == param.name.span)
+                else {
+                    return true;
+                };
+                let key = format!("witness.{}", param.name.text);
+                source.measures.get(&key).is_none_or(|value| {
+                    findings.get(id).and_then(|control| {
+                        control
+                            .measures
+                            .get(&format!("witness.{}", shared.name.text))
+                    }) == Some(value)
+                })
+            })
+        })
+    }
+
     // A passing contour removes its predicate from the search. Its certificate still
     // assumes the candidate's box, fixed coordinates and restrictions.
     fn control_restricts_domain(
@@ -2082,7 +2118,9 @@ impl Audit<'_> {
                 );
                 if incomplete_shared || !skipped.is_empty() {
                     withhold_partial_witness(&mut joint);
-                } else if named.iter().any(|other| !records_assignment(&joint, other)) {
+                } else if named.iter().any(|other| !records_assignment(&joint, other))
+                    || !self.matches_control_points(p, &joint, findings)
+                {
                     // This independent fit is valid, but its seed is not a shared assignment.
                     joint.measures.retain(|key, _| !key.starts_with("witness."));
                 }

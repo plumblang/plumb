@@ -323,6 +323,7 @@ pub(super) fn tested_domain(
                         && sources
                             .iter()
                             .all(|other| records_assignment(source, &findings[*other]))
+                        && audit.matches_control_points(p, source, findings)
                 })
                 .cloned()
         })

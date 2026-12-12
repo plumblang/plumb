@@ -2745,3 +2745,47 @@ scope companion { check epi }
         EmpiricalResult::Agreement
     );
 }
+
+#[test]
+fn proposed_witness_must_also_match_the_point_used_by_an_inherited_control() {
+    let study = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+theory reference { z in [0,8] predict r = z predict s = z }
+theory model extends reference { x in [0,8] predict s = x }
+compare ref: a ~ reference accept chi2 <= 1 by consistency_graph
+scope frozen {
+ check trial: b accept chi2 <= 1
+ check ref
+}
+"#;
+    let seed = |z: &str| BTreeMap::from([("x".into(), "6".into()), ("z".into(), z.into())]);
+    let linked = study.replace(
+        "check ref",
+        "share witness with other }\nscope other { check ref",
+    );
+    for study in [study, linked.as_str()] {
+        for (z, verified) in [("6", false), ("0", true)] {
+            let report = run_on_slice(study, Some(&seed(z)), None);
+            let summary = report.audit_summary.as_ref().unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+            assert_eq!(summary.tested_domain.proposed_witness, Some(seed(z)));
+            assert_eq!(number(&report, "ref", "witness.z"), q_int(0));
+            assert_eq!(summary.tested_domain.witness_obligation.is_some(), verified);
+            if let Some(shared) = report.findings.get("frozen::shared_witness") {
+                assert_eq!(shared.measures.contains_key("witness.z"), verified);
+            }
+        }
+        let detached = study.replace("model extends reference {", "model { z in [0,8]");
+        let report = run_on_slice(&detached, Some(&seed("6")), None);
+        let domain = report.audit_summary.unwrap().tested_domain;
+        assert!(domain.witness_obligation.is_some());
+        let impossible = run_on_slice(study, None, Some(&seed("6")));
+        assert_ne!(
+            impossible.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+    }
+}
