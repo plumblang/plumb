@@ -67,7 +67,9 @@ pub fn diff_receipts(old: &Receipt, new: &Receipt) -> Result<ReceiptDiff, serde_
                 ..,
             ] => (&mut diff.policy, "admission"),
             ["body", "artifact_provenance", ..] => (&mut diff.provenance, "artifact"),
-            ["envelope", ..] => (&mut diff.provenance, "provenance"),
+            ["body", "audit_summary", "experiment", "witness_sha256"] | ["envelope", ..] => {
+                (&mut diff.provenance, "provenance")
+            }
             _ => (&mut diff.scientific, scientific_area(path, old, new)),
         };
         group.push(Change {

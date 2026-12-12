@@ -295,6 +295,47 @@ fn replay_error(root: &Path, args: &[&str], why: &str) {
 }
 
 #[test]
+fn repinning_equivalent_witness_bytes_only_changes_provenance() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    for (out, bytes) in [
+        ("compact", r#"{"offset":"1e-4"}"#),
+        ("pretty", r#"{ "offset" : "1e-4" }"#),
+    ] {
+        let hash = plumb::evidence::sha256_hex(bytes.as_bytes());
+        let source = CASES.replace(
+            "fix offset = 1e-4",
+            &format!("fix offset = 1e-4\n  witness from \"point.json\" sha256 \"{hash}\""),
+        );
+        fs::write(root.join("model.plumb"), source).unwrap();
+        fs::write(root.join("point.json"), bytes).unwrap();
+        lock_dir(root).unwrap();
+        run(
+            root,
+            &[
+                "audit",
+                "model.plumb",
+                "--case",
+                "excluded",
+                "--locked",
+                "--out",
+                out,
+            ],
+        );
+    }
+    let diff = run(root, &["diff", "compact", "pretty"]);
+    assert_eq!(diff["same_body"], false);
+    assert_eq!(diff["scientific"], json!([]));
+    assert!(
+        diff["provenance"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| { entry["path"] == "/body/audit_summary/experiment/witness_sha256" })
+    );
+}
+
+#[test]
 fn replay_reproduces_named_conflict_with_pinned_witness_in_a_relocated_workspace() {
     use plumb::evidence::sha256_hex;
     let dir = tempdir().unwrap();
