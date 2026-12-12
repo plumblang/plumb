@@ -1980,6 +1980,20 @@ pub fn compare_plan<'p>(
     Some(plan.map(|plan| plan.for_obligation(&compare.name)))
 }
 
+/// Units for explicit bindings supplied to typed prediction arms after row alignment.
+pub fn coordinate_dimensions(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> BTreeMap<String, plumb_syntax::ir::Dim> {
+    let p = &program.resolved;
+    let Some(Ok(plan)) = compare_plan(p, Some(program), compare) else {
+        return BTreeMap::new();
+    };
+    plan.fallback_binders()
+        .filter_map(|(binder, role)| Some((binder.text.clone(), role?.dim(&p.units))))
+        .collect()
+}
+
 /// A role no prediction or rule chain of the compared model reaches.
 pub struct MissingRole {
     pub observation: String,

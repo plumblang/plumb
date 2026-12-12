@@ -215,6 +215,73 @@ pub fn elaborate_with_dims(
     (program, diags)
 }
 
+/// A named comparison can supply a typed scalar role input with the same
+/// spelling as a theory parameter. Resolve its dimension after fit axes and
+/// reached prediction arms are known. Point sessions recheck their changed bindings.
+pub fn check_parameter_bindings(
+    program: &mut ElaboratedProgram,
+    def_dims: &mut DefDimensions,
+    selected_only: bool,
+    coordinates: impl Fn(&ElaboratedProgram, &ResolvedCompare) -> BTreeMap<String, Dim>,
+) -> Vec<Diagnostic> {
+    let p = &program.resolved;
+    let mut typer = Typer::new(
+        p,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        def_dims,
+    );
+    for compare in p.compares.values() {
+        if selected_only && !p.audit_comparisons.contains(&compare.name) {
+            continue;
+        }
+        let theory = typer.comparison_theory(compare);
+        let scope = p.audit_scope.as_ref().and_then(|id| p.scopes.get(id));
+        let local = std::cell::LazyCell::new(|| coordinates(program, compare));
+        for judge in &compare.judges {
+            let bindings = match &judge.node {
+                Judge::At(bs) => bs,
+                Judge::Witness(bs) if compare.method.name.text == "consistency_graph" => bs,
+                _ => continue,
+            };
+            for binding in bindings {
+                let name = &binding.name.text;
+                // Scope-generated points always bind model parameters.
+                let generated = scope.is_some_and(|s| s.span == judge.span);
+                let local_dim = if generated {
+                    None
+                } else {
+                    local.get(name).cloned()
+                };
+                let expected = match local_dim {
+                    // The row checker validates the actual input axis, including its
+                    // unit and role. A witness has no separate row to validate it.
+                    Some(_) if matches!(judge.node, Judge::At(_)) => None,
+                    Some(dim) => Some(Bind::Val(dim)),
+                    None => theory.and_then(|t| typer.theory_param(t, name)),
+                };
+                for expr in binding.value.exprs() {
+                    let mut scope = Scope::default();
+                    match &expected {
+                        Some(Bind::Val(want)) => typer.expect_dim(
+                            expr,
+                            want,
+                            &mut scope,
+                            &format!("the value bound to `{name}`"),
+                        ),
+                        _ => {
+                            typer.infer(expr, &mut scope);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    program.subscript_lengths.extend(typer.subscript_lengths);
+    typer.diags
+}
+
 /// A scope may contain only referee controls, with no block to type the audit inputs.
 pub fn check_audit_dimensions(
     program: &ElaboratedProgram,
@@ -5300,6 +5367,13 @@ impl<'p, 'm> Typer<'p, 'm> {
             let mut scope = Scope::default();
             match &judge.node {
                 Judge::At(bindings) | Judge::Witness(bindings) => {
+                    if self.holes.is_none()
+                        && compare.is_some()
+                        && (matches!(judge.node, Judge::At(_)) || consistency_graph)
+                    {
+                        // The comparison plan resolves physical coordinates after fit elaboration.
+                        continue;
+                    }
                     for binding in bindings {
                         let want = theory.and_then(|t| self.theory_param(t, &binding.name.text));
                         for expr in binding.value.exprs() {
@@ -5536,14 +5610,18 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    fn check_compare(&mut self, compare: &ResolvedCompare) {
+    fn comparison_theory(&self, compare: &ResolvedCompare) -> Option<&'p ResolvedTheory> {
         let p = self.p;
         let name = compare.model_name();
-        let theory = p
-            .bridges
+        p.bridges
             .get(&name)
             .and_then(|bridge| p.theories.get(&bridge.theory))
-            .or_else(|| p.theories.get(&name));
+            .or_else(|| p.theories.get(&name))
+    }
+
+    fn check_compare(&mut self, compare: &ResolvedCompare) {
+        let p = self.p;
+        let theory = self.comparison_theory(compare);
         self.infer(&compare.model, &mut Scope::default());
         if !self.typed_tables.is_empty() {
             for path in &compare.observed {

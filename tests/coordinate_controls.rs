@@ -676,3 +676,118 @@ scope frozen { check BAND LINK check DATA }
         }
     }
 }
+
+#[test]
+fn scalar_role_dimensions_do_not_come_from_a_namesake_parameter() {
+    let study = SEARCH
+        .replace("second: s", "second: m")
+        .replace("second = 2 +- 1 s", "second = 2 +- 1 m")
+        .replace("param z in [0,10] s", "param z in [0,10] m");
+    let point = BTreeMap::from([("z".to_owned(), "200 cm".to_owned())]);
+    for order in ["check probe check other", "check other check probe"] {
+        let study = study.replace("CHECKS", order);
+        for (local, source) in [
+            ("z", study.clone()),
+            (
+                "u",
+                study
+                    .replace("first(z:", "first(u:")
+                    .replace("first(z) = z", "first(u) = u")
+                    .replace("at z in", "at u in"),
+            ),
+        ] {
+            for (seed, fixed) in [(None, None), (Some(&point), None), (None, Some(&point))] {
+                let report = run(&source, seed, fixed);
+                assert!(
+                    report.diagnostics.is_empty(),
+                    "{:?} {source}",
+                    report.diagnostics
+                );
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+                let measures = &report.findings["probe"].measures;
+                assert_eq!(
+                    measures[&format!("coordinate.duration[{local}].witness")],
+                    "6"
+                );
+                assert_eq!(
+                    measures[&format!("coordinate.duration[{local}].witness.unit")],
+                    "s"
+                );
+                assert_eq!(report.findings["other"].measures["witness.z"], "2");
+                assert_eq!(report.findings["other"].measures["witness.z.unit"], "m");
+            }
+            let wrong = source.replace("[0,10] s accept", "[0,10] m accept");
+            let hint = source.replace(
+                "[0,10] s accept",
+                &format!("[0,10] s witness {local} = 6 m accept"),
+            );
+            let invalid = audit(&wrong);
+            assert!(matches!(
+                invalid.findings["probe"].disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ));
+            assert_eq!(
+                invalid.audit_summary.unwrap().empirical,
+                EmpiricalResult::Undetermined
+            );
+            {
+                let report = run(&hint, None, None);
+                assert!(report.audit_summary.is_none(), "{hint}");
+                assert!(
+                    report
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.message.contains("requires dimension")),
+                    "{:?}",
+                    report.diagnostics
+                );
+            }
+            let bad_seed = BTreeMap::from([("z".to_owned(), "2 s".to_owned())]);
+            let invalid = run(&source, Some(&bad_seed), None);
+            assert!(invalid.audit_summary.is_none());
+            let conflict = audit(&source.replace("first = 6", "first = 20"));
+            assert_eq!(
+                conflict.audit_summary.unwrap().empirical,
+                EmpiricalResult::Conflict
+            );
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_compare_cannot_bind_two_independent_quantities_by_name() {
+    let source = SEARCH.split("compare other").next().unwrap();
+    let mixed = source.replace(
+        "predict first(z) = z",
+        "def time_shift=z predict first(z)=z+time_shift",
+    );
+    let explicit = mixed
+        .replace("first(z:", "first(t:")
+        .replace("first(z)=z+time_shift", "first(t)=t+time_shift")
+        .replace("at z in", "at t in");
+    for (input, outcome) in [
+        (source, "compared"),
+        (&mixed, "blocked"),
+        (&explicit, "compared"),
+    ] {
+        let report = plumb::check::check_with_modules(
+            &[SourceFile::new("probe.plumb", input)],
+            &BTreeMap::new(),
+            &MemoryStore::default(),
+        );
+        assert!(
+            report.diagnostics.is_empty(),
+            "{input} {:?}",
+            report.diagnostics
+        );
+        assert_eq!(
+            report.findings["probe"].disposition.class_key(),
+            outcome,
+            "{input}"
+        );
+    }
+}

@@ -443,6 +443,13 @@ impl Prepared {
             &mut self.def_dims,
             &mut diagnostics,
         );
+        diagnostics.extend(plumb_syntax::elab::check_parameter_bindings(
+            program,
+            &mut self.def_dims,
+            true,
+            plumb_evaluate::roles::coordinate_dimensions,
+        ));
+        sort_diagnostics(&mut diagnostics);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -1016,6 +1023,12 @@ fn elaborate_with_dims(
     let (mut program, mut diagnostics) =
         plumb_syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
     diagnostics.extend(plumb_evaluate::compare::check_emissions(&mut program));
+    diagnostics.extend(plumb_syntax::elab::check_parameter_bindings(
+        &mut program,
+        def_dims,
+        false,
+        plumb_evaluate::roles::coordinate_dimensions,
+    ));
     diagnostics.extend(check_relaxations(&program));
     check_epistemics(
         &program,
