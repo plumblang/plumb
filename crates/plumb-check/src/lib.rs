@@ -763,17 +763,17 @@ impl ParsedProgram {
         &self,
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
-        mut session: Option<&mut ParitySession<'_>>,
+        session: Option<&mut ParitySession<'_>>,
         entry_check: bool,
     ) -> Result<Prepared, Vec<Diagnostic>> {
-        self.elaborate_program(store, audit, witness_scope, entry_check, None)
+        self.elaborate_program(store, audit, session, entry_check, None)
     }
 
     fn elaborate_program(
         &self,
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
-        witness_scope: Option<&mut WitnessScope>,
+        mut session: Option<&mut ParitySession<'_>>,
         entry_check: bool,
         inspection_gaps: Option<&mut Vec<Diagnostic>>,
     ) -> Result<Prepared, Vec<Diagnostic>> {
