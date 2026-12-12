@@ -537,7 +537,7 @@ Typical 2-model pattern:
 plumb diff runs/a/receipt.json runs/b/receipt.json --json
 ```
 
-Both `diff` and `replay` accept a receipt or the single attempt directory
+`compare`, `diff` and `replay` accept a receipt or the single attempt directory
 containing it. They check the receipt format and digests before using it.
 Receipts must include the Plumb build ID and executable hash. Keep a trusted
 copy of the receipt. Its hashes detect inconsistent edits but cannot identify
@@ -619,6 +619,7 @@ again, whatever its modification time.
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
+| `compare` | `left`, `right` | `plumb --json compare` |
 | `diff` | `old`, `new` | `plumb --json diff` |
 | `replay` | `receipt`, optional `target`, `std`, `witness`, `fix` | `plumb --json replay` |
 | `invalidate` | none | Drops the checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
@@ -690,7 +691,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
-| `plumb serve` | Answer `check`, `audit`, `requirements`, `why`, `goals`, `axioms`, `show`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
+| `plumb serve` | Answer `check`, `audit`, `requirements`, `why`, `goals`, `axioms`, `show`, `compare`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
 
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.

@@ -39,6 +39,7 @@ enum Method {
     Goals,
     Axioms,
     Show,
+    Compare,
     Diff,
     Replay,
     Invalidate,
@@ -380,6 +381,13 @@ impl Server {
                     Err(message) => return invalid(Some(id), "invalid_params", message),
                 };
                 (show_command(true, &p.target, &mut out), false)
+            }
+            Method::Compare => {
+                let p = match params(raw) {
+                    Ok(p) => p,
+                    Err(message) => return invalid(Some(id), "invalid_params", message),
+                };
+                (super::receipts::compare(true, p, &mut out), false)
             }
             Method::Diff => {
                 let p = match params(raw) {

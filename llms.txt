@@ -247,7 +247,7 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |
 | `plumb data fetch [--all \| <module>...] \| path \| clean` | Prefetch, inspect, or clear cached standard-library data files (verified by SHA-256 against the embedded lockfile; pass `--offline` / `PLUMB_OFFLINE=1` for zero-network runs or `PLUMB_DATA_MIRROR` for `https://`/`file://` mirrors). |
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
-| `plumb serve` | Send `check`, `audit`, `goals`, `axioms`, `show`, `diff` or `replay` requests as JSON lines and get each command's `--json` output. |
+| `plumb serve` | Send `check`, `audit`, `requirements`, `why`, `goals`, `axioms`, `show`, `compare`, `diff` or `replay` requests as JSON lines and get each command's `--json` output. |
 
 For a tight edit-and-check loop, start `plumb serve` once and write one
 request per line, such as `{"id": 1, "method": "audit", "params": {"target":

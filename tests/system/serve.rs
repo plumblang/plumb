@@ -177,6 +177,20 @@ fn receipt_requests_match_cli_success_and_error_results_without_using_worker_mem
             json!({"receipt":"changed.json"}),
             vec!["replay", "changed.json"],
         ),
+        (
+            8,
+            0,
+            "compare",
+            json!({"left":"old", "right":"new/receipt.json"}),
+            vec!["compare", "old", "new/receipt.json"],
+        ),
+        (
+            9,
+            2,
+            "compare",
+            json!({"left":"missing", "right":"new"}),
+            vec!["compare", "missing", "new"],
+        ),
     ] {
         let response = server.call(id, method, params);
         assert_eq!(response["exit_code"], code, "{response}");
@@ -184,15 +198,20 @@ fn receipt_requests_match_cli_success_and_error_results_without_using_worker_mem
         assert!(response.get("modules").is_none() && response.get("artifacts").is_none());
     }
     for (id, method, params) in [
-        (8, "diff", json!({"old":"old","new":"new","extra":1})),
-        (9, "replay", json!({"receipt":"new","offline":false})),
-        (10, "replay", json!({"receipt":"new","out":"old"})),
         (
-            11,
+            10,
+            "compare",
+            json!({"left":"old","right":"new","accept":true}),
+        ),
+        (11, "diff", json!({"old":"old","new":"new","extra":1})),
+        (12, "replay", json!({"receipt":"new","offline":false})),
+        (13, "replay", json!({"receipt":"new","out":"old"})),
+        (
+            14,
             "replay",
             json!({"receipt":"new","command":"do not run"}),
         ),
-        (12, "replay", json!(["new"])),
+        (15, "replay", json!(["new"])),
     ] {
         assert_eq!(
             server.call(id, method, params)["error"]["code"],
@@ -200,7 +219,7 @@ fn receipt_requests_match_cli_success_and_error_results_without_using_worker_mem
         );
     }
     assert_eq!(
-        server.call(13, "replay", json!({"receipt":"new"}))["exit_code"],
+        server.call(16, "replay", json!({"receipt":"new"}))["exit_code"],
         0
     );
     server.finish();

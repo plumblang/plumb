@@ -2,14 +2,13 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use plumb::evaluate::CheckerRegistry;
 use plumb::loader::{data_clean, data_fetch, data_path};
 use plumb::report::{
-    render_axioms, render_compare_verdicts, render_goals, render_receipt_summary,
-    render_terminal_summary, render_trace,
+    render_axioms, render_goals, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::modules::CheckCache;
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunnerError,
     cache_clean, cache_status, default_std_root, doc, load_receipt, lock_dir_with_std,
-    run_audit_in, run_check_in, run_compare, run_parity_with_options, selected_std_parses,
+    run_audit_in, run_check_in, run_parity_with_options, selected_std_parses,
     validate_dir_with_options, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
@@ -262,7 +261,7 @@ enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
     #[command(
-        about = "Answer check, audit, requirements, why, goals, axioms, show, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
+        about = "Answer check, audit, requirements, why, goals, axioms, show, compare, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
     )]
     Serve {
         #[arg(long, hide = true)]
@@ -478,12 +477,7 @@ enum Commands {
         path: Option<PathBuf>,
     },
     #[command(about = "Run the comparability gate on two receipts")]
-    Compare {
-        /// Path to the left `receipt.json`.
-        left: PathBuf,
-        /// Path to the right `receipt.json`.
-        right: PathBuf,
-    },
+    Compare(receipts::Compare),
     /// Show scientific and provenance changes between receipts. Use compare for comparability.
     Diff(receipts::Diff),
     /// Recheck a locked receipt offline without cached results or external tools.
@@ -950,19 +944,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
         }
         Commands::Diff(args) => receipts::diff(cli.json, args, &mut Out::Stdout),
         Commands::Replay(args) => receipts::replay(cli.json, args, &mut Out::Stdout),
-        Commands::Compare { left, right } => {
-            let verdicts =
-                run_compare(&left, &right).map_err(|e| (e.exit_code(), e.to_string()))?;
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&verdicts).map_err(|e| (3, e.to_string()))?
-                );
-            } else {
-                print!("{}", render_compare_verdicts(&verdicts));
-            }
-            Ok(())
-        }
+        Commands::Compare(args) => receipts::compare(cli.json, args, &mut Out::Stdout),
         Commands::Doctor { lean } => {
             if !lean && !cli.json {
                 println!(

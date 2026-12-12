@@ -1427,8 +1427,8 @@ pub fn run_compare(
     left_path: &Path,
     right_path: &Path,
 ) -> Result<Vec<ComparisonVerdict>, RunnerError> {
-    let left = load_receipt(left_path)?;
-    let right = load_receipt(right_path)?;
+    let left = read_attempt(left_path)?;
+    let right = read_attempt(right_path)?;
     Ok(compare_receipts(&left, &right))
 }
 

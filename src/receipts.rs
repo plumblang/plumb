@@ -2,9 +2,30 @@ use super::{CliError, Out, emit_static_error};
 use clap::Args;
 use plumb::evaluate::diff::{Change, ReceiptDiff};
 use plumb::report::render_compare_verdicts;
-use plumb::runner::{ReplayOptions, ReplayStatus, default_std_root, run_diff, run_replay};
+use plumb::runner::{
+    ReplayOptions, ReplayStatus, default_std_root, run_compare, run_diff, run_replay,
+};
 use serde::Deserialize;
 use std::path::PathBuf;
+
+#[derive(Args, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Compare {
+    /// Left receipt.json or attempt directory.
+    left: PathBuf,
+    /// Right receipt.json or attempt directory.
+    right: PathBuf,
+}
+
+pub(super) fn compare(json: bool, args: Compare, out: &mut Out) -> Result<(), CliError> {
+    let verdicts = run_compare(&args.left, &args.right)
+        .map_err(|error| emit_static_error(json, None, error, None, false, out))?;
+    if json {
+        return out.json(&verdicts);
+    }
+    print!("{}", render_compare_verdicts(&verdicts));
+    Ok(())
+}
 
 #[derive(Args, Deserialize)]
 #[serde(deny_unknown_fields)]
