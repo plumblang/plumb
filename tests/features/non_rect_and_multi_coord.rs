@@ -1037,6 +1037,61 @@ fn audit_types_external_parameters_even_without_a_candidate_block() {
 }
 
 #[test]
+fn check_coupled_domain_even_when_only_a_control_is_required() {
+    let library = BTreeMap::from([(
+        "referee".into(),
+        SourceFile::with_id(
+            FileId(1),
+            "referee.plumb",
+            r#"
+role signal
+measurement a: signal = 0 +- 1
+theory control { x in [-10,10] predict signal = x }
+compare reference_check: a ~ control at x = 0 accept chi2 <= 1 by consistency_graph
+scope frozen { check reference_check }
+"#,
+        ),
+    )]);
+    let run = |values: &[(&str, &str)]| {
+        let point = values
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        audit_with_modules_and_fixed(
+            &[SourceFile::new(
+                "main.plumb",
+                "theory proposal { x in [-10,10] y in [-1,1] where x == y }",
+            )],
+            &library,
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            None,
+            Some(&point),
+        )
+    };
+    for values in [&[("x", "6")][..], &[("x", "1"), ("y", "0")]] {
+        let report = run(values);
+        assert!(report.audit_summary.is_none());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("where") && d.message.contains("empty")),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+    let valid = run(&[("x", "1"), ("y", "1")]);
+    assert_class(&valid, "reference_check", "compared");
+    assert_eq!(valid.findings["reference_check"].measures["witness.x"], "0");
+    assert_eq!(
+        valid.audit_summary.unwrap().empirical,
+        plumb::domain::EmpiricalResult::Undetermined
+    );
+}
+
+#[test]
 fn audit_fixed_and_witness_bindings_respect_the_coupled_domain() {
     let (data, _) = CPL.split_once("theory prior").unwrap();
     let src = CPL

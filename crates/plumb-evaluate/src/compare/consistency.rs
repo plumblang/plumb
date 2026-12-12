@@ -367,6 +367,27 @@ fn box_coordinates(lo: &Real, hi: &Real) -> (Interval, Interval, i32) {
     }
 }
 
+/// An explicit comparison restriction can only speak for the same audit domain.
+pub fn matches_domain(
+    program: &ElaboratedProgram,
+    binding: &BindingValue,
+    lo: &Expr,
+    hi: &Expr,
+) -> bool {
+    let context = Ctx::new(program);
+    let unit = UnitScale::one();
+    let ev = Ev::root(&context, None, &unit);
+    let equal = |a: &Expr, b: &Expr| {
+        a == b
+            || matches!((ev.real(a, &Env::new()), ev.real(b, &Env::new())),
+            (Ok(x), Ok(y)) if x.sub(&y).iv().is_zero())
+    };
+    match binding {
+        BindingValue::Exact(v) => equal(v, lo) && equal(v, hi),
+        BindingValue::Interval { lo: a, hi: b } => equal(a, lo) && equal(b, hi),
+    }
+}
+
 /// Check the declared domain before any observation plan projects out unread coordinates.
 pub fn check_parameter_bounds(
     program: &ElaboratedProgram,
@@ -1302,6 +1323,15 @@ pub fn lean_domain_witnessed(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
 ) -> Result<bool, (RefusalReason, String)> {
+    domain_witnessed(program, theory, &BTreeMap::new())
+}
+
+/// Check only the coordinates needed to establish feasibility of the `where` predicates.
+pub fn domain_witnessed(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+    fixed: &BTreeMap<String, Expr>,
+) -> Result<bool, (RefusalReason, String)> {
     let ctx = Ctx::new(program);
     let unit = UnitScale::one();
     let ev = Ev::root(&ctx, None, &unit);
@@ -1311,6 +1341,9 @@ pub fn lean_domain_witnessed(
         .iter()
         .filter(|param| reads.contains(param.name.text.as_str()))
         .map(|param| {
+            if let Some(value) = fixed.get(&param.name.text) {
+                return Some((param.name.text.as_str(), BindingValue::Exact(value.clone())));
+            }
             let (lo, hi) = param.bounds.as_ref()?;
             Some((
                 param.name.text.as_str(),

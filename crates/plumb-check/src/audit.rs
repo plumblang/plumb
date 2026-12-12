@@ -120,6 +120,51 @@ fn comparison_theory<'a>(
     }
 }
 
+fn at_bindings(compare: &ResolvedCompare) -> impl Iterator<Item = &Binding> {
+    compare
+        .judges
+        .iter()
+        .filter_map(|j| match &j.node {
+            Judge::At(bindings) => Some(bindings),
+            _ => None,
+        })
+        .flatten()
+}
+
+fn bind_named_check(
+    compare: &mut ResolvedCompare,
+    judges: &[Spanned<Judge>],
+    fixed: &BTreeMap<String, Expr>,
+) {
+    let graph = compare.method.name.text == "consistency_graph";
+    // Frozen bindings must agree with the audit. Keep them for the dimensional and domain checks.
+    let bound: BTreeSet<_> = at_bindings(compare).map(|b| b.name.text.clone()).collect();
+    for mut judge in judges.iter().cloned() {
+        match &mut judge.node {
+            Judge::At(bindings) => {
+                bindings.retain_mut(|binding| {
+                    if bound.contains(&binding.name.text) {
+                        return false;
+                    }
+                    if !graph {
+                        let Some(value) = fixed.get(&binding.name.text) else {
+                            return false;
+                        };
+                        binding.value = BindingValue::Exact(value.clone());
+                    }
+                    true
+                });
+                if bindings.is_empty() {
+                    continue;
+                }
+            }
+            Judge::Witness(_) if graph => {}
+            _ => continue,
+        }
+        compare.judges.push(judge);
+    }
+}
+
 fn replacement_budgets<'a>(p: &'a ResolvedProgram, id: &str) -> Option<&'a [ReplacementBudget]> {
     let (scope, _) = id.rsplit_once("::")?;
     let scope = p.scopes.get(scope)?;
@@ -1107,6 +1152,11 @@ fn reachable(
 }
 
 impl Audit<'_> {
+    pub(super) fn selects(&self, p: &ResolvedProgram, compare: &ResolvedCompare) -> bool {
+        comparison_theory(p, compare)
+            .is_some_and(|t| symbol_id(p, &t.name) == symbol_id(p, self.theory))
+    }
+
     pub(super) fn prepare(
         &self,
         entries: &mut [Module],
@@ -1526,7 +1576,105 @@ impl Audit<'_> {
                 p.entry_obligations.insert(id);
             }
         }
+        if self.mode == AuditMode::Search && !judges.is_empty() {
+            for id in p.audit_obligation_scopes.keys() {
+                if p.compares.get(id).is_some_and(|cmp| self.selects(p, cmp)) {
+                    let compare = p.compares.get_mut(id).unwrap();
+                    bind_named_check(compare, &judges, fixed);
+                }
+            }
+        }
         Vec::new()
+    }
+
+    pub(super) fn check_domain(
+        &self,
+        program: &ElaboratedProgram,
+        fixed: &BTreeMap<String, Expr>,
+        witness: &BTreeMap<String, Expr>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let p = &program.resolved;
+        let theory = &p.theories[self.theory];
+        let mut selected = p
+            .entry_obligations
+            .iter()
+            .filter_map(|id| p.compares.get(id))
+            .filter(|cmp| self.selects(p, cmp))
+            .peekable();
+        let controls_only = selected.peek().is_none();
+        let check_seed = self.mode == AuditMode::Search
+            && !witness.is_empty()
+            && !selected.any(|cmp| cmp.method.name.text == "consistency_graph");
+        let supplied;
+        let point = if self.mode == AuditMode::Parity {
+            witness
+        } else if check_seed {
+            supplied = fixed
+                .iter()
+                .chain(witness)
+                .map(|(name, expr)| (name.clone(), expr.clone()))
+                .collect();
+            &supplied
+        } else {
+            fixed
+        };
+        plumb_evaluate::consistency::check_parameter_bounds(program, self.theory, point)
+            .map_err(|diag| vec![*diag])?;
+        if self.mode != AuditMode::Search {
+            return Ok(());
+        }
+        // Keep the checker's DomainViolation when it sees the point. Controls and exact-only
+        // comparisons cannot validate a proposed search seed.
+        if (controls_only || check_seed)
+            && let Some(constraint) = theory.constraints.first()
+            && let result @ (Ok(false) | Err(_)) =
+                plumb_evaluate::consistency::domain_witnessed(program, theory, point)
+        {
+            let message = result.err().map(|(_, detail)| detail).unwrap_or_else(|| {
+                "cannot certify a point satisfying the theory's `where` clauses".into()
+            });
+            return Err(vec![Diagnostic::syntax_error(
+                Code::UnexpectedToken,
+                constraint.predicate.span,
+                message,
+                "Check the declared domain and any supplied parameter values.",
+            )]);
+        }
+        for compare in p
+            .audit_obligation_scopes
+            .keys()
+            .filter_map(|id| p.compares.get(id))
+        {
+            if !self.selects(p, compare) {
+                continue;
+            }
+            for binding in at_bindings(compare) {
+                let name = &binding.name.text;
+                let Some(param) = theory.params.iter().find(|param| param.name.text == *name)
+                else {
+                    // A scalar role coordinate need not be a theory parameter.
+                    continue;
+                };
+                let domain = fixed
+                    .get(name)
+                    .map(|v| (v, v))
+                    .or_else(|| param.bounds.as_ref().map(|(lo, hi)| (lo, hi)));
+                if !domain.is_some_and(|(lo, hi)| {
+                    plumb_evaluate::consistency::matches_domain(program, &binding.value, lo, hi)
+                }) {
+                    return Err(vec![Diagnostic::syntax_error(
+                        Code::UnexpectedToken,
+                        binding.name.span,
+                        format!(
+                            "named check `{}` binds `{name}` to a different domain from the audit of `{}`",
+                            compare.name, theory.name
+                        ),
+                        "Use the same fixed value or declared box, or leave this parameter unbound in the named check.",
+                    )]);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn finish(
@@ -1897,6 +2045,14 @@ fn withhold_partial_witness(finding: &mut Finding) {
     finding
         .measures
         .retain(|key, _| !key.starts_with("witness."));
+}
+
+pub(super) fn records_assignment(source: &Finding, other: &Finding) -> bool {
+    other
+        .measures
+        .iter()
+        .filter(|(key, _)| key.starts_with("witness."))
+        .all(|(key, value)| source.measures.get(key) == Some(value))
 }
 
 fn unresolved_gate(id: String, checker: &str, detail: &str) -> Finding {

@@ -2,7 +2,8 @@ use plumb::check::{
     MemoryStore, Report, audit_with_modules, check_with_modules, parity_point_with_modules,
 };
 use plumb::domain::{
-    AdmissionStatus, AuditStatus, ExecutionState, LimitMetric, RefusalReason, StudyLimit,
+    AdmissionStatus, AuditStatus, EmpiricalResult, ExecutionState, LimitMetric, RefusalReason,
+    StudyLimit,
 };
 use plumb::evaluate::num::{Q, q_canonical, q_from_str, q_int};
 use plumb::evidence::{ReceiptMetadata, build_receipt};
@@ -645,6 +646,58 @@ fn linked_scopes_need_one_witness_and_refuse_unknown_or_cyclic_links() {
             report.diagnostics.iter().any(|d| d.code == code),
             "{:?}",
             report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn named_controls_gate_the_scope_without_testing_the_candidate() {
+    let library = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+theory control { predict r = 0 }
+compare reference_check: a ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { check reference_check }
+"#;
+    let proposal = "theory proposal extends control { predict r = 10 predict s = 6 }";
+    for (prediction, result, verdict) in [
+        ("0", "compared", AuditStatus::Unresolved),
+        ("10", "conflict", AuditStatus::Contradicted),
+    ] {
+        let library = library.replace("predict r = 0", &format!("predict r = {prediction}"));
+        let report = run(&library, proposal);
+        assert_eq!(status(&report), verdict);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        assert_eq!(
+            report.findings["reference_check"].disposition.class_key(),
+            result
+        );
+        assert_eq!(
+            summary.conflicts.contains(&"reference_check".to_owned()),
+            result == "conflict"
+        );
+
+        let mixed = library.replace(
+            "check reference_check",
+            "check reference_check check trial: b accept chi2 <= 1",
+        );
+        let pass = run(&mixed, proposal);
+        assert_eq!(
+            pass.audit_summary.unwrap().empirical,
+            if prediction == "0" {
+                EmpiricalResult::Agreement
+            } else {
+                EmpiricalResult::Undetermined
+            }
+        );
+        let miss = run(&mixed, &proposal.replace("predict s = 6", "predict s = 0"));
+        assert_eq!(
+            miss.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
         );
     }
 }

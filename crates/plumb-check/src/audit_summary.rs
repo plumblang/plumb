@@ -1244,6 +1244,7 @@ pub(super) fn summarize(
     };
     let complexity = price(scope, baseline, primary_free_parameters);
     let mut assessed = Vec::new();
+    let mut candidate = BTreeSet::new();
     let mut limits = Vec::new();
     for member in p.active_scopes() {
         let primary = member.name == scope.name;
@@ -1263,6 +1264,11 @@ pub(super) fn summarize(
         for entry in &member.entries {
             if let Some(id) = member.obligation_id(&entry.node) {
                 assessed.push(&findings[&id]);
+                if matches!(entry.node, ScopeEntry::AuditBlock { .. })
+                    || p.compares.get(&id).is_some_and(|cmp| audit.selects(p, cmp))
+                {
+                    candidate.insert(id);
+                }
             } else if let ScopeEntry::Policy(policy) = &entry.node {
                 let (metric, maximum, actual) = match policy {
                     ScopePolicy::Price(max) => (LimitMetric::Price, *max, own_complexity.price),
@@ -1282,7 +1288,21 @@ pub(super) fn summarize(
             }
         }
         for gate in ["global_joint", "q_dmap", "shared_witness"] {
-            assessed.extend(findings.get(&member.block_id(gate)));
+            if let Some(finding) = findings.get(&member.block_id(gate)) {
+                candidate.insert(finding.obligation_id.clone());
+                assessed.push(finding);
+            }
+        }
+    }
+    for id in candidate
+        .iter()
+        .filter(|id| p.audit_obligation_scopes.contains_key(*id))
+    {
+        if !added.is_empty()
+            && let Some(Ok(plan)) = compare_plan(p, Some(program), &p.compares[id])
+        {
+            mentioned.extend(plan.parameters_read());
+            read.extend(plan_effective_parameters(program, theory, &plan));
         }
     }
     let mut unused: BTreeSet<_> = added
@@ -1322,8 +1342,9 @@ pub(super) fn summarize(
         }
     }
     let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
-    let observed = evidence::Evidence::assess(&assessed, has_joint_excluded);
-    let tested_domain = evidence::tested_domain(audit, p, &free, findings, observed.empirical);
+    let observed = evidence::Evidence::assess(&assessed, &candidate, has_joint_excluded);
+    let tested_domain =
+        evidence::tested_domain(audit, p, &free, &candidate, findings, observed.empirical);
     let (predictive_surplus, accommodation) = surplus::assess(
         observed.empirical,
         program,
@@ -1332,15 +1353,7 @@ pub(super) fn summarize(
         baselines().map(|base| (base, added_parameters(Some(base)))),
         |base| baseline_conflict_core(program, routed, scope, base, findings, memo),
     );
-    let unused = !unused_parameters.is_empty()
-        && assessed.iter().any(|f| {
-            matches!(
-                f.disposition,
-                Disposition::Evaluated {
-                    outcome: Outcome::Compared { .. } | Outcome::SystematicsLimited { .. }
-                }
-            )
-        });
+    let unused = !unused_parameters.is_empty() && observed.compared;
     let (status, secondary_statuses) = observed.statuses(
         unused,
         accommodation.is_some(),

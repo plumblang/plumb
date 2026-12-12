@@ -1,4 +1,5 @@
-use super::{Audit, scope_blocks};
+use super::Audit;
+use crate::audit::records_assignment;
 use plumb_domain::{
     AuditStatus, AuditUncertainty, Degeneracy, Disposition, DomainKind, EmpiricalResult,
     EvidenceMethod, Finding, NextAction, Outcome, ParameterBounds, RefusalReason, ScopeCoverage,
@@ -10,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Evidence {
     pub empirical: EmpiricalResult,
+    pub compared: bool,
     pub coverage: ScopeCoverage,
     pub conflicts: Vec<String>,
     pub uncertainty: AuditUncertainty,
@@ -17,7 +19,11 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-    pub fn assess(assessed: &[&Finding], joint_excluded: bool) -> Self {
+    pub fn assess(
+        assessed: &[&Finding],
+        candidate: &BTreeSet<String>,
+        joint_excluded: bool,
+    ) -> Self {
         let mut complete = !assessed.is_empty() && !joint_excluded;
         let mut conflicts = BTreeSet::new();
         let mut uncertainty = AuditUncertainty::default();
@@ -31,11 +37,14 @@ impl Evidence {
                 complete = false;
                 continue;
             };
+            // Controls remain required, but a control alone cannot test the selected theory.
+            let selected = candidate.contains(id);
             match outcome {
-                Outcome::Compared { .. } => compared = true,
+                Outcome::Compared { .. } => compared |= selected,
                 Outcome::ConditionalResult { .. } => {}
                 Outcome::Conflict { method, .. } => {
-                    statistical_conflict |= *method == EvidenceMethod::StatisticalComparison;
+                    statistical_conflict |=
+                        selected && *method == EvidenceMethod::StatisticalComparison;
                     conflicts.insert(id.clone());
                 }
                 Outcome::SystematicsLimited {
@@ -51,7 +60,7 @@ impl Evidence {
                         },
                     );
                     feasible &= *evidence == SystematicsEvidence::FeasibleWitness;
-                    compared = true;
+                    compared |= selected;
                 }
                 Outcome::NonIdentifiable { direction, .. } => {
                     non_identifiable.insert(id.clone(), direction.clone());
@@ -76,6 +85,7 @@ impl Evidence {
         };
         Self {
             empirical,
+            compared,
             coverage: if complete {
                 ScopeCoverage::Complete
             } else {
@@ -223,6 +233,7 @@ pub(super) fn tested_domain(
     audit: &Audit<'_>,
     p: &ResolvedProgram,
     free: &BTreeSet<&str>,
+    candidate: &BTreeSet<String>,
     findings: &BTreeMap<String, Finding>,
     empirical: EmpiricalResult,
 ) -> TestedDomain {
@@ -235,7 +246,11 @@ pub(super) fn tested_domain(
     } else {
         DomainKind::DeclaredDomain
     };
-    let blocks = p.active_scopes().flat_map(scope_blocks).collect::<Vec<_>>();
+    let blocks = candidate
+        .iter()
+        .filter(|id| p.compares.contains_key(*id))
+        .cloned()
+        .collect::<Vec<_>>();
     let mut singletons = BTreeMap::new();
     let mut profiled = BTreeMap::new();
     let mut whole_box = BTreeMap::new();
@@ -276,28 +291,42 @@ pub(super) fn tested_domain(
     let scope = &p.scopes[audit.scope];
     let witness_obligation = (empirical == EmpiricalResult::Agreement)
         .then(|| {
-            let shared = scope.block_id("shared_witness");
-            let joint = scope.block_id("global_joint");
-            if findings.contains_key(&shared) {
-                Some(shared)
-            } else if findings
-                .get(&joint)
-                .is_some_and(|f| f.measures.contains_key("joint.blocks"))
-            {
-                Some(joint)
-            } else {
-                blocks
-                    .into_iter()
-                    .find(|id| p.compares[id].method.name.text != "exclusion_contour")
+            // A joint fit supersedes its components, but never includes the named comparisons.
+            let joint = ["shared_witness", "global_joint"]
+                .map(|gate| scope.block_id(gate))
+                .into_iter()
+                .find(|id| {
+                    findings
+                        .get(id)
+                        .is_some_and(|f| f.measures.contains_key("joint.blocks"))
+                });
+            let mut sources = Vec::new();
+            if let Some(id) = &joint {
+                sources.push(id);
             }
+            sources.extend(blocks.iter().filter(|id| {
+                p.compares[*id].method.name.text != "exclusion_contour"
+                    && (joint.is_none() || p.audit_obligation_scopes.contains_key(*id))
+            }));
+            // Independent checks may use different coordinates, or update different parts of a seed.
+            // Only point to a finding that actually records the common assignment.
+            sources
+                .iter()
+                .copied()
+                .find(|id| {
+                    let source = &findings[*id];
+                    joint.as_ref().is_none_or(|joint| joint == *id)
+                        && source
+                            .measures
+                            .keys()
+                            .any(|key| key.starts_with("witness."))
+                        && sources
+                            .iter()
+                            .all(|other| records_assignment(source, &findings[*other]))
+                })
+                .cloned()
         })
-        .flatten()
-        .filter(|id| {
-            findings[id]
-                .measures
-                .keys()
-                .any(|key| key.starts_with("witness."))
-        });
+        .flatten();
     TestedDomain {
         kind,
         theory: theory.name.clone(),

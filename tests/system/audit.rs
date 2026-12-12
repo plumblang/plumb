@@ -2625,6 +2625,169 @@ theory proposal {
 }
 
 #[test]
+fn named_checks_use_the_selected_fixed_point_and_search_seed() {
+    let library = r#"
+role signal
+measurement a: signal = 0 +- 1
+theory proposal { x in [-10,10] predict signal = x }
+compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen { check probe }
+"#;
+    let f = Fixture::new(library, "");
+    let path = f.dir.path().join("point.json");
+    let point = path.to_str().unwrap();
+    let fixed = ["--fix", point];
+    let seed = ["--witness", point];
+    fs::write(&path, r#"{"x":"6"}"#).unwrap();
+    let miss = f.report(&fixed);
+    let summary = miss.audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+    assert_eq!(summary.next_action, plumb::domain::NextAction::ReviewPoint);
+    let measures = &miss.findings["probe"].measures;
+    assert_eq!(measures["at.x.fixed"], "6");
+    assert_eq!(measures["chi2_min"].as_interval().unwrap().lo, "36");
+    assert!(!measures.contains_key("witness.x"));
+    assert_eq!(
+        f.audit(&["--fix", point, "--deny", "empirical_conflict"])
+            .status
+            .code(),
+        Some(1)
+    );
+    let fallback = f.report(&seed);
+    assert_eq!(fallback.findings["probe"].measures["witness.x"], "0");
+    let domain = fallback.audit_summary.unwrap().tested_domain;
+    assert_eq!(domain.kind, DomainKind::DeclaredDomain);
+    assert_eq!(domain.witness_obligation.as_deref(), Some("probe"));
+    assert_eq!(domain.profiled["x"].lo, "-10");
+    assert!(domain.unprobed.is_empty());
+    fs::write(&path, r#"{"x":"1/2"}"#).unwrap();
+    assert_eq!(
+        f.report(&seed).findings["probe"].measures["witness.x"],
+        "1/2"
+    );
+    fs::write(&path, r#"{"x":"0"}"#).unwrap();
+    assert_eq!(
+        f.report(&fixed).audit_summary.unwrap().status,
+        AuditStatus::Consistent
+    );
+    fs::write(&path, r#"{"x":"6 m"}"#).unwrap();
+    f.refuses(&fixed, "P0301");
+    f.refuses(&seed, "P0301");
+}
+
+#[test]
+fn a_named_point_or_subbox_cannot_stand_in_for_the_audited_domain() {
+    let check = |binding: &str, method: &str| {
+        Fixture::new(
+            &format!(
+                r#"
+role signal: m
+measurement a: signal = 0 +- 1 m
+theory proposal {{ x in [-10,10] m predict signal = x }}
+compare probe: a ~ proposal {binding} accept chi2 <= 1 by {method}
+scope frozen {{ check probe }}
+"#
+            ),
+            "",
+        )
+    };
+    for method in ["consistency_graph", "bounded_gaussian", "gaussian_ldlt"] {
+        let f = check("at x = 0.006 km", method);
+        f.refuses(&[], "different domain");
+        let path = f.dir.path().join("fixed.json");
+        let fixed = ["--fix", path.to_str().unwrap()];
+        fs::write(&path, r#"{"x":"6 m"}"#).unwrap();
+        assert_eq!(
+            f.report(&fixed).audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+        fs::write(&path, r#"{"x":"0 m"}"#).unwrap();
+        f.refuses(&fixed, "different domain");
+        let implicit = check("", method);
+        assert_eq!(
+            implicit.report(&fixed).audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+    }
+    for binding in ["at x = 0 m", "at x in [5,10] m", "at x in [-20,20] m"] {
+        check(binding, "consistency_graph").refuses(&[], "different domain");
+    }
+    let same = check("at x in [-0.01,0.01] km", "consistency_graph");
+    assert_eq!(
+        same.report(&[]).audit_summary.unwrap().status,
+        AuditStatus::Consistent
+    );
+    let exact = Fixture::new(
+        "role r\nmeasurement a: r = 0 +- 1\ntheory proposal { x in [0,1] predict r = 0 }\ncompare probe: a ~ proposal accept chi2 <= 1 by gaussian_ldlt\nscope frozen { check probe }",
+        "",
+    );
+    let path = exact.dir.path().join("seed.json");
+    let seed = ["--witness", path.to_str().unwrap()];
+    fs::write(&path, r#"{"x":"1"}"#).unwrap();
+    assert_eq!(
+        exact.report(&seed).audit_summary.unwrap().empirical,
+        EmpiricalResult::Agreement
+    );
+    fs::write(&path, r#"{"x":"2"}"#).unwrap();
+    exact.refuses(&seed, "declared box");
+}
+
+#[test]
+fn named_experiments_bind_the_referees_named_checks() {
+    let f = Fixture::new(
+        r#"
+role signal
+measurement a: signal = 0 +- 1
+theory proposal { x in [-10,10] predict signal = x }
+compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen { check probe }
+"#,
+        r#"
+audit box_test: proposal against frozen { free x }
+audit at_zero: proposal against frozen { fix x = 0 }
+audit at_six: proposal against frozen { fix x = 6 }
+audit wrong: proposal against frozen { fix x = 6 m }
+"#,
+    );
+    let run = |case| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("audit")
+            .arg(&f.target)
+            .arg("--std")
+            .arg(&f.std)
+            .args(["--case", case, "--json"])
+            .output()
+            .unwrap()
+    };
+    for (case, empirical, fixed) in [
+        ("at_zero", EmpiricalResult::Agreement, Some("0")),
+        ("at_six", EmpiricalResult::Conflict, Some("6")),
+        ("box_test", EmpiricalResult::Agreement, None),
+        ("at_zero", EmpiricalResult::Agreement, Some("0")),
+    ] {
+        let out = run(case);
+        assert!(out.status.success(), "{out:?}");
+        let report: Report = serde_json::from_slice(&out.stdout).unwrap();
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, empirical);
+        assert_eq!(summary.experiment.unwrap().name, case);
+        assert_eq!(
+            summary.tested_domain.fixed.get("x").map(String::as_str),
+            fixed
+        );
+        assert_eq!(
+            report.findings["probe"]
+                .measures
+                .get("at.x.fixed")
+                .map(ToString::to_string)
+                .as_deref(),
+            fixed
+        );
+    }
+    super::assert_cli_refused(run("wrong"), "P0301");
+}
+
+#[test]
 fn failed_proof_or_missing_comparison_is_not_an_empirical_conflict_or_agreement() {
     let candidate = "theory proposal { predict signal = 0 }";
     for (proof, expected) in [

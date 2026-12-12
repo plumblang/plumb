@@ -987,13 +987,7 @@ fn check_witness_values_and_bounds(
                 return Err(diagnostics);
             }
         }
-        let point = if audit.mode == AuditMode::Parity {
-            witness
-        } else {
-            fixed
-        };
-        plumb_evaluate::consistency::check_parameter_bounds(elaborated, audit.theory, point)
-            .map_err(|diag| vec![*diag])?;
+        audit.check_domain(elaborated, fixed, witness)?;
     }
     Ok(())
 }
