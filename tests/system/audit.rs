@@ -1861,6 +1861,8 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
     assert_eq!(result.findings[key].disposition.class_key(), "compared");
 }
 
+mod surplus;
+
 const SURPLUS_LIBRARY: &str = r#"
 assumption calibration.sn_universality : CalibrationAndInstrument
 role local.h0 : Dimensionless

@@ -10,17 +10,21 @@ use plumb_domain::{
     AuditSummary, Complexity, Disposition, Finding, LimitMetric, Outcome, StudyAdmission,
     StudyLimit, SystematicsEvidence,
 };
-use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
+use plumb_evaluate::claims::collect_non_structural_terms;
 use plumb_evaluate::compare::{
     ComparisonMemo, ConstVal, Factors, LiteralSite, box_narrowed, conditioning_premises,
     eval_const_expr, literal_site,
 };
-use plumb_evaluate::consistency::{free_parameters, theory_parameter_ranges};
+use plumb_evaluate::consistency::{
+    free_parameters,
+    readers::{ReaderDomain, Reads},
+    theory_parameter_ranges,
+};
 use plumb_evaluate::graph::{Lexical, Node, Target, resolve};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::roles::{
-    Owner, Plan, bridges_of, compare_plan, has_authority, has_theory_authority,
-    routing_rule_grants, surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
+    bridges_of, compare_plan, has_authority, has_theory_authority, routing_rule_grants,
+    surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
 };
 use plumb_syntax::ast::{
     BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
@@ -583,40 +587,6 @@ fn numeric_literals(
     count.max(normal_terms.len()) + pricer.where_literals
 }
 
-fn plan_effective_parameters(
-    program: &ElaboratedProgram,
-    theory: &ResolvedTheory,
-    plan: &Plan<'_>,
-) -> BTreeSet<String> {
-    let p = &program.resolved;
-    let ranges = theory_parameter_ranges(program, theory);
-    let mut read = BTreeSet::new();
-    let mut fallback = false;
-    for owner in plan.owners() {
-        let Owner::Bridge(_) = owner else {
-            continue;
-        };
-        for arm in plan.arms_of(owner) {
-            for locals in plan.arm_locals(arm) {
-                match effective_parameters(
-                    p,
-                    &theory.name,
-                    &arm.body,
-                    locals.into_iter().map(str::to_owned),
-                    &ranges,
-                ) {
-                    Some(used) => read.extend(used),
-                    None => fallback = true,
-                }
-            }
-        }
-    }
-    if fallback {
-        read.extend(plan.parameters_read().into_iter().map(str::to_owned));
-    }
-    read
-}
-
 #[derive(Default)]
 struct CoreMembership {
     proved: BTreeSet<String>,
@@ -1025,8 +995,11 @@ pub(super) fn summarize(
             .filter(|member| member.name != scope.name)
             .flat_map(|member| added_parameters(scope_baseline(p, member))),
     );
-    let mut read = BTreeSet::new();
-    let mut mentioned = BTreeSet::new();
+    let domain = (!added.is_empty())
+        .then(|| ReaderDomain::new(program, theory))
+        .flatten();
+    let readers = surplus::Readers::collect(program, routed, domain.as_ref(), memo, &added);
+    let mentioned = &readers.mentioned;
     let withdrawals: BTreeSet<_> = p
         .theory_chain(theory)
         .into_iter()
@@ -1122,7 +1095,7 @@ pub(super) fn summarize(
             (base.name.clone(), (replay, replayed, routes))
         })
         .collect();
-    let mut grants = |scope: &ResolvedScope, t: &ResolvedTheory, selected: bool| {
+    let grants = |scope: &ResolvedScope, t: &ResolvedTheory, selected: bool| {
         let mut grants = BTreeSet::new();
         let mut candidate = BTreeSet::new();
         let routing: BTreeSet<_> = scope_blocks(scope)
@@ -1175,16 +1148,6 @@ pub(super) fn summarize(
                 (program, &unplayed, None)
             };
             let plan = compare_plan(&pricing_program.resolved, Some(pricing_program), compare);
-            if let Some(Ok(plan)) = &plan
-                && selected
-                && !added.is_empty()
-            {
-                let parameters = plan.parameters_read();
-                mentioned.extend(parameters.iter().copied());
-                if !added.is_disjoint(&parameters) {
-                    read.extend(plan_effective_parameters(pricing_program, t, plan));
-                }
-            }
             let with_proofs = proof_findings.map_or_else(
                 || std::borrow::Cow::Borrowed(compare),
                 |findings| super::with_discharged_premises(pricing_program, compare, findings),
@@ -1216,7 +1179,7 @@ pub(super) fn summarize(
         (grants, candidate.len())
     };
     let numeric_literals = numeric_literals(program, theory, &free);
-    let mut price = |scope: &ResolvedScope, baseline: Option<&ResolvedTheory>, free_parameters| {
+    let price = |scope: &ResolvedScope, baseline: Option<&ResolvedTheory>, free_parameters| {
         let (current, candidate_assumptions) = grants(scope, theory, true);
         let relaxed = |t: &ResolvedTheory| {
             t.relaxed
@@ -1313,11 +1276,11 @@ pub(super) fn summarize(
     let mut unused: BTreeSet<_> = added
         .iter()
         .copied()
-        .filter(|name| !read.contains(*name))
+        .filter(|name| !readers.may_read(name))
         .collect();
     // A parameter measured by a different frozen scope may be absent from this probe.
     // A knob mentioned here but cancelled algebraically still counts as unused.
-    if unused.iter().any(|name| !mentioned.contains(name))
+    if unused.iter().any(|name| !mentioned.contains(*name))
         && baselines().any(|base| common_ancestor(base).is_some())
         && let Some(template) = p
             .active_scopes()
@@ -1332,16 +1295,26 @@ pub(super) fn summarize(
                 let ScopeEntry::AuditBlock { observed, .. } = &entry.node else {
                     continue;
                 };
-                let mut compare = template.clone();
-                compare.observed.clone_from(observed);
-                if let Some(Ok(plan)) = compare_plan(p, Some(program), &compare)
-                    && plan
-                        .parameters_read()
-                        .iter()
-                        .any(|n| unused.contains(n) && !mentioned.contains(n))
-                {
-                    let measured = plan_effective_parameters(program, theory, &plan);
-                    unused.retain(|n| mentioned.contains(n) || !measured.contains(*n));
+                for path in observed {
+                    if unused.iter().all(|n| mentioned.contains(*n)) {
+                        break;
+                    }
+                    let mut compare = template.clone();
+                    compare.observed = vec![path.clone()];
+                    if let Some(Ok(plan)) = compare_plan(p, Some(program), &compare) {
+                        let reads = Reads::for_observation(
+                            program,
+                            &plan,
+                            &compare,
+                            memo,
+                            domain.as_ref(),
+                            &unused,
+                        );
+                        unused.retain(|n| {
+                            mentioned.contains(*n)
+                                || (!reads.confirmed.contains(*n) && !reads.uncertain.contains(*n))
+                        });
+                    }
                 }
             }
         }
@@ -1353,8 +1326,7 @@ pub(super) fn summarize(
     let (predictive_surplus, accommodation) = surplus::assess(
         observed.empirical,
         program,
-        routed,
-        theory,
+        &readers,
         baselines().map(|base| (base, added_parameters(Some(base)))),
         |base| baseline_conflict_core(program, routed, scope, base, findings, memo),
     );

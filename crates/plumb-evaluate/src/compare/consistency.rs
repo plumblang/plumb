@@ -1,6 +1,8 @@
 #[doc(hidden)]
 pub mod ellipsoid;
 mod proposal;
+#[doc(hidden)]
+pub mod readers;
 mod taylor;
 use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{

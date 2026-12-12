@@ -73,6 +73,7 @@ pub struct ComparisonMemo<'a> {
     pub certificates: &'a CertificateSession<'a>,
     integrals: consistency::IntegralMemo,
     selected_parameters: RefCell<BTreeMap<String, BTreeSet<String>>>,
+    reader_rows: RefCell<consistency::readers::SelectedRows>,
     routing_only: RefCell<BTreeSet<String>>,
 }
 
@@ -83,6 +84,7 @@ impl<'a> ComparisonMemo<'a> {
             certificates,
             integrals: Default::default(),
             selected_parameters: Default::default(),
+            reader_rows: Default::default(),
             routing_only: Default::default(),
         }
     }
@@ -122,6 +124,13 @@ impl<'a> ComparisonMemo<'a> {
     ) {
         if kernel.p.audit_scope.is_none() {
             return;
+        }
+        if kernel.p.is_scope_block(&kernel.cmp.name)
+            && let Some(theory) = plan.theory
+        {
+            self.reader_rows
+                .borrow_mut()
+                .record(&kernel.cmp.name, theory, runs);
         }
         // One obligation may be evaluated jointly and then once per named cut.
         let mut by_comparison = self.selected_parameters.borrow_mut();
@@ -225,16 +234,8 @@ fn evaluate_with_kernel(
 ) -> Finding {
     let planned = compare_plan(&program.resolved, Some(program), compare);
     let mut kernel = Kernel {
-        memo,
-        factors,
-        prog: program,
-        p: &program.resolved,
-        cmp: compare,
         evidence,
-        measures: BTreeMap::new(),
-        assumption_hitting_sets: None,
-        bridge_id: None,
-        evaluated_model: None,
+        ..Kernel::for_plan(program, compare, memo, factors)
     };
     let result = run(&mut kernel, &planned);
     if matches!(
@@ -1113,27 +1114,34 @@ fn rule_domains(
     if !rule_validity::needed(plan) {
         return Ok(());
     }
-    let kernel = Kernel {
-        factors: &Factors::new(),
-        memo: &CertificateSession::default(),
-        prog: program,
-        p: &program.resolved,
-        cmp: compare,
-        evidence: ComparisonEvidence {
-            blocks: &[],
-            findings: None,
-            proved_premises: &[],
-        },
-        measures: BTreeMap::new(),
-        assumption_hitting_sets: None,
-        bridge_id: None,
-        evaluated_model: None,
-    };
+    let certificates = CertificateSession::default();
+    let factors = Factors::new();
+    let kernel = Kernel::for_plan(program, compare, &certificates, &factors);
     let ctx = kernel.context_over(Some(plan), true)?;
     rule_validity::check_roles(&ctx, compare, plan, roles)
 }
 
 impl<'a> Kernel<'a> {
+    fn for_plan(
+        program: &'a ElaboratedProgram,
+        compare: &'a ResolvedCompare,
+        memo: &'a CertificateSession<'a>,
+        factors: &'a Factors,
+    ) -> Self {
+        Self {
+            factors,
+            memo,
+            prog: program,
+            p: &program.resolved,
+            cmp: compare,
+            evidence: ComparisonEvidence::default(),
+            measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
+            bridge_id: None,
+            evaluated_model: None,
+        }
+    }
+
     fn forward_observations(
         &mut self,
         ctx: &Ctx<'_>,

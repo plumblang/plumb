@@ -101,7 +101,7 @@ pub(super) fn eval_calculus<T: Field>(
     calculus_value(&term, &lookup, ev)
 }
 
-fn calculus_value<T: Field>(
+pub(super) fn calculus_value<T: Field>(
     e: &crate::claims::Scalar,
     lookup: &impl Fn(&str) -> EvalResult<Option<T>>,
     ev: &Ev<'_>,

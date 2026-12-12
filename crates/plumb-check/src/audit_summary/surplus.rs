@@ -1,30 +1,37 @@
-use super::{
-    CoreMembership, Routed, baseline_block, block, plan_effective_parameters, scope_blocks,
-};
+use super::{CoreMembership, Routed, baseline_block, block, scope_blocks};
 use plumb_domain::{
     Accommodation, BaselineAssessment, EmpiricalResult, PredictiveSurplus, SurplusStatus,
 };
+use plumb_evaluate::compare::ComparisonMemo;
+use plumb_evaluate::consistency::readers::{ReaderDomain, Reads};
 use plumb_evaluate::{ledger::collect_compare_ledger, roles::compare_plan};
 use plumb_syntax::ast::Path;
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedTheory};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-struct Readers<'a> {
+pub(super) struct Readers<'a> {
     by_parameter: BTreeMap<String, BTreeSet<String>>,
-    unverified: BTreeSet<String>,
+    uncertain: BTreeMap<String, BTreeSet<String>>,
+    unplanned: BTreeSet<String>,
+    pub(super) mentioned: BTreeSet<String>,
     paths: BTreeMap<String, &'a Path>,
     template: Option<&'a ResolvedCompare>,
 }
 
 impl<'a> Readers<'a> {
-    fn collect(
+    pub(super) fn collect(
         program: &'a ElaboratedProgram,
         routed: &'a Routed,
-        theory: &ResolvedTheory,
+        domain: Option<&ReaderDomain>,
+        memo: &ComparisonMemo<'_>,
+        added: &BTreeSet<&str>,
     ) -> Self {
         let p = &program.resolved;
         let mut readers = Self::default();
+        if added.is_empty() {
+            return readers;
+        }
         for id in p.active_scopes().flat_map(scope_blocks) {
             let block = block(p, routed, &id);
             readers.template.get_or_insert(block);
@@ -34,12 +41,21 @@ impl<'a> Readers<'a> {
                 let mut single = block.clone();
                 single.observed = vec![observed.clone()];
                 let Some(Ok(plan)) = compare_plan(p, Some(program), &single) else {
-                    readers.unverified.insert(name);
+                    readers.unplanned.insert(name);
                     continue;
                 };
-                for parameter in plan_effective_parameters(program, theory, &plan) {
+                let reads = Reads::for_observation(program, &plan, &single, memo, domain, added);
+                readers.mentioned.extend(reads.mentioned);
+                for parameter in reads.confirmed {
                     readers
                         .by_parameter
+                        .entry(parameter)
+                        .or_default()
+                        .insert(name.clone());
+                }
+                for parameter in reads.uncertain {
+                    readers
+                        .uncertain
                         .entry(parameter)
                         .or_default()
                         .insert(name.clone());
@@ -47,6 +63,10 @@ impl<'a> Readers<'a> {
             }
         }
         readers
+    }
+
+    pub(super) fn may_read(&self, name: &str) -> bool {
+        self.by_parameter.contains_key(name) || self.uncertain.contains_key(name)
     }
 
     fn against(
@@ -65,9 +85,7 @@ impl<'a> Readers<'a> {
                 )
             })
             .collect();
-        let active = readers
-            .values()
-            .any(|observations| !observations.is_empty());
+        let active = readers.keys().any(|name| self.may_read(name));
         let core = if active {
             refit()
         } else {
@@ -76,14 +94,20 @@ impl<'a> Readers<'a> {
         let mut accommodated_parameters = BTreeSet::new();
         let mut inconclusive_parameters = BTreeSet::new();
         let mut touched = BTreeSet::new();
+        let mut unverified_observations = self.unplanned.clone();
         for (parameter, observations) in &readers {
+            let uncertain = self.uncertain.get(parameter);
+            unverified_observations.extend(uncertain.into_iter().flatten().cloned());
             if !observations.is_empty()
                 && observations.is_subset(&core.proved)
-                && self.unverified.is_subset(&core.proved)
+                && self.unplanned.is_subset(&core.proved)
+                && uncertain.is_none_or(|possible| possible.is_subset(&core.proved))
             {
                 accommodated_parameters.insert(parameter.clone());
                 touched.extend(observations.iter().cloned());
-            } else if (!observations.is_empty() || !self.unverified.is_empty())
+            } else if (!observations.is_empty()
+                || !self.unplanned.is_empty()
+                || uncertain.is_some())
                 && observations
                     .iter()
                     .all(|name| core.proved.contains(name) || core.possible.contains(name))
@@ -122,7 +146,7 @@ impl<'a> Readers<'a> {
         BaselineAssessment {
             status,
             readers,
-            unverified_observations: self.unverified.clone(),
+            unverified_observations,
             possible_core: core.possible.difference(&core.proved).cloned().collect(),
             conflict_core: core.proved,
             accommodated_parameters,
@@ -135,8 +159,7 @@ impl<'a> Readers<'a> {
 pub(super) fn assess<'a>(
     empirical: EmpiricalResult,
     program: &ElaboratedProgram,
-    routed: &Routed,
-    theory: &ResolvedTheory,
+    readers: &Readers<'_>,
     baselines: impl Iterator<Item = (&'a ResolvedTheory, BTreeSet<&'a str>)>,
     refit: impl Fn(&ResolvedTheory) -> CoreMembership,
 ) -> (PredictiveSurplus, Option<Accommodation>) {
@@ -148,7 +171,6 @@ pub(super) fn assess<'a>(
         return (assessment, None);
     }
     assessment.status = SurplusStatus::NoBaseline;
-    let mut readers = None;
     let mut parameters = BTreeSet::new();
     let mut conflict_core = BTreeSet::new();
     let mut relabeled_assumptions = BTreeSet::new();
@@ -156,13 +178,7 @@ pub(super) fn assess<'a>(
         if assessment.baselines.contains_key(&baseline.name) {
             continue;
         }
-        let empty = Readers::default();
-        let active = if added.is_empty() {
-            &empty
-        } else {
-            readers.get_or_insert_with(|| Readers::collect(program, routed, theory))
-        };
-        let result = active.against(program, baseline, added, || refit(baseline));
+        let result = readers.against(program, baseline, added, || refit(baseline));
         if !result.accommodated_parameters.is_empty() {
             parameters.extend(result.accommodated_parameters.iter().cloned());
             conflict_core.extend(result.conflict_core.iter().cloned());
