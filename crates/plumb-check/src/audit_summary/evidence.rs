@@ -1,7 +1,7 @@
 use super::{Audit, scope_blocks};
 use plumb_domain::{
     AuditStatus, AuditUncertainty, Degeneracy, Disposition, DomainKind, EmpiricalResult,
-    EvidenceMethod, Finding, NextAction, Outcome, RefusalReason, ScopeCoverage,
+    EvidenceMethod, Finding, NextAction, Outcome, ParameterBounds, RefusalReason, ScopeCoverage,
     SystematicsAssessment, SystematicsEvidence, TestedDomain, UnassessedReason, UnresolvedReason,
 };
 use plumb_syntax::ir::ResolvedProgram;
@@ -257,7 +257,10 @@ pub(super) fn tested_domain(
                     };
                     bounds
                         .entry(name.clone())
-                        .or_insert_with(|| format!("[{}, {}]", expr_text(lo, 0), expr_text(hi, 0)));
+                        .or_insert_with(|| ParameterBounds {
+                            lo: expr_text(lo, 0),
+                            hi: expr_text(hi, 0),
+                        });
                 }
             }
             if !profiled.contains_key(name) && !whole_box.contains_key(name) {

@@ -97,6 +97,15 @@
     }
   },
   "$defs": {
+    "parameter_bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lo", "hi"],
+      "properties": {
+        "lo": {"type": "string", "minLength": 1},
+        "hi": {"type": "string", "minLength": 1}
+      }
+    },
     "name_set": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
     "systematics_evidence": {"enum": ["feasible_witness", "cutoff_crossing"]},
     "unresolved_reason": {"enum": ["bound_too_loose", "timeout", "work_limit", "optimizer_inconclusive", "insufficient_power"]},
@@ -221,8 +230,8 @@
             "theory": {"type": "string"},
             "fixed": {"type": "object", "additionalProperties": {"type": "string"}},
             "singletons": {"type": "object", "additionalProperties": {"type": "string"}},
-            "profiled": {"type": "object", "additionalProperties": {"type": "string"}},
-            "whole_box": {"type": "object", "additionalProperties": {"type": "string"}},
+            "profiled": {"type": "object", "additionalProperties": {"$ref": "#/$defs/parameter_bounds"}},
+            "whole_box": {"type": "object", "additionalProperties": {"$ref": "#/$defs/parameter_bounds"}},
             "unprobed": {"type": "array", "items": {"type": "string"}},
             "constraints": {"type": "array", "items": {"type": "string"}},
             "proposed_witness": {"type": "object", "additionalProperties": {"type": "string"}},

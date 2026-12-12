@@ -424,9 +424,11 @@ Read `audit_summary.tested_domain` to see what the audit actually tested.
 - `profiled` gives the boxes searched by the evaluated likelihood blocks.
   `whole_box` gives those checked by published contours. A coordinate can
   appear in both. `unprobed` lists remaining free coordinates with no
-  evaluated box check. A search box is the input domain. Inspect the
-  finding's `param.<name>.lo` and `.hi` measures for outer bounds on feasible
-  values. Those bounds can enclose points that fail the cuts.
+  evaluated box check. Each search box records its declared Plumb expressions
+  under `lo` and `hi`, including any units or names. For the resulting outer
+  bounds on feasible values, read the exact endpoints of
+  `measures["param.<name>"]` and the unit in `measures["param.<name>.unit"]`.
+  Even those bounds can enclose points that fail the cuts.
 - `proposed_witness` records the optional input. When a common assignment
   was verified and recorded, `witness_obligation` points to the finding in
   `body.findings`. Read its `measures["witness.<name>"]` and

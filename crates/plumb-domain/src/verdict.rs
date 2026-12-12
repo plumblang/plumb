@@ -483,14 +483,22 @@ impl NextAction {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ParameterBounds {
+    /// Declared Plumb expressions, which may contain units or reference constants.
+    pub lo: String,
+    pub hi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TestedDomain {
     pub kind: DomainKind,
     pub theory: String,
     /// External restrictions, kept separate from singleton theory declarations.
     pub fixed: BTreeMap<String, String>,
     pub singletons: BTreeMap<String, String>,
-    pub profiled: BTreeMap<String, String>,
-    pub whole_box: BTreeMap<String, String>,
+    pub profiled: BTreeMap<String, ParameterBounds>,
+    pub whole_box: BTreeMap<String, ParameterBounds>,
     pub unprobed: Vec<String>,
     pub constraints: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

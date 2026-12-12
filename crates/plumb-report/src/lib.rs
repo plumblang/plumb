@@ -20,14 +20,17 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
         "domain",
         &format!("{}  {}", domain.theory, domain.kind.as_str()),
     );
+    for (label, coordinates) in [("fixed", &domain.fixed), ("singletons", &domain.singletons)] {
+        for (name, value) in coordinates {
+            line(label, &format!("{name} = {value}"));
+        }
+    }
     for (label, coordinates) in [
-        ("fixed", &domain.fixed),
-        ("singletons", &domain.singletons),
         ("profiled", &domain.profiled),
         ("whole box", &domain.whole_box),
     ] {
         for (name, value) in coordinates {
-            line(label, &format!("{name} = {value}"));
+            line(label, &format!("{name} in [{}, {}]", value.lo, value.hi));
         }
     }
     if !domain.unprobed.is_empty() {

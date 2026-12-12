@@ -2511,7 +2511,7 @@ theory proposal {
     );
     assert_eq!(ok_summary.tested_domain.kind, DomainKind::FixedSlice);
     assert_eq!(ok_summary.tested_domain.profiled.len(), 1);
-    assert!(ok_summary.tested_domain.profiled["m0"].contains("mag"));
+    assert!(ok_summary.tested_domain.profiled["m0"].lo.contains("mag"));
     let ok_md = fs::read_to_string(ok_out.join("report.md")).unwrap();
     assert!(ok_md.contains("this fixed slice only"));
     assert!(ok_md.contains("verified assignment in frozen::global_joint"));
@@ -2858,6 +2858,7 @@ fn a_box_coordinate_in_a_domain_constraint_can_be_unused_by_the_observations() {
     assert_eq!(summary.status, AuditStatus::Unaffected);
     assert_eq!(summary.unused_parameters, ["z"]);
     assert_eq!(summary.tested_domain.constraints, ["z >= 0"]);
-    assert_eq!(summary.tested_domain.profiled["z"], "[0, 1]");
+    assert_eq!(summary.tested_domain.profiled["z"].lo, "0");
+    assert_eq!(summary.tested_domain.profiled["z"].hi, "1");
     assert!(summary.tested_domain.unprobed.is_empty());
 }

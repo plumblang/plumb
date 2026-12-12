@@ -23,7 +23,7 @@ pub use verdict::{
     AuditSummary, AuditUncertainty, BaselineAssessment, ComparisonRecord, ComparisonVerdict,
     Complexity, ConflictKind, CoverageMatrix, Degeneracy, Disposition, DomainKind, EmpiricalResult,
     EvidenceMethod, ExclusionReason, ExecutionState, Finding, LimitMetric, NextAction,
-    ObligationId, Outcome, PredictiveSurplus, PremiseAdmissibility, Receipt, RefusalReason,
-    ScopeCoverage, ScopeId, ScopeNote, StudyAdmission, StudyLimit, SurplusStatus,
+    ObligationId, Outcome, ParameterBounds, PredictiveSurplus, PremiseAdmissibility, Receipt,
+    RefusalReason, ScopeCoverage, ScopeId, ScopeNote, StudyAdmission, StudyLimit, SurplusStatus,
     SystematicsAssessment, SystematicsEvidence, TestedDomain, UnassessedReason, UnresolvedReason,
 };
