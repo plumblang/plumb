@@ -38,7 +38,7 @@ fn conus_upper_endpoint_includes_equality_and_tests_the_whole_band() {
         writeln!(
             src,
             "
-prediction band{center}: conus.runs_1_2_signal_events {{
+benchmark band{center}: conus.runs_1_2_signal_events {{
   value {center}
   bounded normalization: abs(delta) <= 3 along 1
   derived from benchmark.contour_probe
