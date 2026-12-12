@@ -1,3 +1,4 @@
+mod calibration;
 mod contours;
 mod controls;
 
@@ -2019,16 +2020,20 @@ impl Audit<'_> {
                 }
             }
         }
-        self.reconcile_fixes(program, findings, &mut named_inputs);
+        let calibration = calibration::check(program, &scopes, routed, findings, &named_inputs);
+        if calibration.shared.is_none() {
+            self.reconcile_fixes(program, findings, &mut named_inputs);
+        }
         let mut block_inputs = CheckInputs::default();
         if !named_inputs.is_empty() {
             for compare in &blocks {
                 add_inputs(&mut block_inputs, compare);
             }
         }
-        let mut control_joint = if scopes
-            .iter()
-            .all(|name| p.scopes[*name].q_dmap_limit().is_none())
+        let mut control_joint = if calibration.shared.is_none()
+            && scopes
+                .iter()
+                .all(|name| p.scopes[*name].q_dmap_limit().is_none())
         {
             self.reconcile_control(
                 program,
@@ -2211,6 +2216,11 @@ impl Audit<'_> {
                     "a coupled named check was evaluated outside the joint constraints",
                 ));
             }
+            if let Some(reuse) = calibration.local.get(name) {
+                joint = Some(reuse.refusal(joint_id.clone(), "global_joint", findings));
+                partition_complete = false;
+                incomplete_shared = true;
+            }
             if let Some(mut joint) = joint {
                 joint.assumptions.extend_from(&scope_premises);
                 if !endpoints.is_empty() {
@@ -2247,7 +2257,9 @@ impl Audit<'_> {
                 .filter(|id| p.compares.get(*id).is_some_and(|c| self.selects(p, c)))
                 .map(|id| &findings[id])
                 .collect();
-            let mut joint = if !shared.is_empty() {
+            let mut joint = if let Some(reuse) = &calibration.shared {
+                reuse.refusal(id, "shared_witness", findings)
+            } else if !shared.is_empty() {
                 let (mut joint, skipped) = if let Some(certified) = control_joint {
                     (certified, Vec::new())
                 } else {

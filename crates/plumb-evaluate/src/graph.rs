@@ -2802,8 +2802,21 @@ pub fn detect_circular_calibration<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> Option<String> {
+    let what = calibration_source(program, compare, &compare.observed)?;
+    Some(format!(
+        "the model side of `{}` reads {what}, which the observed side also measures",
+        compare.name
+    ))
+}
+
+/// Keep the prediction plan of `compare` while checking it against another block's data.
+pub fn calibration_source(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    data_paths: &[Path],
+) -> Option<String> {
     let mut observed = Leaves::new(program);
-    for path in &compare.observed {
+    for path in data_paths {
         observed.observable(&path.dotted(), |_| {});
     }
     let mut model = Leaves::new(program);
@@ -2816,7 +2829,7 @@ pub fn detect_circular_calibration<'p>(
                 .is_some_and(|o| o.layer != plumb_syntax::ast::Layer::Prediction))
     {
         let mut data = Leaves::stochastic(program);
-        for path in &compare.observed {
+        for path in data_paths {
             data.observable(&path.dotted(), |_| {});
         }
         let mut prediction = Leaves::stochastic(program);
@@ -2833,9 +2846,5 @@ pub fn detect_circular_calibration<'p>(
     } else {
         overlap(program, &model.out, &observed.out)
     }?;
-    let what = hit.detail;
-    Some(format!(
-        "the model side of `{}` reads {what}, which the observed side also measures",
-        compare.name
-    ))
+    Some(hit.detail)
 }
