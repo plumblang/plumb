@@ -317,3 +317,44 @@ fn a_product_projection_keeps_the_other_independent_input_fixed() {
     );
     assert!(summary.unused_parameters.is_empty());
 }
+
+#[test]
+fn boundary_witnesses_vary_only_the_requested_direction() {
+    let library = PAIR.replace("reference {", "reference { param y in [0,1]");
+    for term in [
+        "if y == 0 then x/6 else 0",
+        "if x == 6 then (if y == 0 then 1 else 0) else 0",
+        "if x*y != 0 then 0 else x/6",
+        "if y*x^2 == 0 then x/6 else 0",
+    ] {
+        for (restriction, live) in [
+            ("", true),
+            ("where 0 < x < 8", true),
+            ("where y > 0", false),
+        ] {
+            let proposal = format!(
+                "theory model extends reference {{ param x in [0,8] {restriction} override predict r = {term} override predict s = x }}"
+            );
+            let summary = audit(&library, &proposal, &[("x", "6"), ("y", "1")], &[]);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert!(
+                result.unverified_observations.is_empty(),
+                "{proposal} {result:?}"
+            );
+            assert_eq!(result.readers["x"].contains("a"), live, "{proposal}");
+            assert!(result.readers["x"].contains("b"));
+        }
+    }
+    let proposal = r#"
+theory model extends reference {
+    param x in [0,8]
+    override predict r = if y == 0 then 1 else (if x*x == 2 then 1 else 0)
+    override predict s = x
+}"#;
+    let summary = audit(&library, proposal, &[("x", "6"), ("y", "1")], &[]);
+    let result = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(result.status, SurplusStatus::Inconclusive);
+    assert_eq!(result.readers["x"], ["b".into()].into());
+    assert_eq!(result.unverified_observations, ["a".into()].into());
+}

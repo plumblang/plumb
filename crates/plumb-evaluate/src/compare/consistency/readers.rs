@@ -1,5 +1,6 @@
 //! Effective parameters of observation rows on the audit and comparison domains.
 mod constraints;
+mod guards;
 mod identity;
 
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
@@ -217,11 +218,6 @@ impl Coordinate {
             &(q_one() / &self.slope),
         )
     }
-}
-
-enum Guard {
-    Decided(bool),
-    Boundary(usize, Q),
 }
 
 pub struct ReaderDomain<'a> {
@@ -506,50 +502,6 @@ impl Slice {
             .collect()
     }
 
-    fn guard(&self, row: &Row<'_>, globals: &Env<MPoly>, guard: &Expr) -> Option<Guard> {
-        let ExprKind::Chain { first, links } = &guard.kind else {
-            return None;
-        };
-        let [(op, right)] = links.as_slice() else {
-            return None;
-        };
-        let diff = row
-            .evaluate(globals, first)?
-            .sub(&row.evaluate(globals, right)?)?;
-        let (constant, terms) = affine(&diff)?;
-        let [(axis, slope)] = terms.as_slice() else {
-            return diff
-                .constant()?
-                .iv()
-                .compare(*op, &Interval::zero())
-                .map(Guard::Decided);
-        };
-        let range = affine_range(&self.outer[*axis], &constant, slope);
-        if let Some(truth) = range.compare(*op, &Interval::zero()) {
-            return Some(Guard::Decided(truth));
-        }
-        // A strict domain can exclude the boundary retained by its closed enclosure.
-        let mut edge = self.outer.clone();
-        let at = -constant / slope;
-        edge[*axis] = Interval::point(at.clone());
-        if self
-            .params
-            .domain_truth(row.ev.cx, Some(row.theory), &self.values(&edge))
-            != Some(false)
-        {
-            return Some(Guard::Boundary(*axis, at));
-        }
-        Some(Guard::Decided(match op {
-            CmpOp::Eq => false,
-            CmpOp::Ne => true,
-            _ if range.lo.is_negative() && range.hi.is_positive() => {
-                return Some(Guard::Boundary(*axis, at));
-            }
-            CmpOp::Le | CmpOp::Lt => range.lo.is_negative(),
-            CmpOp::Ge | CmpOp::Gt => range.hi.is_positive(),
-        }))
-    }
-
     fn axes<N: Ord + std::borrow::Borrow<str>>(&self, names: &BTreeSet<N>) -> BTreeSet<usize> {
         let mut axes: BTreeSet<_> = self
             .coordinates
@@ -633,18 +585,7 @@ impl Slice {
                 row,
                 defer_numerics: false,
             };
-            let mut body = &producer.arm.body;
-            let mut boundary = None;
-            while let ExprKind::If { guard, yes, no } = &body.kind {
-                match self.guard(&prediction, &globals, guard) {
-                    Some(Guard::Decided(truth)) => body = if truth { yes } else { no },
-                    Some(Guard::Boundary(axis, at)) => {
-                        boundary = Some((axis, at));
-                        break;
-                    }
-                    None => break,
-                }
-            }
+            let (body, branch) = self.active_branch(&prediction, &globals, &producer.arm.body);
             // A nonconstant exact polynomial varies on every independent box with interior.
             if let Some(poly) = prediction.evaluate(&globals, body) {
                 live.extend(
@@ -709,12 +650,21 @@ impl Slice {
                 }
                 _ => {}
             }
+            let mut cuts = Vec::new();
+            if let Some(branch) = branch
+                && let Some(poly) = self.coalesce(&prediction, &globals, branch, &mut cuts)
+                && deterministic
+            {
+                candidates.retain(|i| {
+                    poly.0
+                        .keys()
+                        .flatten()
+                        .any(|(axis, _)| *axis as usize == *i)
+                });
+            }
             if !activity {
                 candidates.retain(|&i| {
-                    let cut = boundary
-                        .as_ref()
-                        .and_then(|(axis, at)| (*axis == i).then_some(at));
-                    if self.varies(&prediction, i, cut) {
+                    if self.varies(&prediction, i, &cuts) {
                         live.insert(i);
                         return false;
                     }
@@ -754,49 +704,6 @@ impl Slice {
             .values(values)
             .map(|(n, v)| (n, V::new(v)))
             .collect()
-    }
-
-    // Only disjoint enclosures at two admissible assignments can establish variation.
-    fn varies(&self, row: &Row<'_>, axis: usize, cut: Option<&Q>) -> bool {
-        let mut point: Vec<_> = self
-            .inner
-            .iter()
-            .map(|iv| Interval::point(iv.midpoint()))
-            .collect();
-        let bounds = &self.inner[axis];
-        let mut previous: Option<Interval> = None;
-        let pivot = cut.cloned().unwrap_or_else(|| bounds.midpoint());
-        for value in [
-            pivot.clone(),
-            bounds.lo.clone(),
-            bounds.hi.clone(),
-            (&bounds.lo + &pivot) / q_int(2),
-            (&bounds.hi + pivot) / q_int(2),
-        ] {
-            point[axis] = Interval::point(value);
-            let values = self.values(&point);
-            if !values
-                .iter()
-                .zip(&self.params.inner)
-                .all(|(value, bound)| value.lo >= bound.lo && value.hi <= bound.hi)
-                || self
-                    .params
-                    .domain_truth(row.ev.cx, Some(row.theory), &values)
-                    != Some(true)
-            {
-                continue;
-            }
-            if let Some(result) = row.enclosure(&self.bindings(&values)) {
-                if previous
-                    .as_ref()
-                    .is_some_and(|a| a.intersection(&result).is_none())
-                {
-                    return true;
-                }
-                previous = Some(result);
-            }
-        }
-        false
     }
 }
 
