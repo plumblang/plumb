@@ -2,7 +2,7 @@
 use crate::ast::Coordinate;
 use crate::ir::{
     AxesArtifact, AxesItem, AxesRoleError, DimRatVec, ElaboratedProgram, LoadedArtifact,
-    ResolvedProgram, Units,
+    ResolvedProgram, Units, symbol_id,
 };
 use num_rational::BigRational;
 use num_traits::{One, Zero};
@@ -209,6 +209,19 @@ impl ResolvedProgram {
 }
 
 impl ElaboratedProgram {
+    /// An object string is local to its catalogue. An unscoped axis can
+    /// identify its own rows, including through an imported alias.
+    pub fn same_object_namespace(&self, left: &str, right: &str) -> bool {
+        if symbol_id(&self.resolved, left) == symbol_id(&self.resolved, right) {
+            return true;
+        }
+        let catalogue = |axis: &str| {
+            let release = &self.axes_identity.get(axis)?.release;
+            self.releases.get(release)?.catalogue.as_ref()
+        };
+        matches!((catalogue(left), catalogue(right)), (Some(a), Some(b)) if a == b)
+    }
+
     /// Equal manifest bytes alone do not identify the release or the roles attached by a module.
     pub fn aligned_axes(&self, left: &str, right: &str) -> bool {
         let (Some(LoadedArtifact::Axes(a, x)), Some(LoadedArtifact::Axes(b, y))) =

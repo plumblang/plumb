@@ -1333,11 +1333,26 @@ impl<'a> Kernel<'a> {
         }
         // A residual can compare different releases of the same physical rows.
         // Each noise or data read still has to identify its own release.
-        if ko == "Vector"
-            && !matches!((self.axes_of(obs)?, self.axes_of(model)?),
-                (Some((a, _)), Some((b, _))) if self.p.same_axis_rows(a, b))
-        {
-            return refuse("has different physical rows from");
+        if ko == "Vector" {
+            let (Some((a, _)), Some((b, _))) = (self.axes_of(obs)?, self.axes_of(model)?) else {
+                return refuse("has different physical rows from");
+            };
+            if !self.p.same_axis_rows(a, b) {
+                return refuse("has different physical rows from");
+            }
+            if let Some(row) = a.items.iter().find(|row| row.object.is_some())
+                && let (Some(left), Some(right)) = (vector_axes(obs), vector_axes(model))
+                && !self.prog.same_object_namespace(&left, &right)
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    None,
+                    format!(
+                        "row `{}` of `{left}` and `{right}` uses local object IDs without a shared catalogue. Match the objects to verified IDs in one common catalogue before comparing these rows",
+                        row.id
+                    ),
+                ));
+            }
         }
         if ko == "Scalar"
             && !self.p.same_physical_coordinates(

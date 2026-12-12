@@ -709,6 +709,78 @@ compare reversed: b ~ a accept chi2 <= 1 by gaussian_ldlt
 }
 
 #[test]
+fn cross_release_row_pairing_requires_the_same_catalogue_for_local_object_ids() {
+    let source = r#"
+role epoch.redshift
+role demo.length(z: epoch.redshift): m
+catalogue north: "Local identifiers of the northern targets"
+catalogue south: "Local identifiers of unrelated southern targets"
+release first: "First visit" objects north
+release second: "Second visit" objects south
+artifact ax: Axes from "a.json" release first
+artifact bx: Axes from "b.json" release second
+measurement a: Vector[ax, m] { value 1 m noise gaussian(sigma = 1 m) }
+measurement b: Vector[bx, m] { value 3 m noise gaussian(sigma = 1 m) }
+compare direct: a ~ b accept chi2 <= 1 by gaussian_ldlt
+compare reversed: b ~ a accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let mut store = MemoryStore::default();
+    store.insert_hashed("cross.csv", b"0\n".to_vec());
+    let ids = ["direct", "reversed"];
+    for file in ["a.json", "b.json"] {
+        axis(&mut store, file, &[("visit", "demo.length", "z=1/4")]);
+    }
+    score(&evaluate(source, &store), &ids, "conflict", "2");
+    score(
+        &evaluate(&source.replace("3 m", "1 m"), &store),
+        &ids,
+        "compared",
+        "0",
+    );
+
+    for file in ["a.json", "b.json"] {
+        let rows = json!({"schema_version":"plumb.axis_manifest/v1", "id": file, "items":[{
+            "id":"visit", "role":"demo.length", "unit":"m", "coordinate":"z=1/4", "object":"1"
+        }]});
+        store.insert_hashed(file, serde_json::to_vec(&rows).unwrap());
+    }
+    let covariance = source.replace(
+        "compare direct",
+        "artifact C: CSV layout matrix from \"cross.csv\" axes ax, bx\ncorrelated pair: a, b cov C\ncompare direct",
+    );
+    for src in [source, &covariance] {
+        let shared = evaluate(&src.replace("objects south", "objects north"), &store);
+        assert!(shared.diagnostics.is_empty(), "{:?}", shared.diagnostics);
+        for id in ids {
+            let f = &shared.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::CircularCalibration,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+        for pair in [src.to_owned(), src.replace("3 m", "1 m")] {
+            let report = evaluate(&pair, &store);
+            axis_refusal(&report, &ids);
+            for id in ids {
+                assert!(
+                    matches!(&report.findings[id].disposition, Disposition::Blocked { detail, .. } if detail.contains("catalogue"))
+                );
+            }
+        }
+    }
+    let unscoped = source
+        .replace(r#""a.json" release first"#, r#""a.json""#)
+        .replace(r#""b.json" release second"#, r#""b.json""#);
+    axis_refusal(&evaluate(&unscoped, &store), &ids);
+}
+
+#[test]
 fn only_an_aligned_independent_prediction_can_break_a_fiducial_tie() {
     let source = format!(
         r#"
