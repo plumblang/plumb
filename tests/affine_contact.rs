@@ -1,5 +1,9 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules};
 use plumb::domain::EmpiricalResult;
+use plumb::evaluate::compare::consistency::{
+    SearchBudget, SearchCap, evaluate_consistency_graph_with_budget,
+};
+use plumb::evaluate::num::{q_from_str, q_int, q_rat};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
@@ -63,6 +67,51 @@ fn touching_open_cuts_exclude_the_entire_box() {
             );
         } else {
             assert_eq!(joint.measures["witness.x"], "3");
+        }
+    }
+}
+
+#[test]
+fn a_scalar_exclusion_keeps_the_joint_minimum_outside_the_passing_slab() {
+    let study = r#"
+role first
+role second
+measurement a: first = 0 +- 1
+measurement b: second = 16 +- 1
+theory model { param x in [0,8] predict first = x predict second = x^2 }
+compare trial: a,b ~ model
+    accept a.chi2 <= 1
+    accept b.chi2 <= 1
+    by consistency_graph
+"#;
+    let prepared = plumb::check::prepare(
+        &[SourceFile::new("trial.plumb", study)],
+        &BTreeMap::new(),
+        &MemoryStore::default(),
+        None,
+    )
+    .unwrap();
+    let program = &prepared.program;
+    // The first cut forces x <= 1, where the second score is at least 225.
+    // Over the full domain x² + (16 - x²)² = (x² - 31/2)² + 63/4.
+    for (nodes, floor) in [(1, 0), (4, 0), (5, 4)] {
+        let search = SearchBudget::default()
+            .with_limit(SearchCap::BbNodes, nodes)
+            .unwrap();
+        let joint = evaluate_consistency_graph_with_budget(
+            program,
+            &program.resolved.compares["trial"],
+            &search,
+        );
+        assert_eq!(joint.disposition.class_key(), "conflict", "{joint:?}");
+        assert_eq!(joint.measures["conflict_cores"], "a,b");
+        for key in ["chi2_min", "q_dmap"] {
+            let bounds = joint.measures[key].as_interval().unwrap();
+            let lo = q_from_str(&bounds.lo).unwrap();
+            let hi = q_from_str(&bounds.hi).unwrap();
+            assert!(lo >= q_int(floor) && lo <= q_rat(63, 4), "{key} {bounds:?}");
+            assert!(hi >= q_rat(63, 4) && hi <= q_int(16), "{key} {bounds:?}");
+            assert_eq!(joint.measures["core.chi2_min.lo"].as_rational(), Some(lo));
         }
     }
 }

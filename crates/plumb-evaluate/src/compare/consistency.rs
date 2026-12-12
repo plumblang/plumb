@@ -3652,6 +3652,17 @@ impl Frontier {
                 .map_or(lower.clone(), |old| old.min(lower)),
         );
     }
+
+    // Budget failures still count toward the unconstrained minimum, as do
+    // pending leaves whose only bound was inherited from their parent.
+    fn lower(&self) -> Option<Q> {
+        self.pending
+            .iter()
+            .map(|(_, lo)| lo)
+            .chain(self.excluded_min.iter())
+            .min()
+            .cloned()
+    }
 }
 
 /// A joint score and its blocks use the same bridge evaluations at this parameter box.
@@ -4332,7 +4343,8 @@ impl<'a> Problem<'a> {
 
     /// Intersect necessary cuts on a single shared coordinate. A rational point of
     /// contact can be invisible to bisection. The original scores check all witnesses.
-    fn scalar_support(&self, mut span: Interval) -> Option<Interval> {
+    fn scalar_support(&self, outer: &Interval) -> Option<Interval> {
+        let mut span = outer.clone();
         for metric in &self.metrics {
             let (Some(budget), Some((form, slack))) = (metric.budget, metric.affine_lower.get())
             else {
@@ -4350,6 +4362,9 @@ impl<'a> Problem<'a> {
                     exact_sqrt(&square).or_else(|| Interval::point(square).sqrt().map(|r| r.hi))?;
                 span = span.intersection(&Interval::new(&center - &radius, &center + radius))?;
             }
+        }
+        if (span.is_point() || span != *outer) && self.rejects(std::slice::from_ref(&span)) {
+            return None;
         }
         Some(span)
     }
@@ -4411,9 +4426,10 @@ impl<'a> Problem<'a> {
             return (self.feasible(fit, frontier), 0);
         }
         let mut nodes_used = 0usize;
+        let mut scalar_excluded = false;
         for visited in 0..max_nodes {
             let Some((at, parent_lower)) = frontier.pending.pop_front() else {
-                return (self.exhausted(frontier), nodes_used);
+                break;
             };
             nodes_used += 1;
             let domain = self.joint.domain_truth(&at);
@@ -4440,23 +4456,28 @@ impl<'a> Problem<'a> {
                 && at.len() == 1
                 && (self.metrics.len() > 1 || restricted(self.joint.theory))
             {
-                let Some(span) = self.scalar_support(at[0].clone()) else {
-                    frontier.exclude(lo);
-                    continue;
-                };
-                if (span.is_point() || span != at[0]) && self.rejects(std::slice::from_ref(&span)) {
-                    frontier.exclude(lo);
-                    continue;
-                }
-                if span != at[0]
-                    && let Some(inner) = span.intersection(&self.inner[0])
-                    && let Some(fit) = self.scores(vec![inner.midpoint()])
+                if let Some(span) = self.scalar_support(&at[0]) {
+                    if span != at[0]
+                        && let Some(inner) = span.intersection(&self.inner[0])
+                        && let Some(fit) = self.scores(vec![inner.midpoint()])
+                    {
+                        frontier.pending.push_back((at, lo));
+                        return (self.feasible(fit, frontier), nodes_used);
+                    }
+                } else if cap == SearchCap::BbNodes
+                    && self.metrics[0].affine.is_none()
+                    && !at[0].is_point()
                 {
-                    frontier.pending.push_back((at, lo));
-                    return (self.feasible(fit, frontier), nodes_used);
+                    // The cuts prove exclusion, but the joint interval can still be loose.
+                    // Keep bisecting the full box for evidence within the remaining budget.
+                    scalar_excluded = true;
+                } else {
+                    frontier.exclude(lo);
+                    continue;
                 }
             }
             if visited != 0
+                && !scalar_excluded
                 && let Some(fit) = self.candidate(&at)
             {
                 frontier.pending.push_back((at, lo));
@@ -4476,8 +4497,12 @@ impl<'a> Problem<'a> {
                 .pending
                 .extend(children.into_iter().map(|c| (c, lo.clone())));
         }
-        let decision = if frontier.pending.is_empty() {
-            self.exhausted(frontier)
+        let decision = if scalar_excluded || frontier.pending.is_empty() {
+            frontier
+                .lower()
+                .map_or(Decision::Inconclusive(self.sweeps.exhaustion()), |lo| {
+                    Decision::Infeasible(self.global_lower(lo))
+                })
         } else {
             Decision::Inconclusive(Some(Exhaustion {
                 cap,
@@ -4486,14 +4511,6 @@ impl<'a> Problem<'a> {
             }))
         };
         (decision, nodes_used)
-    }
-
-    fn exhausted(&self, frontier: Frontier) -> Decision {
-        frontier
-            .excluded_min
-            .map_or(Decision::Inconclusive(self.sweeps.exhaustion()), |lo| {
-                Decision::Infeasible(self.global_lower(lo))
-            })
     }
 
     fn refine_parameter_hull(&self, hull: &mut [Interval], witness: &[Interval]) {
@@ -4599,16 +4616,7 @@ impl<'a> Problem<'a> {
                 break;
             }
         }
-        // Include every pending leaf, even one whose only bound was inherited from its parent.
-        // Budget-pruned leaves also count toward the unconstrained minimum.
-        let lower = frontier
-            .pending
-            .iter()
-            .map(|(_, lo)| lo)
-            .chain(frontier.excluded_min.iter())
-            .min()
-            .unwrap()
-            .clone();
+        let lower = frontier.lower().unwrap();
         let mut leaves = frontier.pending.into_iter().map(|(at, _)| at);
         let mut hull = leaves
             .next()
