@@ -224,6 +224,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
 }
 
 pub(crate) use plumb_syntax::ast::free_names;
+use plumb_syntax::ast::interval_endpoints;
 
 // ---------------------------------------------------------------------------
 // Structural cycles
@@ -1625,18 +1626,6 @@ impl DataLeaf {
             _ => self == other,
         }
     }
-}
-
-fn interval_endpoints(model: &Expr) -> impl Iterator<Item = &Expr> {
-    let args = match &model.kind {
-        ExprKind::Call { callee, args } if callee.builtin_ref() == Some("published_interval") => {
-            args.as_slice()
-        }
-        _ => &[],
-    };
-    args.iter().filter_map(|arg| {
-        matches!(arg.name.as_ref()?.text.as_str(), "lower" | "upper").then_some(&arg.value)
-    })
 }
 
 struct Frame<'p> {

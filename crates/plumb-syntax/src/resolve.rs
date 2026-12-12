@@ -530,6 +530,7 @@ fn load_selection_dependencies(
         &candidates.names,
         &mut candidates.diagnostics,
     );
+    retain_empirical_sources(&lookup, selections, &mut references);
     for (key, artifact) in &lookup.program.artifacts {
         if !matches!(artifact.kind, ArtifactKind::Matrix | ArtifactKind::Axes) {
             continue;
@@ -616,6 +617,71 @@ fn load_selection_dependencies(
     for (name, items) in closures {
         for item in items {
             declarations.collect(item, name, None, Load::Dependency);
+        }
+    }
+}
+
+// A selective import of a published centre must retain its uncertainty and
+// conditioning. These are private dependencies, not additional visible names.
+fn retain_empirical_sources(
+    lookup: &Resolver<'_>,
+    selections: &BTreeMap<String, Vec<usize>>,
+    references: &mut References,
+) {
+    let p = lookup.program;
+    let mut owners = BTreeMap::<_, BTreeSet<String>>::new();
+    for (name, obs) in &p.observables {
+        let module = lookup.module_of(name);
+        if obs.layer == crate::ast::Layer::Prediction || !selections.contains_key(module) {
+            continue;
+        }
+        let mut pending = Vec::new();
+        let mut register = |expr: &Expr| {
+            crate::ast::free_names(expr, &mut Vec::new(), &mut |path, _| {
+                let raw = path.dotted();
+                if let Some((key, _)) = lookup.direct_binding(module, &raw).or_else(|| {
+                    lookup
+                        .lexical_member(module, &raw)
+                        .map(|(key, member)| (key, Some(member)))
+                }) {
+                    pending.push(key.to_owned());
+                }
+            });
+        };
+        for stage in &obs.stages {
+            match &stage.node {
+                Stage::Value(value) => register(value),
+                Stage::Noise { model, .. } => {
+                    crate::ast::interval_endpoints(model).for_each(&mut register)
+                }
+                _ => {}
+            }
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(key) = pending.pop() {
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            if let Some(d) = p.defs.get(&key) {
+                if d.def.fixed.is_some() {
+                    continue;
+                }
+                pending.extend(references.get(&key).into_iter().flatten().cloned());
+            } else if !p.theories.contains_key(&key) {
+                continue;
+            }
+            owners
+                .entry(symbol_id(p, &key))
+                .or_default()
+                .insert(name.clone());
+        }
+    }
+    for (name, origin) in &p.symbol_origins {
+        if let Some(sources) = owners.get(origin) {
+            references
+                .entry(name.clone())
+                .or_default()
+                .extend(sources.iter().cloned());
         }
     }
 }

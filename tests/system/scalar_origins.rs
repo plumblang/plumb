@@ -542,3 +542,110 @@ fn fixed_references_require_the_right_source_and_a_statistical_premise() {
         );
     }
 }
+
+#[test]
+fn selective_imports_keep_both_sides_of_a_published_fit() {
+    for source in [
+        r#"
+import std.weak.ckm_row (ckm.kl3_product, kl3_decay_product, ontology.kaon_left_handed_current, regime.kl3_decay_fit, kmu2_product_central as calibration)
+theory trial {
+  assume ontology.kaon_left_handed_current, regime.kl3_decay_fit
+  predict ckm.kl3_product = 0.78 * calibration
+}
+compare test: kl3_decay_product ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+        r#"
+import std.neutrino.mass_ordering (neutrino.delta_m31_squared, nufit6_ic24_normal_atmospheric_splitting, ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum, nufit6_ic24_d21 as calibration)
+theory trial {
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  predict neutrino.delta_m31_squared = 34 * calibration
+}
+compare test: nufit6_ic24_normal_atmospheric_splitting ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    ] {
+        circular(&evaluate(source).findings["test"]);
+    }
+}
+
+#[test]
+fn importing_a_centre_cannot_change_its_owner_or_erase_its_uncertainty() {
+    use plumb::check::{MemoryStore, audit_with_modules};
+    use plumb::syntax::span::{FileId, SourceFile};
+    use std::collections::BTreeMap;
+    let library = BTreeMap::from([
+        (
+            "calibration".to_owned(),
+            SourceFile::with_id(
+                FileId(1),
+                "calibration.plumb",
+                r#"
+role lab.signal: Dimensionless
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+def centre = 4
+def alias = centre
+def scale = 10
+inference anchor: lab.signal = centre +- scale {
+  conditioned on physical_model requires ontology.instrument
+}
+theory provider { def estimate = 4 }
+theory inherited extends provider {}
+inference proxy: lab.signal = provider.estimate +- 10 {
+  conditioned on physical_model requires ontology.instrument
+}
+"#,
+            ),
+        ),
+        (
+            "referee".to_owned(),
+            SourceFile::with_id(
+                FileId(2),
+                "referee.plumb",
+                r#"
+import calibration (lab.signal)
+measurement raw: lab.signal = 0 +- 1
+scope frozen { check result: raw accept chi2 <= 9 }
+"#,
+            ),
+        ),
+    ]);
+    for (imports, expr, class) in [
+        ("centre", "centre", "blocked"),
+        ("centre, anchor", "centre", "blocked"),
+        ("alias as sample", "sample", "blocked"),
+        ("inherited as device", "device.estimate", "blocked"),
+        ("scale", "scale", "conflict"),
+        ("scale", "scale / 10", "compared"),
+    ] {
+        let candidate = format!(
+            "import calibration (lab.signal, {imports})\ntheory trial {{ predict lab.signal = {expr} }}"
+        );
+        let report = audit_with_modules(
+            &[SourceFile::new("candidate.plumb", candidate)],
+            &library,
+            &MemoryStore::default(),
+            "trial",
+            "frozen",
+            None,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let f = &report.findings["frozen::result"];
+        assert_eq!(f.disposition.class_key(), class, "{imports}: {f:?}");
+        if class == "blocked" {
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::UnspecifiedUncertainty,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+        assert_eq!(
+            f.assumptions.contains("ontology.instrument"),
+            class == "blocked",
+            "{imports}: {f:?}"
+        );
+    }
+}
