@@ -891,7 +891,10 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb goals <file.plumb> [--scope <name>] [--theory <name>] [--locked]` | List the open goals of a check or audit, grouped by kind. With `--json`, print `{"status": ..., "open_goals": [...]}`. |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--locked] [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check] [--std <dir>]` | Format one or more `.plumb` modules into canonical layout. |
-| `plumb lock [path] [--check] [--std <dir>]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
+| `plumb library pack <name> [--out <tar>]` | Export a locked library with its dependencies and report the archive SHA-256. |
+| `plumb library list [name] [--from <source>] [--sha256 <hex>]` | Inspect an installed library, locked folder or tar. Verify an archive against a trusted digest before reading it. |
+| `plumb library add <name> <source> [--sha256 <hex>]` | Install from a local folder or tar. Only archives accept `--sha256`. Review the local scope before `plumb lock --review-libraries`. |
+| `plumb lock [path] [--check \| --review-libraries] [--std <dir>]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
 | `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--obligation <name>] [--locked]` | Group the assumptions a module, audit or obligation rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [--obligation <name>]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |

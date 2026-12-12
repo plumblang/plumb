@@ -279,6 +279,47 @@ claim half_second: mean_lifetime(2 Hz) == 0.5 s
 Run `plumb --offline check test.plumb`. To pin your own study too, run
 `plumb lock` and repeat the check with `--locked`.
 
+### Verify an archive from another group
+
+Ask the publisher for the archive digest through a channel you already
+trust. For a tar file, `pack`, `list` and `add` print the digest and include
+`archive_sha256` in JSON. A digest sent alongside a download by the same
+unknown party cannot establish who published it.
+
+With the trusted 64-digit hexadecimal value in `$pin`, use the same value
+for inspection and installation. Each command verifies the exact bytes it
+will read, even if the file changed between the two commands.
+
+```sh
+plumb library list --from decay.tar --sha256 "$pin"
+plumb library add decay decay.tar --sha256 "$pin"
+```
+
+For example, a group that already signs files with OpenSSH can sign a
+one-line file containing the lowercase digest. In the author's folder, run
+the following with the group's own signing key.
+
+```sh
+shasum -a 256 decay.tar | awk '{print $1}' > decay.sha256
+ssh-keygen -Y sign -f "$signing_key" -n plumb-library@plumb-lang.sh decay.sha256
+```
+
+Send the tar, digest and `decay.sha256.sig`. On the receiving side, use
+an [allowed signers file](https://man.openbsd.org/ssh-keygen#ALLOWED_SIGNERS)
+you maintain independently. Replace `decay@example.org` with the expected
+publisher's identity in that file. Stop if verification fails.
+
+```sh
+pin=$(cat decay.sha256) &&
+  printf '%s\n' "$pin" | ssh-keygen -Y verify -f "$allowed_signers" \
+    -I decay@example.org -n plumb-library@plumb-lang.sh -s decay.sha256.sig &&
+  plumb library list --from decay.tar --sha256 "$pin"
+```
+
+After reviewing the listing, install with the verified `$pin` as above.
+The signature authenticates the publisher's digest. You still need to
+review the physical assumptions and decide which premises your study allows.
+
 ### Review a local referee
 
 Installing a library never authorizes a candidate grant or sets a budget.
