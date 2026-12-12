@@ -507,6 +507,7 @@ pub fn effective_parameters<'p>(
     expr: &Expr,
     binders: impl Iterator<Item = String>,
     ranges: &BTreeMap<String, Interval>,
+    bindings: &Symbols,
 ) -> Option<BTreeSet<String>> {
     let active = program.theories.get(theory)?;
     let term = calculus(
@@ -522,6 +523,24 @@ pub fn effective_parameters<'p>(
         global_ranges(Some(theory), Some(ranges)),
     )
     .ok()?;
+    // Differentiate in the original coordinates before applying the audit slice.
+    let term = if bindings.is_empty() {
+        term
+    } else {
+        let bound = expression_expander(program, None, None, Expansion::Calculus)
+            .substitute(&term, bindings)?;
+        // A tie can decide a nested guard even when neither operand is a constant.
+        let domain = std::cell::LazyCell::new(|| global_ranges(Some(theory), Some(ranges)));
+        rewrite(&bound, &|node| match node {
+            Scalar::Call(Function::Compare(_), args)
+                if args.iter().all(Scalar::is_guard_polynomial) =>
+            {
+                node.truth_in(&domain)
+                    .map(|result| Scalar::int(i128::from(result)))
+            }
+            _ => None,
+        })
+    };
     let simplified = simplify_deep(&term, true)?;
     let mut used = BTreeSet::new();
     simplified.visit(&mut |node| {

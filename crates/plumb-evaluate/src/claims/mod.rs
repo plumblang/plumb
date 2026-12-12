@@ -2244,7 +2244,7 @@ impl Scalar {
 
     /// `value * exact * pi^pi_pow` in coherent units, with the unit's pi an atom so its powers cancel
     /// exactly and only meet rationals through the certified enclosure of pi.
-    fn quantity(value: Q, scale: UnitScale) -> Self {
+    pub(crate) fn quantity(value: Q, scale: UnitScale) -> Self {
         let number = Self::Number(value * scale.exact);
         let p = scale.pi_pow;
         if p == 0 {

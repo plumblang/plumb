@@ -1144,6 +1144,7 @@ theory candidate extends baseline {
                 &candidate.name,
                 &candidate.defs[def].body,
                 std::iter::empty(),
+                &BTreeMap::new(),
                 &BTreeMap::new()
             ),
             Some(expected),

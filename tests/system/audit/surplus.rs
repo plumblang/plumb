@@ -1,6 +1,8 @@
 use super::{
-    AuditStatus, EmpiricalResult, Fixture, RefusalReason, SurplusStatus, audit_mem, reason,
+    AuditStatus, DomainKind, EmpiricalResult, Fixture, RefusalReason, SurplusStatus, audit_mem,
+    reason,
 };
+use std::fs;
 
 const LIBRARY: &str = r#"
 role r
@@ -43,6 +45,219 @@ fn check_readers(library: &str, body: &str, status: SurplusStatus, expected: &[(
     );
     assert!(baseline.unverified_observations.is_empty(), "{body}");
     assert!(summary.unused_parameters.is_empty(), "{body}");
+}
+
+#[test]
+fn fixed_slices_substitute_coefficients_and_guards_but_witnesses_do_not() {
+    let library = LIBRARY.replace("reference {", "reference { y in [0,1]");
+    for outside in ["y * x / 6", "if y == 0 then 0 else x / 6"] {
+        let candidate = format!(
+            "theory proposal extends reference {{ x in [0,8] predict r = {outside} predict s = x }}
+             audit held: proposal against frozen {{ fix y = 0\n free x }}"
+        );
+        let fixture = Fixture::new(&library, &candidate);
+        let path = fixture.dir.path().join("point.json");
+        let point = path.to_str().unwrap();
+        let audit = |flag, values: &str| {
+            fs::write(&path, values).unwrap();
+            fixture.report(&[flag, point]).audit_summary.unwrap()
+        };
+        let seed = audit("--witness", r#"{"x":"6","y":"0"}"#);
+        let live = audit("--fix", r#"{"y":"1"}"#);
+        let held = audit("--fix", r#"{"y":"0"}"#);
+        assert_eq!(seed.tested_domain.kind, DomainKind::DeclaredDomain);
+        assert_eq!(live.tested_domain.kind, DomainKind::FixedSlice);
+        assert_eq!(held.tested_domain.kind, DomainKind::FixedSlice);
+        assert_eq!(held.complexity.price, 2);
+        for summary in [seed, live] {
+            assert_eq!(summary.complexity, held.complexity);
+            assert_eq!(
+                summary.predictive_surplus.status,
+                SurplusStatus::OutsideCore
+            );
+            assert_eq!(
+                summary.predictive_surplus.baselines["reference"].readers["x"],
+                ["a".to_owned(), "b".to_owned()].into()
+            );
+        }
+        assert_eq!(held.status, AuditStatus::Accommodation, "{outside}");
+        let baseline = &held.predictive_surplus.baselines["reference"];
+        assert_eq!(baseline.readers["x"], ["b".to_owned()].into());
+        assert!(baseline.unverified_observations.is_empty());
+        let case = plumb::runner::run_experiment_in(
+            &fixture.target,
+            "held",
+            plumb::runner::RunOptions {
+                std_root: Some(&fixture.std),
+                ..Default::default()
+            },
+            &mut Default::default(),
+        )
+        .unwrap()
+        .report
+        .audit_summary
+        .unwrap();
+        assert_eq!(case.predictive_surplus, held.predictive_surplus);
+        assert_eq!(case.complexity, held.complexity);
+    }
+}
+
+#[test]
+fn nonlinear_terms_do_not_restore_a_reader_removed_by_the_fixed_input() {
+    let check = |library: &str, prediction: &str, dead: &str, live: &str| {
+        let candidate = format!(
+            "theory proposal extends reference {{ x in [0,8] {prediction} predict s = x }}"
+        );
+        let f = Fixture::new(library, &candidate);
+        let fix = f.dir.path().join("fix.json");
+        for (y, expected) in [
+            (dead, SurplusStatus::Accommodation),
+            (live, SurplusStatus::OutsideCore),
+        ] {
+            fs::write(&fix, format!(r#"{{"y":"{y}"}}"#)).unwrap();
+            let summary = f
+                .report(&["--fix", fix.to_str().unwrap()])
+                .audit_summary
+                .unwrap();
+            assert_eq!(summary.predictive_surplus.status, expected, "{summary:?}");
+            let baseline = &summary.predictive_surplus.baselines["reference"];
+            assert_eq!(baseline.readers["x"].contains("a"), y == live);
+            assert!(baseline.unverified_observations.is_empty());
+        }
+    };
+    for (unit, term, dead, live) in [
+        ("", "y * x / 6", "0", "1"),
+        ("", "(if y == 0 then 0 else x / 6)", "0", "1"),
+        ("rad", "(y / (1 rad) - 1) * x / 6", "1 rad", "0 rad"),
+    ] {
+        let library = LIBRARY.replace(
+            "reference {",
+            &format!("reference {{ y in [0,1] {unit} z in [0,1]"),
+        );
+        check(
+            &library,
+            &format!("predict r = {term} + sin(z * 1 rad)"),
+            dead,
+            live,
+        );
+    }
+    let reduced = LIBRARY
+        .replace("role t", "role t\nrole u\nrule convert: (t,u) -> r = t + u")
+        .replace(
+            "predict r = 0",
+            "y in [0,1] z in [0,1] predict t = 0 predict u = 0",
+        );
+    check(
+        &reduced,
+        "predict t = y * x / 6 predict u = sin(z * 1 rad)",
+        "0",
+        "1",
+    );
+}
+
+#[test]
+fn fixed_slices_restrict_exact_ties_before_testing_the_remaining_direction() {
+    let library = LIBRARY.replace(
+        "reference {",
+        "reference { y in [0,1] z in [0,8] w in [0,1] v in [0,1]",
+    );
+    let direct = "where z == y * x";
+    let first = "where v == y where z == v * x";
+    let last = "where z == v * x where v == y";
+    let mixed = "z - x + sin(w * 1 rad)";
+    let guarded = "(if z == x then 0 else x / 6) + sin(w * 1 rad)";
+    for (tie, term, y, z, status) in [
+        (direct, "z / 6", "0", "0", SurplusStatus::Accommodation),
+        (direct, "z / 6", "1", "6", SurplusStatus::OutsideCore),
+        (first, "z / 6", "0", "0", SurplusStatus::Accommodation),
+        (last, "z / 6", "0", "0", SurplusStatus::Accommodation),
+        (last, "z / 6", "1", "6", SurplusStatus::OutsideCore),
+        (direct, mixed, "1", "6", SurplusStatus::Accommodation),
+        (direct, mixed, "0.99", "5.94", SurplusStatus::OutsideCore),
+        (direct, guarded, "1", "6", SurplusStatus::Accommodation),
+        (direct, guarded, "0.99", "5.94", SurplusStatus::OutsideCore),
+    ] {
+        let candidate = format!(
+            "theory proposal extends reference {{
+                x in [0,8] {tie} predict r = {term} predict s = x
+            }}"
+        );
+        let f = Fixture::new(&library, &candidate);
+        let fix = f.dir.path().join("fix.json");
+        let seed = f.dir.path().join("seed.json");
+        fs::write(&fix, format!(r#"{{"y":"{y}"}}"#)).unwrap();
+        fs::write(&seed, format!(r#"{{"x":"6","z":"{z}","w":"0","v":"{y}"}}"#)).unwrap();
+        let report = f.report(&[
+            "--fix",
+            fix.to_str().unwrap(),
+            "--witness",
+            seed.to_str().unwrap(),
+        ]);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{summary:?}");
+        assert_eq!(summary.predictive_surplus.status, status, "{summary:?}");
+        let baseline = &summary.predictive_surplus.baselines["reference"];
+        assert!(baseline.unverified_observations.is_empty());
+        assert_eq!(
+            baseline.readers["x"].contains("a"),
+            status == SurplusStatus::OutsideCore
+        );
+        assert!(baseline.readers["x"].contains("b"));
+    }
+}
+
+#[test]
+fn fully_fixed_tests_distinguish_each_coordinate_from_the_other_fixed_inputs() {
+    for (outside, unused) in [("y * x / 6", false), ("y - y", true)] {
+        let f = Fixture::new(
+            LIBRARY,
+            &format!(
+                "theory proposal {{ x in [0,8] y in [0,1] predict r = {outside} predict s = x }}"
+            ),
+        );
+        let fix = f.dir.path().join("fix.json");
+        fs::write(&fix, r#"{"x":"6","y":"0"}"#).unwrap();
+        let summary = f
+            .report(&["--fix", fix.to_str().unwrap()])
+            .audit_summary
+            .unwrap();
+        assert_eq!(summary.tested_domain.kind, DomainKind::FixedPoint);
+        assert_eq!(summary.complexity.free_parameters, 2);
+        let baseline = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(baseline.readers["x"], ["b".to_owned()].into());
+        assert_eq!(baseline.readers["y"].contains("a"), !unused);
+        assert_eq!(baseline.accommodated_parameters, ["x".to_owned()].into());
+        assert_eq!(summary.unused_parameters.contains(&"y".to_owned()), unused);
+        assert!(!summary.unused_parameters.contains(&"x".to_owned()));
+    }
+}
+
+#[test]
+fn an_added_parameter_without_a_reader_on_the_fixed_slice_is_unused() {
+    let library = LIBRARY
+        .replace("reference {", "reference { y in [0,1]")
+        .replace("check right: b accept chi2 <= 1", "");
+    for body in ["predict r = y * x", "where x == y predict r = x"] {
+        let candidate = format!("theory proposal extends reference {{ x in [0,8] {body} }}");
+        let f = Fixture::new(&library, &candidate);
+        let fix = f.dir.path().join("fix.json");
+        let path = fix.to_str().unwrap();
+        fs::write(&fix, r#"{"y":"0"}"#).unwrap();
+        let summary = f.report(&["--fix", path]).audit_summary.unwrap();
+        assert_eq!(summary.unused_parameters, ["x"]);
+        assert_eq!(
+            summary.predictive_surplus.status,
+            SurplusStatus::NoActiveReaders
+        );
+        assert_eq!(
+            f.audit(&["--fix", path, "--deny", "unused_parameters"])
+                .status
+                .code(),
+            Some(1)
+        );
+        fs::write(&fix, r#"{"y":"2"}"#).unwrap();
+        f.refuses(&["--fix", path], "declared box");
+    }
 }
 
 #[test]

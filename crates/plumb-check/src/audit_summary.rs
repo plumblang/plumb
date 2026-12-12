@@ -1040,6 +1040,7 @@ fn baseline_conflict_core(
 pub(super) fn summarize(
     audit: &Audit<'_>,
     program: &ElaboratedProgram,
+    fixed: &BTreeMap<String, Expr>,
     findings: &BTreeMap<String, Finding>,
     routed: &Routed,
     memo: &ComparisonMemo,
@@ -1109,7 +1110,7 @@ pub(super) fn summarize(
             .flat_map(|member| added_parameters(scope_baseline(p, member))),
     );
     let domain = (!added.is_empty())
-        .then(|| ReaderDomain::new(program, theory))
+        .then(|| ReaderDomain::new(program, theory, fixed, &added))
         .flatten();
     let withdrawals: BTreeSet<_> = p
         .theory_chain(theory)

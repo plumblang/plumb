@@ -1,7 +1,9 @@
-//! Effective parameters of selected observation rows, over the declared theory domain.
+//! Effective parameters of selected observation rows, conditional on the audit's fixed inputs.
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
 use super::*;
-use crate::claims::{CalculusLocals, calculus, derivative::simplify_deep, effective_parameters};
+use crate::claims::{
+    CalculusLocals, Scalar, Symbols, calculus, derivative::simplify_deep, effective_parameters,
+};
 
 type RowKey = (String, String, String);
 type Rows = Vec<(RowCtx, UnitScale)>;
@@ -89,7 +91,7 @@ impl Reads {
         let selected = memo.reader_rows.borrow();
         let recovered;
         let rows = if let Some(rows) = selected.0.get(&key) {
-            rows
+            Some(rows)
         } else {
             // Frozen scopes outside the audit and incomplete blocks have no recorded execution.
             let factors = Factors::new();
@@ -97,27 +99,53 @@ impl Reads {
             let run = kernel
                 .context_over(Some(plan), true)
                 .and_then(|ctx| kernel.forward(&ctx, &program.resolved.observables[&name], true));
-            let Ok(run) = run else {
-                reads
-                    .uncertain
-                    .extend(domain.parameters(&domain.axes(&reads.mentioned)));
-                reads.uncertain.extend(reads.mentioned.clone());
-                return reads;
-            };
-            recovered = SelectedRows::selected(&run);
-            &recovered
+            recovered = run.ok().map(|run| SelectedRows::selected(&run));
+            recovered.as_ref()
         };
         let selectors = program.resolved.observables[&name]
             .stages
             .iter()
             .filter_map(|s| s.node.model_coordinate().map(|(_, _, p)| p.dotted()))
             .collect::<BTreeSet<_>>();
-        let mut uncertain = BTreeSet::new();
-        if !selectors.is_empty() {
-            let names = plan.parameters_read_for_selection(selectors, BTreeSet::new());
-            uncertain.extend(domain.axes(&names.into_iter().map(str::to_owned).collect()));
+        let selector_inputs = (!selectors.is_empty()).then(|| {
+            plan.parameters_read_for_selection(selectors, BTreeSet::new())
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        });
+        let classify = |slice: &Slice, reads: &mut Self| {
+            let Some(rows) = rows else {
+                reads.uncertain = slice.parameters(&slice.axes(&reads.mentioned));
+                reads.uncertain.extend(reads.mentioned.clone());
+                return;
+            };
+            let uncertain = selector_inputs
+                .as_ref()
+                .map(|names| slice.axes(names))
+                .unwrap_or_default();
+            slice.classify(program, plan, theory, rows, reads, uncertain);
+        };
+        if let Some(slice) = &domain.free {
+            classify(slice, &mut reads);
         }
-        domain.classify(program, plan, theory, rows, &mut reads, uncertain);
+        for (name, slice) in &domain.probes {
+            if !wanted.contains(name.as_str())
+                || (theory.constraints.is_empty() && !reads.mentioned.contains(name))
+            {
+                continue;
+            }
+            let mut probe = Self {
+                mentioned: reads.mentioned.clone(),
+                ..Self::default()
+            };
+            classify(slice, &mut probe);
+            reads.uncertain.remove(name);
+            if probe.confirmed.contains(name) {
+                reads.confirmed.insert(name.clone());
+            } else if probe.uncertain.contains(name) {
+                reads.uncertain.insert(name.clone());
+            }
+        }
         reads
     }
 }
@@ -149,25 +177,75 @@ enum Guard {
 }
 
 pub struct ReaderDomain {
+    free: Option<Slice>,
+    probes: BTreeMap<String, Slice>,
+}
+
+impl ReaderDomain {
+    pub fn new(
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        fixed: &BTreeMap<String, Expr>,
+        wanted: &BTreeSet<&str>,
+    ) -> Option<Self> {
+        // A fixed-point test still uses a parameter when changing just that input
+        // would change the prediction. Keep every other external restriction in force.
+        let mut probes = BTreeMap::new();
+        for name in fixed.keys().filter(|name| wanted.contains(name.as_str())) {
+            probes.insert(
+                name.clone(),
+                Slice::new(program, theory, fixed, Some(name))?,
+            );
+        }
+        let free = if probes.len() < wanted.len() {
+            Some(Slice::new(program, theory, fixed, None)?)
+        } else {
+            None
+        };
+        Some(Self { free, probes })
+    }
+}
+
+struct Slice {
     params: Parameters,
+    conditioned: bool,
     coordinates: Vec<Coordinate>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
     unresolved: BTreeSet<String>,
 }
 
-impl ReaderDomain {
-    pub fn new(program: &ElaboratedProgram, theory: &ResolvedTheory) -> Option<Self> {
+struct SymbolicInputs {
+    ranges: BTreeMap<String, Interval>,
+    bindings: Symbols,
+}
+
+impl Slice {
+    fn new(
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        fixed: &BTreeMap<String, Expr>,
+        probe: Option<&str>,
+    ) -> Option<Self> {
         let ctx = Ctx::new(program);
         let unit = UnitScale::one();
         let ev = Ev::root(&ctx, None, &unit);
+        let mut conditioned = false;
         let bindings = theory.params.iter().filter_map(|p| {
+            let name = p.name.text.as_str();
+            if Some(name) != probe
+                && let Some(value) = fixed.get(name)
+            {
+                conditioned = true;
+                return Some((name, BindingValue::Exact(value.clone())));
+            }
             let (lo, hi) = p.bounds.clone()?;
-            Some((p.name.text.as_str(), BindingValue::Interval { lo, hi }))
+            Some((name, BindingValue::Interval { lo, hi }))
         });
         let params = Parameters::read_bindings(&ev, Some(theory), bindings).ok()?;
         let outer = params.outer.clone();
         let mut domain = Self {
+            conditioned,
             coordinates: (0..params.names.len())
                 .map(|axis| Coordinate {
                     axis,
@@ -190,6 +268,7 @@ impl ReaderDomain {
             .rev()
             .map(|c| &c.predicate)
             .collect::<Vec<_>>();
+        let mut deferred = Vec::new();
         while let Some(predicate) = pending.pop() {
             if let ExprKind::Binary {
                 op: BinOp::And,
@@ -198,13 +277,24 @@ impl ReaderDomain {
             } = &predicate.kind
             {
                 pending.extend([rhs.as_ref(), lhs.as_ref()]);
-            } else if domain.restrict(ev, predicate).is_none() && domain.unresolved.is_empty() {
-                domain.unresolved.extend(
-                    domain_parameters_read(&program.resolved, theory)
-                        .into_iter()
-                        .map(str::to_owned),
-                );
+            } else if domain.restrict(ev, predicate).is_none() {
+                deferred.push(predicate);
             }
+        }
+        // A later equality can propagate a fixed coefficient into an earlier product.
+        while conditioned && !deferred.is_empty() {
+            let before = deferred.len();
+            deferred.retain(|predicate| domain.restrict(ev, predicate).is_none());
+            if deferred.len() == before {
+                break;
+            }
+        }
+        if !deferred.is_empty() {
+            domain.unresolved.extend(
+                domain_parameters_read(&program.resolved, theory)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
         }
         let mut inner = domain.outer.clone();
         for (c, allowed) in domain.coordinates.iter().zip(&domain.params.inner) {
@@ -217,6 +307,55 @@ impl ReaderDomain {
         }
         domain.inner = inner;
         Some(domain)
+    }
+
+    fn symbolic_inputs(
+        &self,
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        range: &[Interval],
+    ) -> SymbolicInputs {
+        let mut bindings = Symbols::new();
+        if !self.conditioned {
+            return SymbolicInputs {
+                ranges: theory_parameter_ranges(program, theory),
+                bindings,
+            };
+        }
+        let symbol = |name: &str| format!("@param:{}.{name}", theory.name);
+        let quantity = |q: &Q, pi_pow| {
+            Scalar::quantity(
+                q.clone(),
+                UnitScale {
+                    exact: q_one(),
+                    pi_pow,
+                },
+            )
+        };
+        let ranges = self
+            .params
+            .values(range)
+            .map(|(name, value)| {
+                if let Some((q, power)) = value.parts() {
+                    bindings.insert(symbol(&name), quantity(q, power));
+                }
+                (name, value.iv())
+            })
+            .collect();
+        // The calculus terms use coherent units. The affine axes use the rational
+        // coefficients of each coordinate's power of pi.
+        for (i, c) in self.coordinates.iter().enumerate() {
+            if i == c.axis || range[i].is_point() {
+                continue;
+            }
+            let power = self.params.pi_pow[i];
+            let axis = Scalar::Variable(symbol(&self.params.names[c.axis]));
+            let slope = quantity(&c.slope, power - self.params.pi_pow[c.axis]);
+            let scaled = Scalar::binary(BinOp::Mul, slope, axis);
+            let value = Scalar::binary(BinOp::Add, quantity(&c.offset, power), scaled);
+            bindings.insert(symbol(&self.params.names[i]), value);
+        }
+        SymbolicInputs { ranges, bindings }
     }
 
     fn polynomials(&self, ctx: &Ctx<'_>) -> Env<'static, MPoly> {
@@ -377,7 +516,7 @@ impl ReaderDomain {
         let globals = self.polynomials(&ctx);
         let mut live = BTreeSet::new();
         let range = self.values(&self.outer);
-        let ranges = OnceCell::new();
+        let inputs = std::cell::LazyCell::new(|| self.symbolic_inputs(program, theory, &range));
         let mut dependencies = BTreeMap::new();
         for (row, scale) in rows {
             if possible.is_subset(&live) {
@@ -440,7 +579,13 @@ impl ReaderDomain {
                 .entry((row.role.as_deref(), body.span, fallback.clone()))
                 .or_insert_with(|| {
                     let names = prediction
-                        .simplified_parameters(plan, body, &fallback, &ranges)
+                        .simplified_parameters(
+                            plan,
+                            body,
+                            &fallback,
+                            || &inputs,
+                            self.conditioned.then_some(&globals),
+                        )
                         .unwrap_or_else(|| {
                             plan.parameters_read_for_selection(
                                 row.role.iter().cloned().collect(),
@@ -543,16 +688,18 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
-    fn simplified_parameters(
+    fn simplified_parameters<'a>(
         &self,
         plan: &Plan<'_>,
         body: &Expr,
         fallback: &BTreeSet<plumb_syntax::span::Span>,
-        ranges: &OnceCell<BTreeMap<String, Interval>>,
+        inputs: impl FnOnce() -> &'a SymbolicInputs,
+        globals: Option<&Env<MPoly>>,
     ) -> Option<BTreeSet<String>> {
         match self.ev.owner? {
             Owner::Bridge(_) => {
                 let program = self.ev.cx.program;
+                let inputs = inputs();
                 let locals = self
                     .arm
                     .binders
@@ -564,11 +711,12 @@ impl Row<'_> {
                     &self.theory.name,
                     body,
                     locals,
-                    ranges.get_or_init(|| theory_parameter_ranges(program, self.theory)),
+                    &inputs.ranges,
+                    &inputs.bindings,
                 )
             }
             Owner::Reduction(_) => {
-                let roles = self.rule_inputs(plan, body)?;
+                let roles = self.rule_inputs(plan, body, globals)?;
                 let binders = roles
                     .iter()
                     .filter_map(|role| plan.producer(role))
@@ -587,13 +735,34 @@ impl Row<'_> {
 
     // Treat any opaque input as a distinct indeterminate. Only use this composition to
     // eliminate inputs, since the surviving symbols need not vary independently.
-    fn rule_inputs(&self, plan: &Plan<'_>, body: &Expr) -> Option<BTreeSet<String>> {
+    fn rule_inputs(
+        &self,
+        plan: &Plan<'_>,
+        body: &Expr,
+        globals: Option<&Env<MPoly>>,
+    ) -> Option<BTreeSet<String>> {
         let producers = plan.closure_producers(std::slice::from_ref(self.row.role.as_ref()?));
         let (_, upstream) = producers.split_last()?;
         let mut inputs = BTreeMap::new();
         for (i, producer) in upstream.iter().enumerate() {
             let arm = producer.arm;
             let value = match producer.owner {
+                Owner::Bridge(_)
+                    if arm.binders.is_empty()
+                        && let Some(globals) = globals =>
+                {
+                    // This cache spans rows. Only fold a bridge proven constant without row data.
+                    let ev = Ev {
+                        theory: Some(self.theory),
+                        owner: Some(producer.owner),
+                        row: None,
+                        ..self.ev
+                    };
+                    GraphEval::new(ev, Some(self.theory), globals)
+                        .eval(&arm.body, &Env::new())
+                        .ok()
+                        .filter(|value| value.constant().is_some())
+                }
                 Owner::Bridge(_) => None,
                 Owner::Reduction(_) => self.rule_polynomial(arm, &arm.body, &inputs),
             };

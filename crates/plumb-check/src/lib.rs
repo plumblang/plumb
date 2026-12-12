@@ -389,6 +389,7 @@ type ObligationPlan = (Vec<String>, BTreeMap<String, Vec<String>>);
 #[doc(hidden)]
 pub struct Prepared {
     pub program: ElaboratedProgram,
+    fixed: BTreeMap<String, plumb_syntax::ast::Expr>,
     plan: ObligationPlan,
     entry_files: BTreeSet<FileId>,
     def_dims: DefDimensions,
@@ -885,6 +886,7 @@ impl ParsedProgram {
         }
         assign_fit_scopes(&mut elaborated.resolved, &plan);
         Ok(Prepared {
+            fixed,
             def_dims,
             plan,
             entry_files: entry_modules
@@ -1069,6 +1071,7 @@ pub fn check_with_memo(
         audit_summary::summarize(
             a,
             elaborated,
+            &prepared.fixed,
             &findings,
             &routed,
             &memo,
