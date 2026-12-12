@@ -271,12 +271,13 @@ fn preserves_member(
 }
 
 fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory]) -> bool {
-    // A new member can capture a reference to a module-level definition or convention.
+    // Rebind inherited clauses on the child. Explicit parent definitions stay lexical,
+    // but their parameter reads, including those in guards, follow the instance.
     chain.windows(2).all(|edge| {
         let (child, parent) = (edge[0], edge[1]);
-        let roots = constraint_roots(parent);
+        let roots = constraint_roots(parent, child);
         let mut names = BTreeSet::new();
-        member_references(&program.resolved, parent, roots, |name, _| {
+        member_references(&program.resolved, child, roots, |name, _| {
             names.insert(name);
         });
         names
@@ -614,7 +615,7 @@ pub(crate) fn domain_parameters_read<'p>(
     p: &'p ResolvedProgram,
     theory: &'p ResolvedTheory,
 ) -> BTreeSet<&'p str> {
-    let roots = constraint_roots(theory);
+    let roots = constraint_roots(theory, theory);
     predicate_parameters(p, theory, roots)
 }
 
@@ -666,11 +667,14 @@ pub fn constraint_parameters<'p>(
     groups
 }
 
-fn constraint_roots(theory: &ResolvedTheory) -> Vec<MemberExpression<'_>> {
-    theory
+fn constraint_roots<'p>(
+    declared: &'p ResolvedTheory,
+    instance: &'p ResolvedTheory,
+) -> Vec<MemberExpression<'p>> {
+    declared
         .constraints
         .iter()
-        .map(|constraint| (Some(theory), &constraint.predicate, Vec::new()))
+        .map(|constraint| (Some(instance), &constraint.predicate, Vec::new()))
         .collect()
 }
 

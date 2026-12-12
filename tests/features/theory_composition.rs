@@ -2998,3 +2998,57 @@ compare test: observed ~ active accept chi2 <= 1 by consistency_graph
         );
     }
 }
+
+#[test]
+fn inherited_constraints_distinguish_lexical_definitions_from_parameter_reads() {
+    for parent in ["base", "source", "relay"] {
+        let candidate = format!(
+            "import referee (base, base as source)\ntheory relay extends base {{}}\ntheory proposal extends {parent} {{ override def knob = 5 }}"
+        );
+        for (members, anchored) in [
+            ("def knob = 2 def cutoff = knob", true),
+            ("def knob = 2 def cutoff when knob > 0 = 2", true),
+            ("param knob in [1, 2] def cutoff = knob", false),
+            ("param knob in [1, 2] def cutoff when knob > 0 = 2", false),
+        ] {
+            let referee = format!(
+                r#"
+role lab.signal
+assumption reg.review : regime
+theory root {{ param cap in [0, 2] param x in [0, 8] where x <= root.cap }}
+theory base extends root {{
+  {members}
+  override def cap = base.cutoff
+  predict lab.signal = x assuming reg.review
+}}
+inference obs : lab.signal = 5 +- 0.25 {{ conditioned on fitted requires reg.review }}
+measurement raw : lab.signal = 2 +- 0.25 {{ supersedes obs when not reg.review }}
+scope referee {{
+  baseline base
+  limit price <= 1
+  check test: obs accept chi2 <= 1 when raw accept chi2 <= 1
+}}
+"#
+            );
+            let report = audit(&candidate, &referee);
+            let finding = &report.findings["referee::test"];
+            let summary = report.audit_summary.unwrap();
+            if anchored {
+                assert_eq!(finding.observed[0].name, "obs", "{members} in {parent}");
+                assert_eq!(finding.disposition.class_key(), "conflict");
+                assert_eq!(finding.measures["chi2_min.lo"], "144");
+                assert_eq!(summary.complexity.dropped_assumptions, 0);
+                assert_eq!(
+                    summary.study_admission.status,
+                    AdmissionStatus::WithinLimits
+                );
+            } else {
+                assert_eq!(finding.observed[0].name, "raw", "{members} in {parent}");
+                assert_eq!(finding.disposition.class_key(), "compared");
+                assert_eq!(finding.measures["chi2"], "0");
+                assert_eq!(summary.complexity.dropped_assumptions, 1);
+                assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+            }
+        }
+    }
+}
