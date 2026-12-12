@@ -18,6 +18,7 @@ mod fit_lineage;
 mod gls;
 mod hubble_scopes;
 mod includes_double_count;
+mod inline_empirical_imports;
 mod ladder;
 mod matrix_includes;
 mod module_cache;

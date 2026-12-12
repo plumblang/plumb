@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     ast::{BinOp, InterpolationCall, Layer, UnOp, interval_endpoints, row_columns},
-    ir::{DataLeaf, SymbolId},
+    ir::{DataLeaf, Frac, SymbolId},
 };
 
 // A bare member in an inherited body dispatches on the child. Module names
@@ -25,6 +25,68 @@ enum Access {
 enum Input {
     Definition(SymbolId),
     Data(DataLeaf),
+}
+
+// Two empirical declarations can read one column without reporting the
+// same statistic. Only prune provably different reductions here. The graph
+// compares the complete expressions after elaboration.
+#[derive(Clone, Copy)]
+enum Reduction<'a> {
+    UnboundColumn,
+    Cell(i32),
+    Fold(Fold<'a>),
+    Unknown,
+}
+
+#[derive(Clone, Copy)]
+struct Fold<'a> {
+    table: &'a str,
+    offset: Frac,
+    scale: Frac,
+    // A sum of powers has a known degree. A product depends on the row count.
+    degree: Option<i32>,
+}
+
+impl Fold<'_> {
+    fn same_units(self, other: Self, p: &ResolvedProgram) -> bool {
+        // A byte-identical mirror can declare a different column scale.
+        self.table == other.table
+            || matches!((p.artifacts.get(self.table), p.artifacts.get(other.table)),
+                (Some(a), Some(b)) if a.options == b.options &&
+                    crate::parser::type_text(&a.ty) == crate::parser::type_text(&b.ty))
+    }
+}
+
+impl Reduction<'_> {
+    fn may_match(self, other: Self, p: &ResolvedProgram) -> bool {
+        match (self, other) {
+            (Self::UnboundColumn, _) | (_, Self::UnboundColumn) => false,
+            (Self::Cell(i), Self::Cell(j)) => i == j,
+            (Self::Fold(a), Self::Fold(b)) => {
+                a.offset == b.offset
+                    && match (a.degree, b.degree) {
+                        (Some(x), Some(y)) => x == y && (a.scale == b.scale || !a.same_units(b, p)),
+                        _ => true,
+                    }
+            }
+            _ => true,
+        }
+    }
+}
+
+fn fraction(n: &Decimal) -> Option<Frac> {
+    let digits: i64 = n.digits.parse().ok()?;
+    let scale = 10i64.checked_pow(n.exp10.unsigned_abs())?;
+    if n.exp10 >= 0 {
+        Frac::try_new(digits.checked_mul(scale)?, 1)
+    } else {
+        Frac::try_new(digits, scale)
+    }
+}
+
+fn integer(n: &Decimal) -> Option<i32> {
+    let q = fraction(n)?;
+    (q.den == 1).then_some(q.num)
 }
 
 // A shared conversion does not make different arguments the same reading.
@@ -283,6 +345,111 @@ impl Reads {
         true
     }
 
+    fn reduction<'p>(
+        &self,
+        p: &'p ResolvedProgram,
+        key: &str,
+        mut expr: &'p Expr,
+    ) -> Option<Reduction<'_>> {
+        let mut bindings = self.bindings.get(key)?;
+        let mut scale = Frac::ONE;
+        let mut offset = Frac::ZERO;
+        let mut degree = Some(1);
+        let mut row = None;
+        let mut seen = BTreeSet::new();
+        loop {
+            expr = match &expr.kind {
+                ExprKind::Name(path) if row.is_none() => {
+                    let Read::Global(name) = bindings.get(&path.span)? else {
+                        return None;
+                    };
+                    let def = &p.defs.get(name)?.def;
+                    if def.fixed.is_some() || !def.params.is_empty() || !seen.insert(name) {
+                        return None;
+                    }
+                    bindings = self.bindings.get(name)?;
+                    &def.body
+                }
+                ExprKind::Binary { op, lhs, rhs } => {
+                    let (inner, factor) = match (op, &lhs.kind, &rhs.kind) {
+                        (BinOp::Add | BinOp::Sub, _, ExprKind::Number(n)) if row.is_none() => {
+                            let shift = scale.checked_mul(fraction(n)?)?;
+                            offset = if *op == BinOp::Add {
+                                offset.checked_add(shift)?
+                            } else {
+                                offset.checked_sub(shift)?
+                            };
+                            (lhs, Frac::ONE)
+                        }
+                        (BinOp::Pow, ExprKind::Index { .. }, ExprKind::Number(n))
+                            if row.is_some() =>
+                        {
+                            let power = integer(n).filter(|n| *n > 0)?;
+                            degree = degree.map(|_| power);
+                            (lhs, Frac::ONE)
+                        }
+                        (BinOp::Mul, ExprKind::Number(n), _) => (rhs, fraction(n)?),
+                        (BinOp::Mul, _, ExprKind::Number(n)) => (lhs, fraction(n)?),
+                        (BinOp::Div, _, ExprKind::Number(n)) => {
+                            let q = fraction(n)?;
+                            (lhs, Frac::try_new(q.den.into(), q.num.into())?)
+                        }
+                        _ => return None,
+                    };
+                    scale = scale.checked_mul(factor)?;
+                    if scale.is_zero() {
+                        return None;
+                    }
+                    inner
+                }
+                ExprKind::Fold {
+                    op,
+                    var,
+                    over,
+                    body,
+                } if row.is_none() => {
+                    match op.dotted().as_str() {
+                        "sum" => {}
+                        "prod" => degree = None,
+                        _ => return None,
+                    }
+                    let ExprKind::Name(path) = &over.kind else {
+                        return None;
+                    };
+                    let Read::Table(table, _) = bindings.get(&path.span)? else {
+                        return None;
+                    };
+                    row = Some((table, &var.text));
+                    body
+                }
+                ExprKind::Index { base, .. } => {
+                    return match (row, &base.kind) {
+                        (Some((table, var)), ExprKind::Name(path)) if matches!(path.segments.as_slice(), [name] if &name.text == var) => {
+                            Some(Reduction::Fold(Fold {
+                                table,
+                                offset,
+                                scale,
+                                degree,
+                            }))
+                        }
+                        (None, ExprKind::Name(path))
+                            if matches!(bindings.get(&path.span), Some(Read::Table(..))) =>
+                        {
+                            Some(Reduction::UnboundColumn)
+                        }
+                        (None, ExprKind::RowIndex { index, .. })
+                            if let ExprKind::Number(n) = &index.kind =>
+                        {
+                            Some(Reduction::Cell(integer(n)?))
+                        }
+                        _ => None,
+                    };
+                }
+                _ => return None,
+            }
+        }
+    }
+
     pub(super) fn retain_sources(
         &mut self,
         lookup: &Resolver<'_>,
@@ -303,8 +470,8 @@ impl Reads {
                 self.datasets.insert(key.clone(), dataset);
             }
         }
-        let mut owners = BTreeMap::<_, BTreeSet<_>>::new();
-        let mut primary = BTreeMap::<_, Vec<Span>>::new();
+        let mut owners = BTreeMap::<_, Vec<_>>::new();
+        let mut primary = BTreeMap::<_, Vec<_>>::new();
         for (key, obs) in &p.observables {
             if obs.layer == Layer::Prediction {
                 continue;
@@ -313,13 +480,21 @@ impl Reads {
                 let mut reads = Vec::new();
                 self.expression(key, value, &mut reads);
                 let mut inputs = BTreeSet::new();
-                if self.walk(lookup, None, reads, true, |id| {
+                if self.walk(lookup, None, reads.iter().copied(), true, |id| {
                     inputs.insert(id);
                 }) {
-                    primary.entry(key).or_default().push(value.span);
+                    let reduction = if inputs.iter().any(|id| matches!(id, Input::Data(_))) {
+                        self.reduction(p, key, value).unwrap_or(Reduction::Unknown)
+                    } else {
+                        Reduction::Unknown
+                    };
+                    primary
+                        .entry(key)
+                        .or_default()
+                        .push((value.span, reads, reduction));
                     if selections.contains_key(lookup.module_of(key)) {
                         for id in inputs {
-                            owners.entry(id).or_default().insert(key);
+                            owners.entry(id).or_default().push((key, reduction));
                         }
                     }
                 }
@@ -338,17 +513,25 @@ impl Reads {
 
         // A theory is collected as one declaration. Only a read of a member
         // should bring in its empirical owners, not a read of a sibling.
-        let mut attach = |key: &str, id| {
+        let mut attach = |key: &str, id: Input, declaration: Option<Reduction<'_>>| {
             if let Some(sources) = owners.get(&id) {
-                references
-                    .entry(key.to_owned())
-                    .or_default()
-                    .extend(sources.iter().copied().cloned());
+                for &(source, reduction) in sources {
+                    if key == source
+                        || (matches!(id, Input::Data(_))
+                            && declaration.is_some_and(|value| !value.may_match(reduction, p)))
+                    {
+                        continue;
+                    }
+                    references
+                        .entry(key.to_owned())
+                        .or_default()
+                        .insert(source.clone());
+                }
             }
         };
         for key in loaded.defs.keys() {
             self.walk(lookup, None, [&Read::Global(key.clone())], false, |id| {
-                attach(key, id)
+                attach(key, id, None)
             });
         }
         let mut predictions = BTreeMap::<_, Vec<_>>::new();
@@ -362,36 +545,19 @@ impl Reads {
                 && !p.theories.contains_key(key)
                 && !p.tables.contains_key(key)
             {
-                // Two stochastic reductions can share a channel. Only a
-                // deterministic read projects the column's empirical owner.
-                if let Some(spans) = primary.get(key) {
-                    let (centres, others): (Vec<_>, Vec<_>) =
-                        reads.iter().partition(|(span, _)| {
-                            spans.iter().any(|v| {
-                                v.file == span.file && v.start <= span.start && span.end <= v.end
-                            })
-                        });
-                    self.walk(
-                        lookup,
-                        None,
-                        centres.into_iter().map(|(_, r)| r),
-                        false,
-                        |id| {
-                            if matches!(id, Input::Definition(_)) {
-                                attach(key, id)
-                            }
-                        },
-                    );
-                    self.walk(
-                        lookup,
-                        None,
-                        others.into_iter().map(|(_, r)| r),
-                        false,
-                        |id| attach(key, id),
-                    );
-                } else {
-                    self.walk(lookup, None, reads.values(), false, |id| attach(key, id));
+                let values = primary.get(key).map_or(&[][..], Vec::as_slice);
+                for (_, centre, reduction) in values {
+                    self.walk(lookup, None, centre.iter().copied(), false, |id| {
+                        attach(key, id, Some(*reduction));
+                    });
                 }
+                let others = reads.iter().filter_map(|(span, read)| {
+                    (!values.iter().any(|(v, _, _)| {
+                        v.file == span.file && v.start <= span.start && span.end <= v.end
+                    }))
+                    .then_some(read)
+                });
+                self.walk(lookup, None, others, false, |id| attach(key, id, None));
             }
         }
         // Inherited predictions and constraints execute against the receiver's overrides.
@@ -411,7 +577,7 @@ impl Reads {
                     }
                 }
             }
-            self.walk(lookup, Some(key), reads, false, |id| attach(key, id));
+            self.walk(lookup, Some(key), reads, false, |id| attach(key, id, None));
         }
     }
 }
