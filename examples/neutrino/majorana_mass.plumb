@@ -1,7 +1,9 @@
 import std.neutrino.majorana_mass
 import std.neutrino.mass_ordering (
     neutrino_mass_from_lightest,
-    nufit6_ic24_inverted_d31,
+    nufit6_ic24_d21,
+    nufit6_ic24_solar_splitting,
+    nufit6_ic24_inverted_atmospheric_splitting,
     nufit6_ic24_inverted_d32,
     nufit6_ic24_sin_sq_theta12,
     nufit6_ic24_inverted_sin_sq_theta13,
@@ -17,8 +19,20 @@ import std.particle.beta_endpoint (
 -- NuFIT 6.0 fixes the trial spectrum. Its KamLAND reactor data (Ref. [72],
 -- arXiv:1303.4667, Secs. IV–V) include inverse beta decay events outside the
 -- inner balloon during some of the same live time as KamLAND-Zen 400.
-assumption regime.nufit6_inverted_point: RegimeApproximation
+assumption stat.nufit6_inverted_point: StatisticalModel
     "Keep the NuFIT 6.0 IC24 with SK-atm inverted-ordering splittings and electron-flavor mixing angles fixed at the best-fit values in Table 1."
+
+def fixed_d21 =
+    nufit6_ic24_d21
+    fixed from nufit6_ic24_solar_splitting
+    assuming stat.nufit6_inverted_point
+
+def fixed_d32 =
+    nufit6_ic24_inverted_d32
+    fixed from nufit6_ic24_inverted_atmospheric_splitting
+    assuming stat.nufit6_inverted_point
+
+def fixed_d31 = fixed_d32 + fixed_d21
 
 theory inverted_majorana_spectrum {
   m_lightest: eV
@@ -26,9 +40,9 @@ theory inverted_majorana_spectrum {
   phase31: deg
   assume ontology.three_active_mass_eigenstates,
       regime.neutrino_inverted_spectrum,
-      regime.nufit6_inverted_point
-  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
-  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
+      stat.nufit6_inverted_point
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -fixed_d31)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -fixed_d32)
   predict neutrino.mass_3 = m_lightest
   predict neutrino.sin_sq_theta12 = nufit6_ic24_sin_sq_theta12
   predict neutrino.sin_sq_theta13 = nufit6_ic24_inverted_sin_sq_theta13

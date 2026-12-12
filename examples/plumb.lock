@@ -2270,10 +2270,10 @@
     },
     "neutrino.majorana_mass": {
       "path": "neutrino/majorana_mass.plumb",
-      "sha256": "c752f51396057f53d092e76d5ce6abb2ad8a181bd82c4f7a30df7637fd706b28",
-      "byte_length": 6022,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "57f0998bec22862066d97941b57910f7462f9cfccbb81c735b91c17e9af0de4e",
+      "byte_length": 6360,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.neutrino.majorana_mass",
         "std.neutrino.mass_ordering",
