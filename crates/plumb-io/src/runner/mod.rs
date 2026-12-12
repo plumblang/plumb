@@ -474,6 +474,7 @@ fn experiment_in(
 struct AuditRequest {
     inputs: AuditInputs,
     experiment: Option<ExperimentPlan>,
+    repeated_fixed: BTreeMap<String, String>,
     witness: Option<BTreeMap<String, String>>,
     fixed: Option<BTreeMap<String, String>>,
 }
@@ -542,9 +543,14 @@ impl AuditRequest {
             .as_deref()
             .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
             .transpose()?;
+        let mut repeated_fixed = BTreeMap::new();
         let fix_bytes = if let Some(plan) = &experiment {
             if let Some(seed) = &mut witness {
-                plan.remove_fixed(loaded.parses.symbols(), seed)?;
+                for key in plan.fixed.keys() {
+                    if let Some(value) = seed.remove(key) {
+                        repeated_fixed.insert(key.clone(), value);
+                    }
+                }
                 if seed.is_empty() {
                     witness = None;
                 }
@@ -584,9 +590,20 @@ impl AuditRequest {
         Ok(Self {
             inputs,
             experiment,
+            repeated_fixed,
             witness,
             fixed,
         })
+    }
+
+    fn record(
+        &self,
+        prepared: &plumb_check::Prepared,
+    ) -> Result<Option<plumb_domain::verdict::ExperimentRecord>, RunnerError> {
+        self.experiment
+            .as_ref()
+            .map(|plan| plan.record(prepared, &self.repeated_fixed))
+            .transpose()
     }
 
     fn audit(&self) -> plumb_check::audit::Audit<'_> {
@@ -718,11 +735,7 @@ fn audit_in(
             return finish(loaded, plumb_check::empty_report(d), Vec::new());
         }
     };
-    let record = request
-        .experiment
-        .as_ref()
-        .map(|plan| plan.record(&prepared))
-        .transpose()?;
+    let record = request.record(&prepared)?;
     let lean_claims = has_lean_claims(&prepared);
     if !lean_claims
         && let Some(disk) = disk.as_ref()

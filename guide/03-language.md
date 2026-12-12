@@ -946,7 +946,9 @@ cannot establish a separate claim in the candidate file.
 - `witness from "seed.json" sha256 "<digest>"` proposes a search point.
   Use the file's 64 lowercase SHA-256 digits and a relative path under
   the module's directory. The file maps parameter names to quoted values
-  with units where needed. Fixed entries may be repeated only if they agree.
+  with units where needed. A repeated fixed coordinate must agree exactly
+  after unit conversion. For example, a witness may repeat `1 km` as
+  `1000 m`.
   A witness alone never restricts the search domain.
 - `published fit <name>` identifies the source fit for a study's overlap
   analysis. It grants no assumptions or evidence.

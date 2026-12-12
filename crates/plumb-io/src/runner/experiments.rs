@@ -24,6 +24,7 @@ impl ExperimentPlan {
     pub(super) fn record(
         &self,
         prepared: &plumb_check::Prepared,
+        repeated_fixed: &BTreeMap<String, String>,
     ) -> Result<ExperimentRecord, RunnerError> {
         let theory = prepared
             .program
@@ -33,6 +34,33 @@ impl ExperimentPlan {
             .ok_or_else(|| {
                 RunnerError::Validation(format!("unknown audit theory `{}`", self.theory))
             })?;
+        if !repeated_fixed.is_empty() {
+            let symbols = UnitSymbols::from_units(&prepared.program.resolved.units);
+            for (key, value) in repeated_fixed {
+                let fixed = &self.fixed[key];
+                let (expr, diagnostics) =
+                    symbols.parse_expr(&SourceFile::new(format!("witness.{key}"), value));
+                let agrees = diagnostics.is_empty()
+                    && (expr_text(&expr, 0) == *fixed || {
+                        let (restriction, errors) =
+                            symbols.parse_expr(&SourceFile::new(format!("fix.{key}"), fixed));
+                        errors.is_empty()
+                            && plumb_evaluate::consistency::same_parameter_value(
+                                &prepared.program,
+                                theory,
+                                key,
+                                &restriction,
+                                expr,
+                            )
+                    });
+                if !agrees {
+                    return Err(RunnerError::Validation(format!(
+                        "audit `{}` witness disagrees with fixed parameter `{key}`",
+                        self.name
+                    )));
+                }
+            }
+        }
         let free_parameters =
             plumb_evaluate::consistency::free_parameters(&prepared.program, theory)
                 .into_iter()
@@ -76,26 +104,6 @@ impl ExperimentPlan {
             )));
         }
         Ok(Some(bytes))
-    }
-
-    pub(super) fn remove_fixed(
-        &self,
-        symbols: &UnitSymbols,
-        witness: &mut BTreeMap<String, String>,
-    ) -> Result<(), RunnerError> {
-        for (key, fixed) in &self.fixed {
-            if let Some(value) = witness.remove(key) {
-                let (expr, diagnostics) =
-                    symbols.parse_expr(&SourceFile::new(format!("witness.{key}"), value));
-                if !diagnostics.is_empty() || expr_text(&expr, 0) != *fixed {
-                    return Err(RunnerError::Validation(format!(
-                        "audit `{}` witness disagrees with fixed parameter `{key}`",
-                        self.name
-                    )));
-                }
-            }
-        }
-        Ok(())
     }
 }
 

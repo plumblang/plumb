@@ -319,6 +319,29 @@ pub fn check_witness_values(
     Ok(())
 }
 
+/// A repeated restriction must agree in physical dimension and certified value.
+pub fn same_parameter_value(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+    name: &str,
+    restricted: &Expr,
+    repeated: Expr,
+) -> bool {
+    let witness = BTreeMap::from([(name.to_owned(), repeated)]);
+    if !plumb_syntax::elab::check_audit_dimensions(program, theory, &BTreeMap::new(), &witness)
+        .is_empty()
+    {
+        return false;
+    }
+    let ctx = Ctx::new(program);
+    let one = UnitScale::one();
+    let ev = Ev::root(&ctx, None, &one);
+    matches!(
+        (ev.real(restricted, &Env::new()), ev.real(&witness[name], &Env::new())),
+        (Ok(a), Ok(b)) if a.sub(&b).iv().is_zero()
+    )
+}
+
 pub fn free_parameters<'a>(
     program: &ElaboratedProgram,
     theory: &'a ResolvedTheory,

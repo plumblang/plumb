@@ -256,6 +256,48 @@ fn experiment_freedom_excludes_singletons_and_explicit_restrictions() {
 }
 
 #[test]
+fn repeated_witness_coordinates_need_certified_equality_in_compatible_units() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("measure.plumb"),
+        "role length: m\nmeasurement distance: length = 1000 +- 1 m\nscope lab.distance { check ruler: distance accept chi2 <= 1 }\n").unwrap();
+    let write = |value: &str| {
+        let bytes = json!({"distance_param": value}).to_string();
+        let hash = format!("{:x}", Sha256::digest(bytes.as_bytes()));
+        fs::write(root.join("seed.json"), bytes).unwrap();
+        fs::write(root.join("trial.plumb"),format!(
+            "theory model {{ distance_param in [0,2] km predict length = distance_param }}\n\
+            audit point: model against lab.distance {{\n  fix distance_param = 1 km\n  witness from \"seed.json\" sha256 \"{hash}\"\n}}\n"
+        )).unwrap();
+        plumb::runner::lock_dir(root).unwrap();
+    };
+    let args = [
+        "audit",
+        "trial.plumb",
+        "--case",
+        "point",
+        "--locked",
+        "--json",
+    ];
+    for equivalent in ["1 km", "1000 m", "(1 + 1) * 500 m"] {
+        write(equivalent);
+        let summary = &run(root, &args)["audit_summary"];
+        assert_eq!(summary["empirical"], "agreement");
+        assert_eq!(summary["tested_domain"]["fixed"]["distance_param"], "1 km");
+    }
+    for invalid in [
+        "999 m",
+        "1000 s",
+        "1 km + 1 s",
+        "1 / 0 * 1 km",
+        "1000.0000000000000001 m",
+    ] {
+        write(invalid);
+        refuses(root, &args, "disagrees");
+    }
+}
+
+#[test]
 fn invalid_experiments_cannot_silently_change_the_profile() {
     let dir = tempdir().unwrap();
     for (from, to, why) in [

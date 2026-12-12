@@ -237,11 +237,10 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
                 &archived.ir_sha256,
                 &prepared.program.ir_sha256,
             )?;
-            let record = request
-                .as_ref()
-                .and_then(|r| r.experiment.as_ref())
-                .map(|plan| plan.record(&prepared))
-                .transpose()?;
+            let record = match &request {
+                Some(r) => r.record(&prepared)?,
+                None => None,
+            };
             let mut report = plumb_check::check_with_lean_evidence(
                 &prepared,
                 &Default::default(),
