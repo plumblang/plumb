@@ -513,12 +513,15 @@ Key stage notes:
 
 In a published upper-limit curve, the quantity being limited can be a scalar model parameter. Declare the scan coordinate on the axis itself. For instance, the LZ and XENONnT axes in `std.astroparticle.dark_matter_recoil` use `coordinates (rest_energy: wimp.rest_energy from "m_chi_c2")`.
 
-For a curve declared as `Table[GeV, cm^2]`, the vector inference can select by the candidate's rest energy.
+Suppose `curve` is a `Table[GeV, cm^2]` on axis `scan`. The candidate’s rest energy selects the row. This example requires the reference halo assumption used to infer the limit.
 
 ```plumb
-value curve["upper_limit"]
-select model coordinate curve["rest_energy"] == wimp.rest_energy
-noise published_limit(confidence = 0.9)
+inference upper_bound: Vector[scan, cm^2] {
+  value curve["upper_limit"]
+  select model coordinate curve["rest_energy"] == wimp.rest_energy
+  noise published_limit(confidence = 0.9)
+  conditioned on recoil_fit requires regime.reference_halo
+}
 ```
 
 When the axis or role declares coordinates, the selected table column must name one of those coordinates and the model must supply its declared role. The column and manifest must agree in physical units on every row, including rows outside the selected point.

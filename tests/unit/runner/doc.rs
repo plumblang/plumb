@@ -5,33 +5,35 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    fn extract_checked_plumb_blocks(markdown: &str) -> Vec<(usize, String)> {
+    fn plumb_blocks(markdown: &str) -> Vec<(usize, String, bool)> {
         let mut blocks = Vec::new();
-        let lines: Vec<&str> = markdown.lines().collect();
-        let mut i = 0;
-        while i < lines.len() {
-            if lines[i].trim() == "<!-- plumb:check -->" {
-                i += 1;
-                while i < lines.len() && lines[i].trim().is_empty() {
-                    i += 1;
-                }
-                assert!(
-                    i < lines.len() && lines[i].trim() == "```plumb",
-                    "expected ```plumb block after <!-- plumb:check --> at line {}",
-                    i + 1
-                );
-                let start_line = i + 2;
-                i += 1;
-                let mut code = String::new();
-                while i < lines.len() && lines[i].trim() != "```" {
-                    code.push_str(lines[i]);
-                    code.push('\n');
-                    i += 1;
-                }
-                blocks.push((start_line, code));
+        let mut lines = markdown.lines().enumerate();
+        let mut check = false;
+        while let Some((i, line)) = lines.next() {
+            if line.trim() == "<!-- plumb:check -->" {
+                check = true;
+                continue;
             }
-            i += 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+            if line.trim() != "```plumb" {
+                assert!(!check, "expected a Plumb example at line {}", i + 1);
+                continue;
+            }
+            let mut code = String::new();
+            loop {
+                let (_, content) = lines.next().expect("unclosed Plumb example");
+                if content.trim() == "```" {
+                    break;
+                }
+                code.push_str(content);
+                code.push('\n');
+            }
+            blocks.push((i + 2, code, check));
+            check = false;
         }
+        assert!(!check, "missing final Plumb example");
         blocks
     }
 
@@ -105,12 +107,23 @@ mod tests {
     }
 
     #[test]
-    fn all_marked_plumb_guide_examples_check_cleanly() {
+    fn all_guide_examples_parse_and_marked_examples_check_cleanly() {
         let mut total = 0usize;
         let workspace = tempfile::tempdir().unwrap();
         let entry = workspace.path().join("example.plumb");
         for page in DOC_PAGES {
-            for (line, code) in extract_checked_plumb_blocks(page.content) {
+            for (line, code, check) in plumb_blocks(page.content) {
+                if !check {
+                    let source = plumb::syntax::span::SourceFile::new(page.path, code);
+                    let parsed = plumb::syntax::parser::parse(&source);
+                    assert!(
+                        parsed.diagnostics.is_empty(),
+                        "guide example {}:{line}: {:?}",
+                        page.path,
+                        parsed.diagnostics
+                    );
+                    continue;
+                }
                 total += 1;
                 fs::write(&entry, code).unwrap();
                 let report = run_check(&entry, RunOptions::default())
