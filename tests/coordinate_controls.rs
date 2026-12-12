@@ -239,6 +239,34 @@ fn coordinate_evidence_is_distinct_from_the_model_domain_and_witness() {
 }
 
 #[test]
+fn a_profiled_input_does_not_activate_a_namesake_parameter() {
+    let study = SEARCH
+        .replace("CHECKS", "check probe check other")
+        .replace("predict second = z", "predict second = 2 s");
+    for (name, source) in [
+        ("z", study.clone()),
+        (
+            "u",
+            study
+                .replace("first(z: duration)", "first(u: duration)")
+                .replace("first(z) = z", "first(u) = u")
+                .replace("at z in", "at u in"),
+        ),
+    ] {
+        let report = audit(&source);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert_eq!(summary.unused_parameters, ["z"]);
+        assert_eq!(summary.tested_domain.unprobed, ["z"]);
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        assert_eq!(
+            report.findings["probe"].measures[&format!("coordinate.duration[{name}].witness")],
+            "6"
+        );
+    }
+}
+
+#[test]
 fn a_fixed_coordinate_conflict_names_the_local_premise_even_without_parameters() {
     let study = SEARCH
         .replace("CHECKS", "check probe")

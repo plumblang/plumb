@@ -1334,6 +1334,15 @@ impl<'p> Plan<'p> {
                 },
             );
         }
+        // A declared role input always has coordinate identity, even when a
+        // comparison supplies it and the theory has a namesake parameter.
+        for producer in &producers {
+            let arm = producer.arm;
+            let signature = &self.p.roles[&arm.label.dotted()].coordinates;
+            for (binder, _) in arm.binders.iter().zip(signature) {
+                fallback_binders.remove(&binder.span);
+            }
+        }
         self.parameter_dependencies(producers.into_iter(), |b| {
             fallback_binders.contains(&b.span)
         })

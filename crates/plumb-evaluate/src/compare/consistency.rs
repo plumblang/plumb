@@ -2186,6 +2186,8 @@ impl<'a> Joint<'a> {
                     fallback.extend(row.arm.binders.iter().map(|binder| binder.span));
                 }
             }
+            // Prioritize model axes for splitting. The cache encloses omitted
+            // scalar coordinates over their full box before reusing a result.
             let reads = plan.parameters_read_for_selection(roles, fallback);
             prediction_axes.push(
                 parameters
@@ -5473,7 +5475,8 @@ impl RowPredictionCache {
         let plan = super::compare_plan(kernel.p, Some(kernel.prog), &single).and_then(Result::ok);
         let axes = match plan {
             Some(p) if run.selected.len() <= 64 => {
-                let read = p.parameters_read();
+                let mut read = p.parameters_read();
+                read.extend(p.scalar_coordinates());
                 params
                     .names
                     .iter()
