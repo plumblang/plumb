@@ -112,7 +112,8 @@ impl CheckInputs {
                 .iter()
                 .map(|param| param.name.text.as_str())
                 .collect();
-            let domain = ReaderDomain::new(program, theory, &BTreeMap::new(), &wanted);
+            let fixed = BTreeMap::new();
+            let domain = ReaderDomain::new(program, theory, &fixed, &wanted);
             let reads = Reads::for_observation(
                 program,
                 &plan,
