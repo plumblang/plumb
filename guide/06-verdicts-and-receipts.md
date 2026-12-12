@@ -609,6 +609,58 @@ any scientific conflict or blocked result. Time and cache hits do not enter
 this test. `status: "mismatch"` includes both body hashes and the scientific
 changes. A missing input, changed executable or unverified lock gives an
 error before replay can establish a match.
+## Inspect a theory and trace an edit
+
+Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
+definitions, predictions and premises of `trial`. Omit `--theory` to list all
+resolved theories. To plan an edit, run
+`plumb impact candidate.plumb --symbol trial.offset`. Names, imported aliases
+and exact graph IDs work as selectors. Qualify an ambiguous member with its
+theory name.
+
+Both commands check the current inputs with native methods. They do not write
+receipts or launch Lean, CLASS or CAMB. A proof needing an external checker
+remains blocked. If a solver binding needs external evidence, the result
+includes `missing_backend_evidence` and omits findings for that run.
+Exit code `0` means the inspection succeeded, even if a current check found
+a conflict. Invalid input and unknown or ambiguous selectors exit with `2`.
+Use `--offline` to disable standard-library data downloads.
+
+With `--json`, both results contain `entry`, `theories` and `graph`.
+
+- Each theory lists `parameters`, `definitions` and `predictions`. A member
+  has `name`, `node`, `status` (`declared`, `inherited` or `overridden`),
+  `declared_by` and optional `mixin` and `overrides` IDs. `assumes` lists
+  theory grants. `premises` also follows effective members' dependencies.
+  `--theory` filters this list of theories and keeps the program graph available.
+- Index `graph.nodes` by `id`. Each node has `name`, `aliases`, `kind`,
+  `location` and kind-specific fields. A `quantity` can carry the written
+  `source`, resolved `expression`, `ty`, `dimension`, `unit`, `role` or
+  `axes`. A computed `coherent_value` is an exact `coefficient` times
+  π raised to `pi_power`, or an enclosure with `lo` and `hi`. For an
+  observation it describes the value stage, before transforms and noise.
+  Follow `stages` in order. Fit results carry `factor` when available.
+  An obligation's `finding.assumptions` gives its current premise ledger,
+  including any discharges. A Lean claim's `external` field identifies the
+  sidecar or the Lake project, module and theorem it requests. Follow
+  `evidence` edges to the pinned files.
+- Each `graph.edges` item has `from`, `to`, `kind`, `dependency` and
+  `location`. A dependency points from a consumer to its input. Other links
+  record structure such as containment and overrides. Locations give `file`,
+  zero-based UTF-8 byte offsets `start_byte` and `end_byte`, and one-based
+  `line`, `column`, `end_line` and `end_column` in Unicode characters. Ends
+  are exclusive. A generated item may have a null location.
+- Impact returns the reverse graph slice, an empty `theories` list and
+  `impact`. From `impact.symbol`, each `possible` entry gives `id`,
+  `distance` and the preceding ID `via`. A direct declaration edit also
+  follows reverse `inherits` and `discharge_target` links to inherited copies
+  and claims targeting that premise. Each copy reads its own theory's inputs.
+  Selecting a whole theory follows `extends` to its descendants.
+  `obligations` lists dependent checks. `currently_evaluated` lists those
+  with an evaluated `finding` on the current inputs, including conflicts.
+  `change_evaluated` is false. Resolve metadata IDs outside the slice, such
+  as a quantity's role, in the full `expand` graph. Rerun the check after
+  editing to find out what changed.
 
 ## A long-lived checker for agents (`plumb serve`)
 
@@ -642,6 +694,8 @@ again, whatever its modification time.
 | `why` | `target`, `obligation`. For a live run, the optional `requirements` parameters also apply. | `plumb --json why` |
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
+| `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
+| `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `compare` | `left`, `right` | `plumb --json compare` |
 | `diff` | `old`, `new` | `plumb --json diff` |
@@ -683,7 +737,7 @@ running:
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements`, `why`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
@@ -702,6 +756,8 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb diff <old.json> <new.json>` | Describe changes to evidence, study policy, provenance and packaging. |
 | `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
+| `plumb expand <file.plumb> [--theory <name>]` | Inspect resolved theories, quantities and dependencies. |
+| `plumb impact <file.plumb> --symbol <name>` | Trace possible dependents and inspect their current findings. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
 | `plumb list <units \| roles \| modules \| scopes \| checkers> [--filter <q>]` | List entries, optionally filtering by substring. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
@@ -715,7 +771,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
-| `plumb serve` | Answer `check`, `audit`, `requirements`, `why`, `goals`, `axioms`, `show`, `compare`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
+| `plumb serve` | Answer verification and inspection requests as JSON lines over standard input and output, keeping checked modules warm between requests. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
 
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.

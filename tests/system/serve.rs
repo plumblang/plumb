@@ -993,3 +993,5 @@ fn artifact_memo_evicts_under_its_byte_budget_without_changing_reports() {
     assert_eq!(warm, counts(warm.read, warm.read, 0, 0));
     assert_eq!(run.report, expected);
 }
+
+mod inspect;

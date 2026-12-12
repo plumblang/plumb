@@ -36,6 +36,8 @@ enum Method {
     Audit,
     Requirements,
     Why,
+    Expand,
+    Impact,
     Goals,
     Axioms,
     Show,
@@ -264,6 +266,23 @@ impl Server {
         let artifacts_before = self.cache.artifact_stats();
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
+            Method::Expand | Method::Impact => {
+                let query = if matches!(request.method, Method::Expand) {
+                    params::<super::inspect::Expand>(raw).map(super::inspect::Query::from)
+                } else {
+                    params::<super::inspect::Impact>(raw).map(super::inspect::Query::from)
+                };
+                let query = match query {
+                    Ok(query) => query,
+                    Err(message) => return invalid(Some(id), "invalid_params", message),
+                };
+                let cached = query.cached();
+                let cache = if cached { &mut self.cache } else { &mut fresh };
+                (
+                    super::inspect::command(query, true, self.offline, &mut out, cache),
+                    cached,
+                )
+            }
             Method::Check | Method::Audit => {
                 let (target, options, audit, req_offline) =
                     match check_request(&request.method, raw) {

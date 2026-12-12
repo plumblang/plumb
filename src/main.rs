@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod inspection;
+mod inspect;
 mod lineage;
 mod receipts;
 mod serve;
@@ -261,7 +262,7 @@ enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
     #[command(
-        about = "Answer check, audit, requirements, why, goals, axioms, show, compare, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
+        about = "Answer verification and inspection requests as JSON lines over stdio, keeping checked modules warm"
     )]
     Serve {
         #[arg(long, hide = true)]
@@ -279,6 +280,10 @@ enum Commands {
         /// Path to a candidate .plumb module.
         target: PathBuf,
     },
+    /// Show resolved theories, quantities, premises and their dependency graph.
+    Expand(inspect::Expand),
+    /// Trace possible consequences of editing a symbol through reverse dependencies.
+    Impact(inspect::Impact),
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Path to the candidate .plumb module.
@@ -590,6 +595,20 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     .ok_or(CliError::Rendered(1, String::new()))
             }),
         Commands::Serve { worker } => serve::run(worker, cli.offline),
+        Commands::Expand(args) => inspect::command(
+            args.into(),
+            cli.json,
+            cli.offline,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
+        Commands::Impact(args) => inspect::command(
+            args.into(),
+            cli.json,
+            cli.offline,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
         Commands::Check { target, options } => check_command(
             cli.json,
             cli.offline,
