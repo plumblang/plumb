@@ -1335,9 +1335,17 @@ pub struct ResolvedOpen {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum AuditMode {
+    #[default]
+    Search,
+    Parity,
+    BackendPoint,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
-    pub backend_point: bool,
+    pub audit_mode: AuditMode,
     pub audit_scope: Option<String>,
     /// Also selects the grants for named fits, which have a design matrix as their model.
     pub audit_theory: Option<String>,
@@ -1466,7 +1474,7 @@ impl ResolvedProgram {
             out.extend(map.iter().map(|(key, v)| (kind, key.as_str(), span(v))));
         }
         let Self {
-            backend_point: _,
+            audit_mode: _,
             audit_scope: _,
             audit_theory: _,
             audit_comparisons: _,
@@ -1547,7 +1555,7 @@ impl ResolvedProgram {
             map.retain(|key, _| keep(kind, key));
         }
         let Self {
-            backend_point: _,
+            audit_mode: _,
             audit_scope: _,
             audit_theory: _,
             audit_comparisons: _,
@@ -1669,6 +1677,10 @@ impl ResolvedProgram {
                 .values()
                 .flat_map(|t| t.defs.values())
                 .any(|d| d.guard.is_some())
+    }
+
+    pub fn is_point_comparison(&self, name: &str) -> bool {
+        self.audit_mode != AuditMode::Search && self.audit_comparisons.contains(name)
     }
 
     pub fn is_scope_block(&self, name: &str) -> bool {

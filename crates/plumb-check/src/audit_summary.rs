@@ -2,8 +2,8 @@ mod evidence;
 mod surplus;
 
 use super::audit::{
-    Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
-    route_predecessors, routing_premises, supersedable_observations,
+    Audit, AuditMode, Routed, block, evaluate_routed_block, global_joint, jointly_eligible,
+    q_dmap_gate, route_predecessors, routing_premises, supersedable_observations,
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
@@ -1173,7 +1173,9 @@ pub(super) fn summarize(
                 .effective
                 .keys()
                 .copied()
-                .filter(|id| !replay.resolved.backend_point && !consumed.contains(*id))
+                .filter(|id| {
+                    replay.resolved.audit_mode != AuditMode::BackendPoint && !consumed.contains(*id)
+                })
                 .map(str::to_owned)
                 .collect();
             let fresh = crate::module_cache::Seeds::default();

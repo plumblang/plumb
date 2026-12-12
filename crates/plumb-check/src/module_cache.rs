@@ -245,7 +245,7 @@ pub fn context_sha256(prepared: &Prepared, selection: &str) -> String {
         &p.candidate_files,
         candidate_grants,
         p.entry_is_std(),
-        p.backend_point,
+        p.audit_mode,
         selection,
     ))
     .expect("context fields serialize");
@@ -661,7 +661,7 @@ fn project(
         baseline,
         &q.audit_scope,
         scopes,
-        q.backend_point,
+        q.audit_mode,
         q.entry_is_std(),
         order,
         deps,

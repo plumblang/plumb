@@ -1235,7 +1235,9 @@ impl<'a> Kernel<'a> {
             })?;
         }
         match self.method() {
-            "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
+            "gaussian_ldlt" | "bounded_gaussian" | "consistency_graph" => {
+                self.gaussian(&ctx, &runs, &model)
+            }
             "gaussian_bound" | "postselected_bound" | "published_null_test" => {
                 self.bound(&ctx, &runs, &model)
             }

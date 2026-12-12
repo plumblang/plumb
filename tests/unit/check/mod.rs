@@ -1,6 +1,7 @@
 mod audit;
 mod derived_units;
 mod module_cache;
+mod points;
 
 mod tests {
     use plumb::check::*;

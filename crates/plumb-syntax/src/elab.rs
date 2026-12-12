@@ -21,7 +21,7 @@ use crate::parser::{
     dump_binding, dump_coordinates, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text,
 };
 use crate::resolve::resolve_included_nuisance;
-use crate::span::{SourceFile, Span};
+use crate::span::{SourceFile, Span, Spanned};
 use num_traits::{One, Signed};
 use plumb_domain::data::rational::q_from_str;
 use plumb_domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
@@ -241,10 +241,12 @@ pub fn check_audit_dimensions(
     typer.diags
 }
 
-/// Only the synthetic scope block judges change between fixed parameter points.
+pub type DeclaredJudges = BTreeMap<String, Vec<Spanned<Judge>>>;
+
+/// A point changes the judges of direct blocks and selected named comparisons.
 pub fn recheck_parity_compares(
     program: &mut ElaboratedProgram,
-    scope: &str,
+    declared_judges: &DeclaredJudges,
     def_dims: &mut DefDimensions,
     diags: &mut Vec<Diagnostic>,
 ) {
@@ -256,31 +258,18 @@ pub fn recheck_parity_compares(
         &program.observable_shapes,
         def_dims,
     );
-    for scope in p
-        .scope_closure(scope)
-        .into_iter()
-        .map(|name| &p.scopes[name])
-    {
-        for entry in &scope.entries {
-            if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
-                let compare = &p.compares[&scope.block_id(&name.text)];
-                debug_assert!(
-                    matches!(
-                        compare.method.name.text.as_str(),
-                        "bounded_gaussian" | "exclusion_contour"
-                    ) && compare.method.arg.is_none()
-                        && compare
-                            .judges
-                            .iter()
-                            .all(|j| matches!(j.node, Judge::At(_) | Judge::Accept(_))),
-                    "recheck_parity_compares assumes fixed-point AuditBlock shape"
-                );
-                typer.check_compare(compare);
-                program
-                    .canonical_items
-                    .insert(format!("compare:{}", compare.name), c_compare(compare));
-            }
+    for id in &p.audit_comparisons {
+        let mut compare = std::borrow::Cow::Borrowed(&p.compares[id]);
+        // Full elaboration types and hashes the declaration before function specialisation.
+        if let Some(declared) = declared_judges.get(id)
+            && compare.judges[..declared.len()] != **declared
+        {
+            compare.to_mut().judges[..declared.len()].clone_from_slice(declared);
         }
+        typer.check_compare(&compare);
+        program
+            .canonical_items
+            .insert(format!("compare:{id}"), c_compare(&compare));
     }
     diags.append(&mut typer.diags);
     sort_diagnostics(diags);

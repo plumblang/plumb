@@ -1232,6 +1232,13 @@ impl<'a> Kernel<'a> {
         let mut globals = BTreeMap::new();
         let scoped_contour = self.method() == "exclusion_contour"
             && self.p.audit_comparisons.contains(&self.cmp.name);
+        let point = self.p.is_point_comparison(&self.cmp.name);
+        let point_parameter = |name: &str| {
+            point
+                && plan
+                    .and_then(|p| p.theory)
+                    .is_some_and(|t| t.params.iter().any(|p| p.name.text == name))
+        };
         {
             let ev = Ev::root(&cx, None, &one);
             let enclose = |lo: Real, hi: Real| -> Run<Real> {
@@ -1256,10 +1263,7 @@ impl<'a> Kernel<'a> {
                         let v = match &b.value {
                             BindingValue::Exact(e) => eval(e)?,
                             BindingValue::Interval { lo, hi }
-                                if boxes
-                                    || scoped_contour
-                                    || (self.p.backend_point
-                                        && self.p.is_scope_block(&self.cmp.name)) =>
+                                if boxes || scoped_contour || point_parameter(&b.name.text) =>
                             {
                                 enclose(eval(lo)?, eval(hi)?)?
                             }

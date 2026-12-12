@@ -1,4 +1,4 @@
-use super::{ArtifactLookup, Disposition, ElaboratedProgram, Finding};
+use super::{ArtifactLookup, DeclaredJudges, Disposition, ElaboratedProgram, Finding};
 use plumb_domain::{
     AssumptionLedger, ComparisonRecord, ConflictKind, EvidenceMethod, ExecutionState, ObligationId,
     Outcome, PremiseAdmissibility, RefusalReason, UnresolvedReason,
@@ -17,6 +17,7 @@ use plumb_syntax::ast::{
     Path, ReplacementBudget, ScopeEntry, Stage, is_alpha_cut, visit_names,
 };
 use plumb_syntax::diag::{Code, Diagnostic};
+pub use plumb_syntax::ir::AuditMode;
 use plumb_syntax::ir::{
     ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedScope, SymbolId, symbol_id,
 };
@@ -173,6 +174,7 @@ fn bind_named_check(
     compare: &mut ResolvedCompare,
     judges: &[Spanned<Judge>],
     fixed: &BTreeMap<String, Expr>,
+    mode: AuditMode,
 ) {
     let graph = compare.method.name.text == "consistency_graph";
     // Frozen bindings must agree with the audit. Keep them for the dimensional and domain checks.
@@ -184,7 +186,7 @@ fn bind_named_check(
                     if bound.contains(&binding.name.text) {
                         return false;
                     }
-                    if !graph {
+                    if mode == AuditMode::Search && !graph {
                         let Some(value) = fixed.get(&binding.name.text) else {
                             return false;
                         };
@@ -696,7 +698,9 @@ fn evaluate_scope_compare(
     evaluate: impl Fn(&ResolvedCompare) -> Finding,
 ) -> Finding {
     let named = |judge| named_cut(p, &compare.observed, judge);
-    if compare.method.name.text != "bounded_gaussian"
+    let point_graph =
+        p.is_point_comparison(&compare.name) && compare.method.name.text == "consistency_graph";
+    if (!point_graph && compare.method.name.text != "bounded_gaussian")
         || !compare
             .judges
             .iter()
@@ -704,14 +708,23 @@ fn evaluate_scope_compare(
     {
         return evaluate(compare);
     }
-    if !p.backend_point {
-        let mut certified = compare.clone();
-        certified.method.name.text = "consistency_graph".into();
+    if p.audit_mode != AuditMode::BackendPoint {
         let mut likelihood = compare.clone();
+        likelihood.method.name.text = "bounded_gaussian".into();
         likelihood.scope_alpha = None;
         likelihood
             .judges
             .retain(|judge| !matches!(judge.node, Judge::Accept(_)));
+        if point_graph {
+            // A refused declaration cannot supply a likelihood with its cuts stripped.
+            let certified = evaluate(compare);
+            if !matches!(certified.disposition, Disposition::Evaluated { .. }) {
+                return certified;
+            }
+            return with_fixed_likelihood(evaluate(&likelihood), || certified);
+        }
+        let mut certified = compare.clone();
+        certified.method.name.text = "consistency_graph".into();
         return with_fixed_likelihood(evaluate(&likelihood), || evaluate(&certified));
     }
     let mut joint = compare.clone();
@@ -762,6 +775,7 @@ fn evaluate_scope_compare(
             continue;
         }
         let mut single = joint.clone();
+        single.method.name.text = "bounded_gaussian".into();
         single.scope_alpha = None;
         single.observed = vec![observed.clone()];
         single
@@ -972,7 +986,8 @@ fn supersede(
             }
         }
     }
-    needs_budget |= p.backend_point && (compare.observed.len() != 1 || observed.len() != 1);
+    needs_budget |= p.audit_mode == AuditMode::BackendPoint
+        && (compare.observed.len() != 1 || observed.len() != 1);
     let mut roles = BTreeSet::new();
     needs_budget |= !calibrated_only && observed.iter().any(|path| {
         !matches!(program.observable_shapes.get(&path.dotted()),
@@ -1035,18 +1050,20 @@ pub(super) fn evaluate_block(
     let evaluate = |c: &ResolvedCompare| {
         super::evaluate_with_discharged_premises(program, c, findings, memo, factors)
     };
-    let Some(budgets) = replacement_budgets(p, &compare.name) else {
+    let budgets = replacement_budgets(p, &compare.name);
+    if budgets.is_none() && !p.is_point_comparison(&compare.name) {
         return evaluate(compare);
-    };
+    }
     let mut finding = evaluate_scope_compare(p, compare, evaluate);
     let mut current = compare.clone();
     let mut applied = BTreeMap::new();
     let mut notes = Vec::new();
-    while let Disposition::Blocked {
-        reason: RefusalReason::IncompatibleConditioning,
-        blocked_by: Some(missing),
-        ..
-    } = &finding.disposition
+    while let Some(budgets) = budgets
+        && let Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(missing),
+            ..
+        } = &finding.disposition
     {
         let (next, note) = match supersede(program, budgets, &current, &finding, &mut applied) {
             Ok(Some(route)) => route,
@@ -1067,7 +1084,7 @@ pub(super) fn evaluate_block(
         finding = evaluate_routed_block(program, &next, findings, memo, factors);
         current = next;
     }
-    if p.backend_point
+    if p.audit_mode == AuditMode::BackendPoint
         && matches!(finding.disposition, Disposition::Evaluated { .. })
         && let Some(Ok(plan)) = plumb_evaluate::roles::compare_plan(p, Some(program), &current)
         && let Some(theory) = plan.theory
@@ -1140,14 +1157,6 @@ fn with_fixed_likelihood(likelihood: Finding, certify: impl FnOnce() -> Finding)
     }
     certified.measures.extend(likelihood.measures);
     certified
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[doc(hidden)]
-pub enum AuditMode {
-    Search,
-    Parity,
-    BackendPoint,
 }
 
 #[doc(hidden)]
@@ -1457,7 +1466,9 @@ impl Audit<'_> {
         p: &mut ResolvedProgram,
         witness: &BTreeMap<String, Expr>,
         fixed: &BTreeMap<String, Expr>,
+        mut declared_judges: Option<&mut DeclaredJudges>,
     ) -> Vec<Diagnostic> {
+        p.audit_mode = self.mode;
         p.audit_scope = Some(self.scope.to_owned());
         p.audit_theory = Some(self.theory.to_owned());
         let scope = &p.scopes[self.scope];
@@ -1470,7 +1481,6 @@ impl Audit<'_> {
         };
         let mut judges = Vec::new();
         if self.mode == AuditMode::BackendPoint {
-            p.backend_point = true;
             let mut bindings = Vec::new();
             for param in &theory.params {
                 let Some((lo, hi)) = &param.bounds else {
@@ -1495,7 +1505,7 @@ impl Audit<'_> {
                 node: Judge::At(bindings),
                 span: scope.span,
             });
-        } else if self.witness.is_some() || self.fixed.is_some() {
+        } else if self.mode == AuditMode::Parity || self.witness.is_some() || self.fixed.is_some() {
             let mut bindings = Vec::new();
             let mut boxes = Vec::new();
             for (name, expr) in fixed {
@@ -1589,6 +1599,7 @@ impl Audit<'_> {
             .collect();
         p.entry_obligations.clear();
         p.audit_comparisons.clear();
+        p.audit_obligation_scopes.clear();
         for scope in scopes {
             for entry in &scope.entries {
                 let Some(id) = scope_obligation(&scope, &entry.node) else {
@@ -1658,19 +1669,25 @@ impl Audit<'_> {
                     }
                 }
                 if matches!(entry.node, ScopeEntry::AuditBlock { .. })
-                    || (self.mode == AuditMode::Search
-                        && p.compares.get(&id).is_some_and(|cmp| self.selects(p, cmp)))
+                    || p.compares.get(&id).is_some_and(|cmp| self.selects(p, cmp))
                 {
                     p.audit_comparisons.insert(id.clone());
                 }
                 p.entry_obligations.insert(id);
             }
         }
-        if self.mode == AuditMode::Search && !judges.is_empty() {
+        if !judges.is_empty() || declared_judges.is_some() {
             for id in p.audit_obligation_scopes.keys() {
                 if p.audit_comparisons.contains(id) {
                     let compare = p.compares.get_mut(id).unwrap();
-                    bind_named_check(compare, &judges, fixed);
+                    // A reused point replaces only the suffix supplied by the previous point.
+                    if let Some(declared) = declared_judges.as_deref_mut() {
+                        let source = declared
+                            .entry(id.clone())
+                            .or_insert_with(|| compare.judges.clone());
+                        compare.judges.truncate(source.len());
+                    }
+                    bind_named_check(compare, &judges, fixed, self.mode);
                 }
             }
         }
@@ -1685,20 +1702,20 @@ impl Audit<'_> {
     ) -> Result<(), Vec<Diagnostic>> {
         let p = &program.resolved;
         let theory = &p.theories[self.theory];
-        let mut selected = p
-            .entry_obligations
-            .iter()
-            .filter_map(|id| p.compares.get(id))
-            .filter(|cmp| self.selects(p, cmp))
-            .peekable();
-        let controls_only = selected.peek().is_none();
+        let controls_only = p.audit_comparisons.is_empty();
         let check_seed = self.mode == AuditMode::Search
             && !witness.is_empty()
-            && !selected.any(|cmp| cmp.method.name.text == "consistency_graph");
-        let supplied;
-        let point = if self.mode == AuditMode::Parity {
+            && !p
+                .audit_comparisons
+                .iter()
+                .any(|id| p.compares[id].method.name.text == "consistency_graph");
+        let fixed = if self.mode == AuditMode::Parity {
             witness
-        } else if check_seed {
+        } else {
+            fixed
+        };
+        let supplied;
+        let point = if check_seed {
             supplied = fixed
                 .iter()
                 .chain(witness)
@@ -1710,9 +1727,6 @@ impl Audit<'_> {
         };
         plumb_evaluate::consistency::check_parameter_bounds(program, self.theory, point)
             .map_err(|diag| vec![*diag])?;
-        if self.mode != AuditMode::Search {
-            return Ok(());
-        }
         // Keep the checker's DomainViolation when it sees the point. Controls and exact-only
         // comparisons cannot validate a proposed search seed.
         if (controls_only || check_seed)
@@ -1730,14 +1744,12 @@ impl Audit<'_> {
                 "Check the declared domain and any supplied parameter values.",
             )]);
         }
-        for compare in p
+        for id in p
             .audit_obligation_scopes
             .keys()
-            .filter_map(|id| p.compares.get(id))
+            .filter(|id| p.audit_comparisons.contains(*id))
         {
-            if !self.selects(p, compare) {
-                continue;
-            }
+            let compare = &p.compares[id];
             for binding in at_bindings(compare) {
                 let name = &binding.name.text;
                 let Some(param) = theory.params.iter().find(|param| param.name.text == *name)

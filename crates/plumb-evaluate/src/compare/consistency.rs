@@ -29,7 +29,7 @@ use plumb_syntax::ast::{
     expression_names,
 };
 use plumb_syntax::ir::{
-    DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
+    AuditMode, DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -633,10 +633,15 @@ impl Budget {
 }
 
 impl Budgets {
-    fn read(kernel: &Kernel<'_>, ev: &Ev<'_>, blocks: &[&ResolvedCompare]) -> Run<Self> {
+    fn read(
+        kernel: &Kernel<'_>,
+        ev: &Ev<'_>,
+        compare: &ResolvedCompare,
+        blocks: &[&ResolvedCompare],
+    ) -> Run<Self> {
         let mut budgets = Self::default();
         let mut calibrated = false;
-        for block in Self::blocks(kernel.cmp, blocks) {
+        for block in Self::blocks(compare, blocks) {
             calibrated |= block.scope_alpha.is_some();
             budgets.add(kernel, ev, block, !blocks.is_empty())?;
         }
@@ -6590,7 +6595,15 @@ fn evaluate<'k>(
     let mut ctx = kernel.comparison_context();
     ctx.graph_integrals = integrals.clone();
     let ev = Ev::root(&ctx, None, &one);
-    let mut budget = Budgets::read(kernel, &ev, blocks)?;
+    let point = kernel.p.is_point_comparison(&kernel.cmp.name);
+    let backend = point && kernel.p.audit_mode == AuditMode::BackendPoint;
+    // The backend checks marginal cuts separately. Validate the unsplit graph first.
+    let declared = if backend {
+        &kernel.p.compares[&kernel.cmp.name]
+    } else {
+        kernel.cmp
+    };
+    let mut budget = Budgets::read(kernel, &ev, declared, blocks)?;
     let check_conditioning = |kernel: &mut Kernel<'k>| match findings.filter(|_| !blocks.is_empty())
     {
         Some(findings) => check_scoped_conditioning(kernel, blocks, findings),
@@ -6599,10 +6612,11 @@ fn evaluate<'k>(
     if matches!(planned, Some(Err(_))) {
         check_conditioning(kernel)?;
     }
-    let plan = resolve_plan(kernel.cmp, planned)?;
-    let guarded = crate::graph::prediction_guard(kernel.p, plan).is_some();
+    let plan = match planned {
+        Some(Ok(plan)) if point => plan,
+        _ => resolve_plan(kernel.cmp, planned)?,
+    };
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
-    let discrete_access = plan_has_discrete_access(ev, plan);
     for ((name, iv), &pi_pow) in parameters
         .names
         .iter()
@@ -6627,6 +6641,13 @@ fn evaluate<'k>(
             unit_name(parameters.units.get(name)).into(),
         );
     }
+    // Keep graph validation, then score the fixed prediction even when the cut fails.
+    // Backend error intervals must be enclosed, never optimised as free parameters.
+    if backend || (point && budget.0.keys().all(Option::is_none)) {
+        return kernel.run(planned, memo, Kernel::gate_conditioning);
+    }
+    let guarded = crate::graph::prediction_guard(kernel.p, plan).is_some();
+    let discrete_access = plan_has_discrete_access(ev, plan);
     kernel.gate_assets(&observed, planned)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
         return Err(blocked(RefusalReason::CircularCalibration, detail));

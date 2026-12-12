@@ -24,7 +24,8 @@ use plumb_evaluate::roles::{
 use plumb_syntax::ast::{ItemKind, Member, Module};
 use plumb_syntax::diag::{Code, Diagnostic, Severity};
 use plumb_syntax::elab::{
-    ArtifactLookup, DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
+    ArtifactLookup, DeclaredJudges, DefDimensions, check_epistemics, recheck_parity_compares,
+    sort_diagnostics,
 };
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
 use plumb_syntax::parser::{Parse, UnitSymbols};
@@ -407,7 +408,7 @@ impl Prepared {
 
     fn set_parity_point(
         &mut self,
-        names: &WitnessScope,
+        session: &mut ParitySession<'_>,
         audit: &audit::Audit<'_>,
     ) -> Result<(), Vec<Diagnostic>> {
         debug_assert!(audit.mode == AuditMode::Parity);
@@ -417,12 +418,17 @@ impl Prepared {
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-        let diagnostics = names.resolve(&mut witness);
+        let diagnostics = session.names.resolve(&mut witness);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
         let program = &mut self.program;
-        let diagnostics = audit.instantiate(&mut program.resolved, &witness, &BTreeMap::new());
+        let diagnostics = audit.instantiate(
+            &mut program.resolved,
+            &witness,
+            &BTreeMap::new(),
+            Some(&mut session.declared_judges),
+        );
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -431,12 +437,18 @@ impl Prepared {
             return Err(diagnostics);
         }
         let mut diagnostics = self.diagnostics.clone();
-        recheck_parity_compares(program, audit.scope, &mut self.def_dims, &mut diagnostics);
+        recheck_parity_compares(
+            program,
+            &session.declared_judges,
+            &mut self.def_dims,
+            &mut diagnostics,
+        );
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
         check_witness_values_and_bounds(program, Some(audit), &witness, &BTreeMap::new())?;
         self.plan = obligation_plan(program);
+        audit.check_required_domains(program, &self.plan.0)?;
         assign_fit_scopes(&mut program.resolved, &self.plan);
         Ok(())
     }
@@ -450,6 +462,7 @@ pub struct ParitySession<'a> {
     theory: &'a str,
     scope: &'a str,
     names: WitnessScope,
+    declared_judges: DeclaredJudges,
     prepared: Option<Prepared>,
 }
 
@@ -459,6 +472,7 @@ impl<'a> ParitySession<'a> {
             theory,
             scope,
             names: WitnessScope::default(),
+            declared_judges: BTreeMap::new(),
             prepared: None,
         }
     }
@@ -478,15 +492,13 @@ impl<'a> ParitySession<'a> {
         };
         let prepared = match self.prepared.take() {
             Some(mut prepared) => {
-                prepared.set_parity_point(&self.names, &audit)?;
+                prepared.set_parity_point(self, &audit)?;
                 prepared
             }
-            None => parsed.prepare_with_witness_scope(
-                store,
-                Some(&audit),
-                Some(&mut self.names),
-                false,
-            )?,
+            None => {
+                self.declared_judges.clear();
+                parsed.prepare_with_witness_scope(store, Some(&audit), Some(self), false)?
+            }
         };
         Ok(self.prepared.insert(prepared))
     }
@@ -751,7 +763,7 @@ impl ParsedProgram {
         &self,
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
-        witness_scope: Option<&mut WitnessScope>,
+        mut session: Option<&mut ParitySession<'_>>,
         entry_check: bool,
     ) -> Result<Prepared, Vec<Diagnostic>> {
         self.elaborate_program(store, audit, witness_scope, entry_check, None)
@@ -813,7 +825,7 @@ impl ParsedProgram {
             library_modules,
             entry_names,
             &mut external,
-            witness_scope,
+            session.as_deref_mut().map(|session| &mut session.names),
             artifacts,
             &candidate_files,
         );
@@ -835,7 +847,12 @@ impl ParsedProgram {
             } else {
                 BTreeSet::new()
             };
-            diagnostics.extend(audit.instantiate(&mut resolved, &witness, &fixed));
+            diagnostics.extend(audit.instantiate(
+                &mut resolved,
+                &witness,
+                &fixed,
+                session.map(|session| &mut session.declared_judges),
+            ));
             resolved.entry_obligations.extend(claims);
             if has_errors(&diagnostics) {
                 return Err(diagnostics);
