@@ -993,3 +993,54 @@ compare at_times: raw ~ trial accept chi2 <= 9 by consistency_graph
         json!(["t"])
     );
 }
+
+#[test]
+fn impact_tracks_the_parameter_instance_used_by_inherited_clauses() {
+    let source = r#"
+role lab.signal
+measurement observed: lab.signal = 2 +- 0.1 {}
+theory root {
+  param cap in [0, 1]
+  param x in [0, 4]
+  where x <= root.cap
+  predict lab.signal = x
+}
+theory first extends root { override def cap = 1 }
+theory second extends first { override def cap = 2 }
+compare low: observed ~ first accept chi2 <= 1 by consistency_graph
+compare high: observed ~ second accept chi2 <= 1 by consistency_graph
+"#;
+    let tmp = workspace(source);
+    let root = tmp.path();
+    let result = inspect(root, &["expand", "input.plumb"]);
+    edge(
+        &result,
+        "<entry>::first/constraint/<entry>::root/1",
+        "validity",
+        "<entry>::first/member/cap",
+    );
+    edge(
+        &result,
+        "<entry>::second/constraint/<entry>::root/1",
+        "validity",
+        "<entry>::second/member/cap",
+    );
+    assert_eq!(
+        impact(root, "first.cap")["impact"]["obligations"],
+        json!(["<entry>::low"])
+    );
+    assert_eq!(
+        impact(root, "second.cap")["impact"]["obligations"],
+        json!(["<entry>::high"])
+    );
+    assert_eq!(impact(root, "root.cap")["impact"]["obligations"], json!([]));
+
+    let helper = workspace(&format!(
+        "def boundary() = root.cap\n{}",
+        source.replace("<= root.cap", "<= boundary()")
+    ));
+    assert_eq!(
+        impact(helper.path(), "second.cap")["impact"]["obligations"],
+        json!(["<entry>::high"])
+    );
+}

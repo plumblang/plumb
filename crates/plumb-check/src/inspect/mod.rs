@@ -660,12 +660,23 @@ impl Build<'_> {
     }
 
     fn expr(&mut self, from: &str, expr: &Expr, lex: Lexical<'_>, locals: &[&str], kind: Relation) {
+        let rebound = lex.theory.map(|t| {
+            let reads = plumb_evaluate::roles::rebound_parameters(self.p, t, expr, locals);
+            for (span, name) in &reads {
+                self.edge(from, &self.member(&t.name, name), kind, Some(*span));
+            }
+            reads
+        });
         ast::walk_expression_names(
             expr,
             &mut locals.to_vec(),
             false,
             Some(&|path| self.p.is_table_name(path, lex.theory)),
-            &mut |path, usage| self.reference(from, lex, path, usage, kind),
+            &mut |path, usage| {
+                if !rebound.as_ref().is_some_and(|r| r.contains_key(&path.span)) {
+                    self.reference(from, lex, path, usage, kind);
+                }
+            },
         );
         // The empirical walk omits shape-only reads such as len(table).
         let p = self.p;

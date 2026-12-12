@@ -277,7 +277,7 @@ fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory])
         let (child, parent) = (edge[0], edge[1]);
         let roots = constraint_roots(parent, child);
         let mut names = BTreeSet::new();
-        member_references(&program.resolved, child, roots, |name, _| {
+        member_references(&program.resolved, child, roots, |name, _, _| {
             names.insert(name);
         });
         names
@@ -508,7 +508,7 @@ fn member_references<'p>(
     p: &'p ResolvedProgram,
     active: &'p ResolvedTheory,
     mut todo: Vec<MemberExpression<'p>>,
-    mut visit: impl FnMut(&'p str, bool),
+    mut visit: impl FnMut(&'p str, bool, Option<Span>),
 ) {
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
@@ -534,13 +534,13 @@ fn member_references<'p>(
                     && let Some((owner, name)) = member
                 {
                     if owner.name == active.name {
-                        visit(name, call);
+                        visit(name, call, None);
                     } else if p.reads_parameter(owner, name, call)
                         && p.theory_chain_contains(active, owner)
                     {
                         // An ancestor parameter reads the active instance, even after it
                         // becomes a definition. Follow its body and guard on that instance.
-                        visit(name, false);
+                        visit(name, false, Some(path.span));
                         if active.defs.contains_key(name) {
                             target = Some(Target::Node(Node::TheoryDef(
                                 active.name.clone(),
@@ -587,6 +587,25 @@ fn member_references<'p>(
     }
 }
 
+/// Ancestor parameter reads rebound to this instance, including through lexical helpers.
+pub fn rebound_parameters<'p>(
+    p: &'p ResolvedProgram,
+    active: &'p ResolvedTheory,
+    body: &'p Expr,
+    locals: &[&'p str],
+) -> BTreeMap<Span, &'p str> {
+    let mut reads = BTreeMap::new();
+    if active.extends.is_some() {
+        let roots = vec![(Some(active), body, locals.to_vec())];
+        member_references(p, active, roots, |name, _, site| {
+            if let Some(span) = site {
+                reads.insert(span, name);
+            }
+        });
+    }
+    reads
+}
+
 /// A row supplies a binder only by name. Remaining binders can come from the comparison.
 pub(crate) fn coordinate_binders(arm: &Arm, keys: &[&str]) -> Result<Vec<Option<usize>>, String> {
     let binders = &arm.binders;
@@ -625,7 +644,7 @@ fn predicate_parameters<'p>(
     roots: Vec<MemberExpression<'p>>,
 ) -> BTreeSet<&'p str> {
     let mut read = BTreeSet::new();
-    member_references(p, theory, roots, |name, call| {
+    member_references(p, theory, roots, |name, call, _| {
         if p.reads_parameter(theory, name, call) {
             read.insert(name);
         }
@@ -1094,7 +1113,7 @@ impl<'p> Plan<'p> {
                 .arms
                 .iter()
                 .flat_map(|arm| self.arm_roots(Some(theory), arm));
-            member_references(self.p, theory, roots.collect(), |name, _| {
+            member_references(self.p, theory, roots.collect(), |name, _, _| {
                 if !member && checked.insert(name) {
                     member = changed(name);
                 }
@@ -1244,7 +1263,7 @@ impl<'p> Plan<'p> {
             })
             .collect();
         let mut read = BTreeSet::new();
-        member_references(self.p, theory, roots, |name, call| {
+        member_references(self.p, theory, roots, |name, call, _| {
             if self.p.reads_parameter(theory, name, call) {
                 read.insert(name);
             }
@@ -1293,7 +1312,7 @@ impl<'p> Plan<'p> {
                 .collect();
             roots.push((lexical, &producer.arm.body, locals));
         }
-        member_references(self.p, theory, roots, |name, call| {
+        member_references(self.p, theory, roots, |name, call, _| {
             if self.p.reads_parameter(theory, name, call) {
                 read.insert(name);
             }
