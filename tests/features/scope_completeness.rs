@@ -2304,3 +2304,62 @@ fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_price
         copied.diagnostics
     );
 }
+
+#[test]
+fn conditioning_summary_and_goals_name_every_missing_premise_and_only_premises() {
+    use plumb::domain::NextAction;
+    let library = r#"
+role signal
+assumption regime.a: RegimeApproximation
+assumption regime.b: RegimeApproximation
+inference selected: signal = 6 +- 1 { conditioned on prior requires regime.a, regime.b }
+scope frozen {
+    allow regime.a, regime.b
+    check probe: selected accept chi2 <= 1
+}
+"#;
+    for (grants, expected) in [
+        ("", vec!["regime.a", "regime.b"]),
+        ("assume regime.a", vec!["regime.b"]),
+        ("assume regime.a, regime.b", Vec::new()),
+    ] {
+        let report = run(
+            library,
+            &format!("theory proposal {{ {grants} predict signal = 6 }}"),
+        );
+        assert_eq!(
+            status(&report),
+            if expected.is_empty() {
+                AuditStatus::Consistent
+            } else {
+                AuditStatus::Incomplete
+            }
+        );
+        let summary = report.audit_summary.as_ref().unwrap();
+        assert_eq!(summary.unsatisfied_conditioning, expected);
+        if !expected.is_empty() {
+            assert_eq!(summary.next_action, NextAction::CheckConditioning);
+            assert!(
+                report
+                    .open_goals
+                    .iter()
+                    .any(|goal| goal.missing_premises == expected)
+            );
+        }
+    }
+
+    let mismatch = run(
+        "role r\nmeasurement reading: r = 0 +- 1\nscope frozen { check endpoint: reading by exclusion_contour }",
+        "theory proposal { predict r = 0 }",
+    );
+    assert_eq!(status(&mismatch), AuditStatus::Incomplete);
+    let summary = mismatch.audit_summary.as_ref().unwrap();
+    assert!(summary.unsatisfied_conditioning.is_empty());
+    assert_eq!(summary.next_action, NextAction::ResolveBlocker);
+    assert!(
+        mismatch
+            .open_goals
+            .iter()
+            .all(|goal| goal.missing_premises.is_empty())
+    );
+}

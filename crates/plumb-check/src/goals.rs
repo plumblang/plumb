@@ -140,6 +140,57 @@ fn root_cause<'a>(findings: &'a BTreeMap<String, Finding>, id: &'a str) -> &'a s
     current
 }
 
+fn missing_by_observation(
+    p: &ResolvedProgram,
+    finding: &Finding,
+) -> BTreeMap<Option<String>, BTreeSet<String>> {
+    let Disposition::Blocked {
+        reason: RefusalReason::IncompatibleConditioning | RefusalReason::MissingAssumption,
+        blocked_by,
+        ..
+    } = &finding.disposition
+    else {
+        return BTreeMap::new();
+    };
+    let mut missing: BTreeMap<_, BTreeSet<_>> = finding
+        .measures
+        .iter()
+        .filter_map(|(key, value)| {
+            let observation = key.strip_prefix("conditioning.missing.")?;
+            let premises = value
+                .as_str()?
+                .split(',')
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .collect();
+            Some((Some(observation.to_owned()), premises))
+        })
+        .collect();
+    // A blocker can also name an observation, a checker input or a bound.
+    if missing.is_empty()
+        && let Some(premise) = blocked_by
+            .as_ref()
+            .filter(|id| p.assumptions.contains_key(*id))
+    {
+        missing.insert(None, BTreeSet::from([premise.clone()]));
+    }
+    missing
+}
+
+pub(super) fn unsatisfied_conditioning(
+    p: &ResolvedProgram,
+    findings: &BTreeMap<String, Finding>,
+    assessed: &[&Finding],
+) -> Vec<String> {
+    assessed
+        .iter()
+        .filter_map(|f| findings.get(root_cause(findings, &f.obligation_id)))
+        .flat_map(|f| missing_by_observation(p, f).into_values().flatten())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 struct Goals<'a> {
     program: &'a ElaboratedProgram,
     id: &'a str,
@@ -189,9 +240,9 @@ impl Goals<'_> {
                 reason:
                     reason
                     @ (RefusalReason::IncompatibleConditioning | RefusalReason::MissingAssumption),
-                blocked_by,
                 detail,
-            } => self.broken_premises(finding, *reason, blocked_by.as_deref(), detail),
+                ..
+            } => self.broken_premises(finding, *reason, detail),
             _ => Vec::new(),
         }
     }
@@ -294,28 +345,18 @@ impl Goals<'_> {
         &self,
         finding: &Finding,
         reason: RefusalReason,
-        blocked_by: Option<&str>,
         detail: &str,
     ) -> Vec<OpenGoal> {
-        let p = &self.program.resolved;
-        let mut by_observation: BTreeMap<Option<String>, BTreeSet<String>> = finding
-            .measures
-            .iter()
-            .filter_map(|(key, value)| {
-                let observation = key.strip_prefix("conditioning.missing.")?;
-                Some((
-                    Some(observation.to_owned()),
-                    value.as_str()?.split(',').map(str::to_owned).collect(),
-                ))
-            })
-            .collect();
-        if by_observation.is_empty()
-            && let Some(premise) = blocked_by.filter(|id| p.assumptions.contains_key(*id))
-        {
-            let observation = self
-                .requiring(premise)
+        let mut by_observation = missing_by_observation(&self.program.resolved, finding);
+        if let Some(premises) = by_observation.remove(&None) {
+            let observation = premises
+                .iter()
+                .find_map(|premise| self.requiring(premise))
                 .or_else(|| self.single_observation());
-            by_observation.insert(observation, BTreeSet::from([premise.to_owned()]));
+            by_observation
+                .entry(observation)
+                .or_default()
+                .extend(premises);
         }
         if by_observation.is_empty() {
             if reason != RefusalReason::MissingAssumption {

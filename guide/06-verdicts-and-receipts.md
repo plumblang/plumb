@@ -184,7 +184,11 @@ All results are conditional on the recorded premises. Review
 `body.axiom_summary.counts.open_premises` and
 `body.axiom_summary.open_premise_ids` even when the candidate agrees.
 An open premise can be part of a completed conditional test.
-`unsatisfied_conditioning` lists requirements that actually block a comparison.
+`unsatisfied_conditioning` lists all identified missing premises that
+block a comparison. Check the observation-specific goals for details.
+A checker that requires an interval cannot use a Gaussian covariance
+in its place. In that case the next action is `resolve_blocker`. Granting
+an additional premise would leave the input mismatch unresolved.
 
 **Read agreement and coverage together.** `empirical: agreement` requires a
 completed scope, at least one empirical comparison, and all required checks

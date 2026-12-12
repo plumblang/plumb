@@ -132,6 +132,7 @@ impl Evidence {
         kind: DomainKind,
         assessed: &[&Finding],
         joint_excluded: bool,
+        missing_premises: bool,
     ) -> NextAction {
         match status {
             AuditStatus::Contradicted => match (self.empirical, kind) {
@@ -139,7 +140,9 @@ impl Evidence {
                 (EmpiricalResult::Conflict, DomainKind::FixedSlice) => NextAction::ReviewSlice,
                 _ => NextAction::ReviewConflict,
             },
-            AuditStatus::Incomplete => incomplete_action(assessed, joint_excluded),
+            AuditStatus::Incomplete => {
+                incomplete_action(assessed, joint_excluded, missing_premises)
+            }
             AuditStatus::Unaffected if !self.non_identifiable.is_empty() => {
                 NextAction::ConstrainDegeneracy
             }
@@ -182,7 +185,11 @@ impl Evidence {
     }
 }
 
-fn incomplete_action(assessed: &[&Finding], joint_excluded: bool) -> NextAction {
+fn incomplete_action(
+    assessed: &[&Finding],
+    joint_excluded: bool,
+    missing_premises: bool,
+) -> NextAction {
     let blocked = |reason| {
         assessed
             .iter()
@@ -205,9 +212,7 @@ fn incomplete_action(assessed: &[&Finding], joint_excluded: bool) -> NextAction 
         })
     {
         NextAction::SupplyData
-    } else if blocked(RefusalReason::IncompatibleConditioning)
-        || blocked(RefusalReason::MissingAssumption)
-    {
+    } else if missing_premises || blocked(RefusalReason::MissingAssumption) {
         NextAction::CheckConditioning
     } else {
         NextAction::ResolveBlocker

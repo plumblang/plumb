@@ -7,8 +7,8 @@ use super::audit::{
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
-    AuditSummary, Complexity, Disposition, Finding, LimitMetric, Outcome, RefusalReason,
-    StudyAdmission, StudyLimit, SystematicsEvidence,
+    AuditSummary, Complexity, Disposition, Finding, LimitMetric, Outcome, StudyAdmission,
+    StudyLimit, SystematicsEvidence,
 };
 use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
 use plumb_evaluate::compare::{
@@ -1320,21 +1320,14 @@ pub(super) fn summarize(
         accommodation.is_some(),
         predictive_surplus.inconclusive(),
     );
-    let next_action =
-        observed.next_action(status, tested_domain.kind, &assessed, has_joint_excluded);
-    let unsatisfied_conditioning = assessed
-        .iter()
-        .filter_map(|f| match &f.disposition {
-            Disposition::Blocked {
-                reason: RefusalReason::IncompatibleConditioning,
-                blocked_by: Some(missing),
-                ..
-            } => Some(missing.clone()),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let unsatisfied_conditioning = super::goals::unsatisfied_conditioning(p, findings, &assessed);
+    let next_action = observed.next_action(
+        status,
+        tested_domain.kind,
+        &assessed,
+        has_joint_excluded,
+        !unsatisfied_conditioning.is_empty(),
+    );
     AuditSummary {
         experiment: None,
         empirical: observed.empirical,
