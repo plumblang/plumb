@@ -281,6 +281,18 @@ conditional on `stat.nominal`. The reference must alias the definition
 that supplies the untransformed scalar centre. It inherits the source's
 lineage and premises. For a first-order prediction, use the observable
 for the fluctuating operand and the fixed alias for the expansion point.
+For example, the linearization of a square is
+`nominal^2 + 2 * nominal * (calibration_run - nominal)`. At the measured
+centre its derivative with respect to the fixed expansion point vanishes.
+Plumb checks that cancellation symbolically before allowing both readings
+in the same value. The statistical premise still has to justify the
+linear approximation over the range of interest.
+
+Subtracting `nominal` alone from `calibration_run` would keep a spurious
+variance. Plumb refuses this reuse in either order of comparison, including
+through fit outputs and pins. Use the observable on both paths when the
+same measurement fluctuates on both paths. An exact cancellation can then
+leave a singular covariance, which cannot support a Gaussian score.
 
 Use `convention` for an exact reference such as a unit conversion.
 Sharing the conversion or applying the same function to two samples does

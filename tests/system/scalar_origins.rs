@@ -992,3 +992,69 @@ compare attempted: derived_value ~ trial {checker}
         }
     }
 }
+
+#[test]
+fn comparing_in_reverse_keeps_the_same_calibration_and_the_same_propagated_variance() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.hold: StatisticalModel "Hold the central value as a reference."
+def center = 4
+measurement raw: lab.signal = center +- 1
+measurement other: lab.signal = 4 +- 1
+measurement reference: lab.signal = 0 +- 0.1
+def nominal = center fixed from raw assuming stat.hold
+inference shift: lab.signal { value other - nominal }
+inference nested: lab.signal { value raw + shift }
+inference propagated: lab.signal { value raw + (other - raw) }
+inference sub: lab.signal { value raw - center }
+compare a: reference ~ nested accept chi2 <= 9 by gaussian_ldlt
+compare b: nested ~ reference accept chi2 <= 9 by gaussian_ldlt
+compare c: sub ~ reference accept chi2 <= 9 by gaussian_ldlt
+compare d: reference ~ sub accept chi2 <= 9 by gaussian_ldlt
+compare e: propagated ~ reference accept chi2 <= 9 by gaussian_ldlt
+compare f: reference ~ propagated accept chi2 <= 9 by gaussian_ldlt
+compare g: reference ~ shift accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    for name in ["a", "b", "c", "d"] {
+        circular(&report.findings[name]);
+    }
+    for name in ["e", "f"] {
+        assert_eq!(report.findings[name].measures["chi2"], "1600/101");
+        assert_eq!(report.findings[name].disposition.class_key(), "conflict");
+    }
+    assert_eq!(report.findings["g"].measures["chi2"], "0");
+}
+
+#[test]
+fn a_first_order_expansion_must_keep_the_full_slope_on_the_stochastic_input() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.hold: StatisticalModel "Expand the square locally at the observed centre."
+def center = 4
+measurement raw: lab.signal = center +- 1
+def nominal = center fixed from raw assuming stat.hold
+def tangent(x, c) = c*c + 2*c*(x-c)
+def wrong(x, c) = c*c + c*(x-c)
+inference expanded: lab.signal { value tangent(raw, nominal) }
+inference partial: lab.signal { value wrong(raw, nominal) }
+inference difference: lab.signal { value raw - nominal }
+theory trial { predict lab.signal = 0 }
+compare allowed: expanded ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare excluded: expanded ~ trial accept chi2 <= 3 by gaussian_ldlt
+compare wrong_slope: partial ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare cancelled: difference ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    for (name, status) in [("allowed", "compared"), ("excluded", "conflict")] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), status, "{f:?}");
+        assert_eq!(f.measures["chi2"], "4");
+        assert!(f.assumptions.contains("stat.hold"));
+    }
+    for name in ["wrong_slope", "cancelled"] {
+        circular(&report.findings[name]);
+    }
+}

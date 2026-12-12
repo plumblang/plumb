@@ -649,7 +649,48 @@ compare propagated: raw ~ calibration accept chi2 <= 9 by gaussian_ldlt
         assert!(result.report.emitted.contains_key(key), "{key}");
     }
     result.assert_class("held_out", "compared");
-    result.assert_measure("held_out", "chi2", rat(0, 1));
+    let score = result.interval("held_out", "chi2");
+    assert_eq!((score.lo, score.hi), (rat(0, 1), rat(0, 1)));
     result.assert_conflict("unadjusted", ConflictKind::CertifiedEnclosure);
     result.assert_measure("propagated", "chi2", rat(0, 1));
+}
+
+#[test]
+fn fit_views_and_chained_pins_retain_the_stochastic_source_of_their_inputs() {
+    let checked = case(
+        r#"
+assumption stat.hold: StatisticalModel "Use the measured centre as a fixed reference."
+def nominal = level fixed from raw assuming stat.hold
+artifact later_axis: Axes from "later.json"
+artifact later_design: CSV layout matrix from "later.csv" axes parameters, later_axis
+measurement later: lab.signal = 1 +- 1
+measurement other: lab.signal = 4 +- 1
+fit identity: raw ~ linear(design)
+  emit (result: lab.signal = q["p"])
+  view direct(result)
+  by validated_gls
+fit second: later ~ linear(later_design)
+  pin p from identity.direct
+  emit (result: lab.signal = q["p"])
+  by validated_gls
+inference same: lab.signal { value second.result - nominal }
+inference nested: lab.signal { value identity.result + (other - nominal) }
+inference independent: lab.signal { value other - nominal }
+theory trial { predict lab.signal = 0 }
+compare pinned: same ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare indirect: nested ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare control: independent ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare original: identity.result ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .with_artifact("later_axis", axis("later"))
+    .with_artifact("later_design", b"1\n".to_vec())
+    .check();
+    checked.assert_clean();
+    for key in ["pinned", "indirect"] {
+        checked.assert_blocked(key, RefusalReason::CircularCalibration);
+    }
+    checked.assert_measure("control", "chi2", rat(0, 1));
+    let score = checked.interval("original", "chi2");
+    assert_eq!((score.lo, score.hi), (rat(16, 1), rat(16, 1)));
 }

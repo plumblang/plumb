@@ -144,6 +144,7 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 #[derive(Clone, Default)]
 struct Scope<'a> {
     locals: Symbols,
+    formal_readings: Option<&'a Symbols>,
     certified: Option<&'a certified::Inputs<'a>>,
     captured_lets: CapturedLets,
     let_checks: BTreeMap<String, Rc<LetChecks<'a>>>,
@@ -159,6 +160,7 @@ struct Scope<'a> {
 impl<'a> Scope<'a> {
     fn global(&self) -> Self {
         Self {
+            formal_readings: self.formal_readings,
             parameters: self.parameters.clone(),
             ranges: self.ranges.clone(),
             intervals: self.intervals.clone(),
@@ -1495,6 +1497,11 @@ impl<'a> Expand<'a> {
         if !unqualified {
             return None;
         }
+        if matches!(arguments, Arguments::Reference)
+            && let Some(symbol) = caller.formal_readings.and_then(|m| m.get(name))
+        {
+            return self.clone_scalar(symbol);
+        }
         if let Some(def) = self.program.defs.get(name) {
             if self.candidate_only
                 && !self
@@ -1787,7 +1794,9 @@ pub enum Function {
 
 #[doc(hidden)]
 pub mod derivative;
-pub(crate) use derivative::{calculus, independent_of_arguments, polynomial_integral};
+pub(crate) use derivative::{
+    calculus, independent_of_arguments, polynomial_integral, stationary_centres,
+};
 pub use derivative::{collect_non_structural_terms, effective_parameters};
 
 fn hoist_integral_invariants(

@@ -42,7 +42,28 @@ fn expand_expr<'p>(
     expr: &Expr,
     candidate_only: bool,
 ) -> Result<Scalar, Option<(bool, String)>> {
-    let expand = Expand {
+    let expand = expression_expander(program, typed_tables, artifacts, candidate_only);
+    let value = if scope.captured_lets.is_empty() {
+        expand.scalar(expr, scope)
+    } else {
+        // Evaluator locals already have distinct coordinates shared by their captured scopes.
+        expand
+            .expr(expr, scope, 128)
+            .filter(|value| expand.check_size(value, 192).is_some())
+    };
+    if let Some(failure) = expand.guards.failure() {
+        return Err(Some(failure));
+    }
+    value.ok_or(None)
+}
+
+fn expression_expander<'p>(
+    program: &'p ResolvedProgram,
+    typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
+    artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
+    candidate_only: bool,
+) -> Expand<'p> {
+    Expand {
         typed_tables,
         artifacts,
         share_lets: false,
@@ -57,19 +78,57 @@ fn expand_expr<'p>(
         exhausted: Cell::new(None),
         guards: GuardChecks::default(),
         track_ranges: program.has_def_guards(),
-    };
-    let value = if scope.captured_lets.is_empty() {
-        expand.scalar(expr, scope)
-    } else {
-        // Evaluator locals already have distinct coordinates shared by their captured scopes.
-        expand
-            .expr(expr, scope, 128)
-            .filter(|value| expand.check_size(value, 192).is_some())
-    };
-    if let Some(failure) = expand.guards.failure() {
-        return Err(Some(failure));
     }
-    value.ok_or(None)
+}
+
+/// A first-order expansion f(c) + f'(c)(x-c) has zero partial derivative
+/// in c at x=c. A subtraction x-c does not. Keep the two formal inputs
+/// distinct until after differentiation, even if their printed values agree.
+pub(crate) fn stationary_centres(
+    p: &ResolvedProgram,
+    expr: &Expr,
+    operands: &BTreeSet<String>,
+    held: &BTreeSet<String>,
+) -> Option<()> {
+    let expand = expression_expander(p, None, None, false);
+    let mut formal = Symbols::new();
+    let mut at_centre = Symbols::new();
+    let mut variables = BTreeMap::new();
+    for (index, name) in operands.iter().enumerate() {
+        let x = format!("@reading:{index}");
+        formal.insert(name.clone(), Scalar::Variable(x.clone()));
+        if held.contains(name) {
+            let c = format!("@centre:{index}");
+            at_centre.insert(x, Scalar::Variable(c.clone()));
+            variables.insert(name.clone(), c);
+        }
+    }
+    if variables.len() != held.len() || held.is_empty() {
+        return None;
+    }
+    for (name, def) in &p.defs {
+        if let Some(fixed) = &def.def.fixed
+            && let Some(c) = variables.get(&fixed.source.dotted())
+        {
+            formal.insert(name.clone(), Scalar::Variable(c.clone()));
+        }
+    }
+    let scope = Scope {
+        formal_readings: Some(&formal),
+        ..Scope::default()
+    };
+    let value = expand.scalar(expr, &scope)?;
+    if expand.guards.failure().is_some() {
+        return None;
+    }
+    for c in variables.values() {
+        let slope = expand.derivative(&value, c)?;
+        let diagonal = expand.substitute(&slope, &at_centre)?;
+        if !matches!(simplify_deep(&diagonal, false)?, Scalar::Number(v) if v.is_zero()) {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn global_ranges(

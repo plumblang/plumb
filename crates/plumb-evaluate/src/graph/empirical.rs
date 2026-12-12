@@ -374,11 +374,26 @@ fn trace<'p>(
 
 // Keep uncertain operands separate from fixed calibration paths, even when
 // the subtraction is split across several named observations.
-fn reused_input(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<(String, String)> {
+fn reused_input(
+    program: &ElaboratedProgram,
+    cmp: &ResolvedCompare,
+    readings: &mut BTreeSet<String>,
+) -> Option<(String, String)> {
     let p = &program.resolved;
     let mut pending = cmp.observed.iter().map(Path::dotted).collect::<Vec<_>>();
+    if p.fit_target(&cmp.name).is_none() {
+        let mut model = Vec::new();
+        model_steps(
+            p,
+            compare_reads(p, Some(program), cmp),
+            false,
+            cmp,
+            &mut model,
+        );
+        pending.extend(Inputs::collect(program, model, false).operands);
+    }
     let mut seen = BTreeSet::new();
-    let mut readings = BTreeSet::new();
+    let mut conditioned = BTreeSet::new();
     let mut held = BTreeSet::new();
     let mut measured_tables = BTreeMap::new();
     let mut adjustments = BTreeSet::new();
@@ -386,12 +401,31 @@ fn reused_input(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<(S
         if !seen.insert(name.clone()) {
             continue;
         }
+        if let Some((_, fit, _)) = p.fit_target(&name) {
+            pending.extend(fit.decl.observations_with_pins().map(Path::dotted));
+            continue;
+        }
         let Some(obs) = p.observables.get(&name) else {
             continue;
         };
         for stage in &obs.stages {
             let inputs = match &stage.node {
-                Stage::Value(expr) => Inputs::value(program, expr, &[], false),
+                Stage::Value(expr) => {
+                    let mut inputs = Inputs::value(program, expr, &[], false);
+                    if !inputs.fixed.is_empty()
+                        && !inputs.operands.is_empty()
+                        && crate::claims::stationary_centres(
+                            p,
+                            expr,
+                            &inputs.operands,
+                            &inputs.fixed,
+                        )
+                        .is_some()
+                    {
+                        inputs.fixed.clear();
+                    }
+                    inputs
+                }
                 Stage::Transform { var, body } => Inputs::value(program, body, &[&var.text], false),
                 _ => continue,
             };
@@ -401,6 +435,8 @@ fn reused_input(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<(S
             {
                 if inputs.fixed.is_empty() {
                     readings.insert(name.clone());
+                } else {
+                    conditioned.insert(symbol_id(p, &name));
                 }
                 for table in inputs.tables {
                     measured_tables.insert(table, name.clone());
@@ -413,9 +449,10 @@ fn reused_input(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<(S
         }
     }
     for source in held {
-        if readings
-            .iter()
-            .any(|input| pin_overlap(program, &source, input).is_some())
+        if conditioned.contains(&symbol_id(p, &source))
+            || readings
+                .iter()
+                .any(|input| pin_overlap(program, &source, input).is_some())
         {
             return Some((
                 source.clone(),
@@ -441,22 +478,23 @@ pub(crate) fn discarded_uncertainty(
     cmp: &ResolvedCompare,
 ) -> Option<(plumb_domain::RefusalReason, String, String)> {
     use plumb_domain::RefusalReason;
-    if let Some((source, detail)) = reused_input(program, cmp) {
+    let mut readings = BTreeSet::new();
+    if let Some((source, detail)) = reused_input(program, cmp, &mut readings) {
         return Some((RefusalReason::CircularCalibration, source, detail));
     }
     let inputs = projections(program, cmp);
     let (&owner, scalar) = inputs.first_key_value()?;
     for (name, value) in &inputs {
-        for observed in &cmp.observed {
-            if let Some(hit) = pin_overlap(program, name, &observed.dotted()) {
+        // Compare with stochastic inputs, not the adjusted result which
+        // contains the projection itself by construction.
+        for observed in &readings {
+            if let Some(hit) = pin_overlap(program, name, observed) {
                 return Some((
                     RefusalReason::CircularCalibration,
                     (*name).to_owned(),
                     format!(
                         "{} uses the scalar `{value}` from `{name}`, sharing {} with `{}`",
-                        cmp.name,
-                        hit.detail,
-                        observed.dotted()
+                        cmp.name, hit.detail, observed
                     ),
                 ));
             }
