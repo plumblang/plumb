@@ -2246,14 +2246,18 @@ pub fn check_coordinate_stage(
         .map_or(Dim::Any, |shape| shape.dim().clone());
     let mut typer = Typer::in_row(program, unit.clone(), coordinates, &mut memo);
     let bounded = bounded_names(&program.resolved, &observable.stages);
+    typer.known_dimensions = matches!(stage, Stage::Conditioned { .. });
     typer.check_observable_stage(observable, stage, &unit, &bounded);
-    if let Some(column) = typer.coordinate_row.and_then(|row| row.matched_column)
-        && let Some(diag) = typer.diags.into_iter().next()
-    {
-        return Err(format!(
-            "measurement stage uses coordinate `{column}`: {}",
-            diag.message
-        ));
+    if let Some(diag) = typer.diags.into_iter().next() {
+        if let Some(column) = typer.coordinate_row.and_then(|row| row.matched_column) {
+            return Err(format!(
+                "measurement stage uses coordinate `{column}`: {}",
+                diag.message
+            ));
+        }
+        if matches!(stage, Stage::Conditioned { .. }) {
+            return Err(format!("validity premise: {}", diag.message));
+        }
     }
     Ok(())
 }
@@ -4692,6 +4696,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                 valid_when: Some(expr),
                 ..
             } => {
+                for name in ["predicted", "fiducial"] {
+                    scope.push(name, Bind::Val(od.clone()));
+                }
                 self.infer(expr, &mut scope);
             }
             Stage::Conditioned { .. }

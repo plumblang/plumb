@@ -360,6 +360,16 @@ fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
     }
 }
 
+fn without_clock_coordinates(source: &str) -> String {
+    source
+        .replace("(t: lab.time, x: lab.radius)", "")
+        .replace(
+            r#" coordinates (t: lab.time from "T", x: lab.radius from "X")"#,
+            "",
+        )
+        .replace("demo.length(t, x)", "demo.length")
+}
+
 #[test]
 fn fit_offsets_require_the_observation_dimension_even_without_coordinates() {
     let source = CLOCK
@@ -381,17 +391,76 @@ theory model { predict demo.length(t, x) = 0 m }"#,
         axis_refusal(&run(expr), &["summary"]);
     }
 
-    let unlocated = source
-        .replace("(t: lab.time, x: lab.radius)", "")
-        .replace(
-            r#" coordinates (t: lab.time from "T", x: lab.radius from "X")"#,
-            "",
-        )
-        .replace("demo.length(t, x)", "demo.length");
+    let unlocated = without_clock_coordinates(&source);
     let store = clock_data(["", ""]);
     let run = |offset: &str| evaluate(&unlocated.replace("OFFSET", offset), &store);
     score(&run("1 m"), THREE, "conflict", "17/4");
     axis_refusal(&run("1 s"), &["summary"]);
+}
+
+#[test]
+fn validity_operands_have_the_observation_dimension_including_in_row_expressions() {
+    let source = CLOCK
+        .replace("elapsed * (1 m / 1 s)", "t * (1 m / 1 s)")
+        .replace(
+            "measurement observed",
+            "assumption regime.valid: RegimeApproximation\ninference observed",
+        )
+        .replace(
+            "noise gaussian(sigma = 1 m)",
+            "noise gaussian(sigma = 1 m)\n  conditioned on calibration requires regime.valid valid when CHECK",
+        )
+        .replace("~ model accept", "~ model assuming regime.valid accept");
+    let store = clock_data(CLOCK_ROWS);
+    for operand in ["predicted", "fiducial"] {
+        let src = if operand == "fiducial" {
+            source.replace(
+                "theory model",
+                r#"prediction reference: Vector[samples, m] {
+  value 500 mm derived from benchmark.clock conditioned on calibration requires regime.valid
+}
+theory model"#,
+            )
+        } else {
+            source.clone()
+        };
+        let checked = |rhs: &str| src.replace("CHECK", &format!("{operand} <= {rhs}"));
+        let run = |rhs: &str| evaluate(&checked(rhs), &store);
+        let valid = "elapsed * (1 m / 1 s)";
+        score(&run(valid), THREE, "compared", "0");
+        score(
+            &evaluate(
+                &checked(valid).replace("value readings", "value 2 * readings"),
+                &store,
+            ),
+            THREE,
+            "conflict",
+            "37/4",
+        );
+        axis_refusal(&run("elapsed"), THREE);
+        let unlocated = without_clock_coordinates(&checked(r#"readings["length"]"#))
+            .replace(r#"value readings["length"]"#, "value 0.5 m")
+            .replace("t * (1 m / 1 s)", "0.5 m");
+        let plain_store = clock_data(["", ""]);
+        score(&evaluate(&unlocated, &plain_store), THREE, "compared", "0");
+        let wrong = unlocated.replace(r#"readings["length"]"#, r#"readings["length"] * 1 s"#);
+        axis_refusal(&evaluate(&wrong, &plain_store), THREE);
+        diagnostic(&run("3 s"), Code::DimensionMismatch, "comparison");
+        let outside = run("0 m");
+        for id in THREE {
+            let f = &outside.findings[*id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::DomainViolation,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -2207,7 +2207,14 @@ impl<'a> Kernel<'a> {
         stage: &Stage,
     ) -> Run<()> {
         let mut checked = BTreeSet::new();
-        for row in rows.iter().filter(|row| !row.coords.is_empty()) {
+        let validity = matches!(
+            stage,
+            Stage::Conditioned {
+                valid_when: Some(_),
+                ..
+            }
+        );
+        for row in rows.iter().filter(|row| validity || !row.coords.is_empty()) {
             let dimensions = row.coordinate_dimensions();
             if checked.insert(dimensions.clone()) {
                 elab::check_coordinate_stage(self.prog, obs, stage, &dimensions).map_err(
