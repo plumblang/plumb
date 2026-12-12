@@ -931,6 +931,57 @@ claim hidden: numeric.mix.y(0,2,0,0) < 0.1 by ode_enclosure
     }
 }
 
+#[test]
+fn certified_partial_derivatives_precede_simultaneous_argument_substitution() {
+    let report = report(
+        r#"
+assumption numeric.slope: NumericalApproximation "The constant solution is p for every time."
+  states forall p in [0,1], ode t in [0,1] { y' = 0 from p approx deriv(t,t*p) }
+    residual <= 1e-8, error <= 1e-8
+claim proof discharges numeric.slope by ode_residual
+claim wrong: forall x in [0.8,0.9], numeric.slope.y(x,x) > 1.5 by ode_enclosure
+claim right: forall x in [0.8,0.9], numeric.slope.y(x,x) < 1 by ode_enclosure
+claim separate: forall x in [0.8,0.9], forall m in [0.8,0.9], numeric.slope.y(x,m) < 1 by ode_enclosure
+claim constant: numeric.slope.y(0.9,0.9) < 1 by ode_enclosure
+claim composite: forall x in [0.8,0.9], 0.79 < numeric.slope.y(1-x,x) < 0.91 by ode_enclosure
+claim nested: forall x in [0.8,0.9], deriv(x,numeric.slope.y(x,x)) > 1.5 by ode_enclosure
+claim outside: forall x in [0.8,1.1], numeric.slope.y(x,x) > 0 by ode_enclosure
+
+def partial(t,p) = deriv(t,t*p)
+assumption numeric.mixed: NumericalApproximation "The state is 2*p + q."
+  states forall p in [0,1], forall q in [0,1],
+    ode t in [0,1] { y' = 0 from 2*p + q approx
+      deriv(t, (let u = t*p in (let t = u in t))) + partial(t,p) + deriv(p,deriv(t,t*p*q)) }
+    residual <= 1e-8, error <= 1e-8
+claim mixed_proof discharges numeric.mixed by ode_residual
+claim mixed_right: forall x in [0.8,0.9], 2.3 < numeric.mixed.y(x,x,x) < 2.8 by ode_enclosure
+claim mixed_wrong: forall x in [0.8,0.9], numeric.mixed.y(x,x,x) > 3 by ode_enclosure
+claim permuted: forall p in [0.1,0.2], forall q in [0.8,0.9],
+  1.6 < numeric.mixed.y(q,q,p) < 2.1 by ode_enclosure
+"#,
+    );
+    for name in [
+        "proof",
+        "right",
+        "separate",
+        "constant",
+        "composite",
+        "mixed_proof",
+        "mixed_right",
+        "permuted",
+    ] {
+        expect(&report, name, "conditional_result");
+    }
+    let value = &report.findings["right"].measures;
+    assert_eq!(value["value.lo"], "79999999/100000000");
+    assert_eq!(value["value.hi"], "90000001/100000000");
+    for name in ["wrong", "mixed_wrong"] {
+        expect(&report, name, "conflict");
+    }
+    refused(&report, "nested", RefusalReason::Unsupported);
+    refused(&report, "outside", RefusalReason::DomainViolation);
+}
+
 const RENAMED_READS: &str = r#"
 claim survival_beyond_shadowed_bound: forall decay_error in [0, 0], 0.4723 < numeric.decay_surrogate.y(1, 0.75)
   by ode_enclosure

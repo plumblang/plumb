@@ -26,6 +26,34 @@ struct Tube<'c, 'a> {
     /// What each offset bounds, for the receipt.
     reads: Vec<String>,
     keys: BTreeMap<String, usize>,
+    surrogates: Surrogates<'a>,
+}
+
+/// Private functions available only while lowering the rewritten comparison.
+pub(super) type Surrogates<'a> = BTreeMap<String, Surrogate<'a>>;
+
+pub(super) struct Surrogate<'a> {
+    body: &'a Expr,
+    coordinates: Vec<(usize, &'a str)>,
+}
+
+impl Surrogate<'_> {
+    pub(super) fn apply(
+        &self,
+        expand: &Expand<'_>,
+        args: &[Arg],
+        caller: &Scope<'_>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let mut frame = caller.global();
+        let inputs = caller.unpruned_call_inputs(self.body);
+        for &(i, name) in &self.coordinates {
+            let value = expand.expr(&args.get(i)?.value, &inputs, depth)?;
+            frame.locals.insert(name.to_owned(), value);
+        }
+        // As for a definition, take partial derivatives before substituting aliased actuals.
+        expand.framed_call(self.body, &frame, depth)
+    }
 }
 
 /// One piece a read falls on: its end, its span, the state's surrogate and its error bound.
@@ -37,9 +65,7 @@ struct Reading<'o> {
 }
 
 // Argument zero is time, but the ODE binds it inside all the parameter quantifiers.
-fn coordinates<'a>(
-    read: &'a CertifiedState<'_>,
-) -> impl DoubleEndedIterator<Item = (usize, &'a str)> {
+fn coordinates<'a>(read: &CertifiedState<'a>) -> impl Iterator<Item = (usize, &'a str)> {
     read.params
         .iter()
         .enumerate()
@@ -62,6 +88,7 @@ impl<'a> Checker<'a> {
             offsets: Vec::new(),
             reads: Vec::new(),
             keys: BTreeMap::new(),
+            surrogates: BTreeMap::new(),
         };
         let mut prop = goal.clone();
         if let Err(disposition) = tube.prop(&mut prop, &mut Vec::new()) {
@@ -75,6 +102,7 @@ impl<'a> Checker<'a> {
         claim.goal = Goal::Prop(prop);
         "interval_enclosure".clone_into(&mut claim.method.name.text);
         Checker {
+            surrogates: Some(&tube.surrogates),
             claim: &claim,
             ..*self
         }
@@ -82,7 +110,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-impl Tube<'_, '_> {
+impl<'a> Tube<'_, 'a> {
     fn exact(&self, expr: &Expr) -> Option<Q> {
         self.exact_in(expr, &[])
     }
@@ -239,7 +267,7 @@ impl Tube<'_, '_> {
     /// cannot capture each other. Across knots, the earlier piece whose span contains `t` is read.
     fn read(
         &mut self,
-        read: &CertifiedState<'_>,
+        read: &CertifiedState<'a>,
         args: &[Arg],
         binders: &Binders,
         span: Span,
@@ -298,14 +326,26 @@ impl Tube<'_, '_> {
                 ),
             };
             let offset = self.offset(key, reading.error, read.state, span);
-            let mut value = reading.surrogate.clone();
-            for (i, var) in coordinates(read).rev() {
-                value = let_in(
-                    local(var.to_owned()),
-                    name_expr(format!("@arg{i}"), span),
-                    value,
-                );
-            }
+            let callee = format!("@surrogate:{}", self.surrogates.len());
+            self.surrogates.insert(
+                callee.clone(),
+                Surrogate {
+                    body: reading.surrogate,
+                    coordinates: coordinates(read).collect(),
+                },
+            );
+            let value = Expr {
+                kind: ExprKind::Call {
+                    callee: Path::named(&callee, span),
+                    args: (0..args.len())
+                        .map(|i| Arg {
+                            name: None,
+                            value: name_expr(format!("@arg{i}"), span),
+                        })
+                        .collect(),
+                },
+                span,
+            };
             terms.push(Expr {
                 kind: ExprKind::Binary {
                     op: BinOp::Add,

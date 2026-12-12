@@ -48,6 +48,7 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
     let mut measures = BTreeMap::new();
     let checker = Checker {
         program: &program.resolved,
+        surrogates: None,
         typed_tables: &program.typed_tables,
         artifacts: &program.artifacts,
         claim,
@@ -143,6 +144,7 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 #[derive(Clone, Default)]
 struct Scope<'a> {
     locals: Symbols,
+    surrogates: Option<&'a certified::Surrogates<'a>>,
     captured_lets: CapturedLets,
     let_checks: BTreeMap<String, Rc<LetChecks<'a>>>,
     ranges: Rc<BTreeMap<String, Interval>>,
@@ -1350,6 +1352,12 @@ impl<'a> Expand<'a> {
             Arguments::Call(args) => args,
         };
         let unqualified = path.segments.len() == 1;
+        if unqualified
+            && let Arguments::Call(args) = arguments
+            && let Some(surrogate) = caller.surrogates.and_then(|table| table.get(name))
+        {
+            return surrogate.apply(self, args, caller, depth);
+        }
         if unqualified
             && !path.declaration
             && let Some(binding) = caller.captured_lets.get(name)
@@ -5019,6 +5027,7 @@ fn structured_disposition(issue: Failure) -> Disposition {
 }
 
 struct Checker<'a> {
+    surrogates: Option<&'a certified::Surrogates<'a>>,
     typed_tables: &'a BTreeMap<String, TypedTable>,
     artifacts: &'a BTreeMap<String, LoadedArtifact>,
     program: &'a ResolvedProgram,
@@ -5280,6 +5289,7 @@ impl<'a> Checker<'a> {
 
     fn goal(&self, expand: &Expand<'a>) -> Option<Result<LoweredGoal<'a>, TableError>> {
         let scope = Scope {
+            surrogates: self.surrogates,
             parameters: expand.parameter_bindings.clone(),
             ..Scope::default()
         };
