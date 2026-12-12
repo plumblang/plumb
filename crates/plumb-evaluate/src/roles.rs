@@ -6,8 +6,8 @@ use crate::graph::{
     symbol_id,
 };
 use plumb_syntax::ast::{
-    Arm, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
-    expression_names, free_names,
+    Arm, BinOp, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type,
+    TypeArg, expression_names, free_names,
 };
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
@@ -709,6 +709,14 @@ pub(crate) fn domain_parameters_read<'p>(
     let roots = constraint_roots(theory)
         .map(|(expr, locals)| (Some(theory), expr, locals))
         .collect();
+    predicate_parameters(p, theory, roots)
+}
+
+fn predicate_parameters<'p>(
+    p: &'p ResolvedProgram,
+    theory: &'p ResolvedTheory,
+    roots: Vec<MemberExpression<'p>>,
+) -> BTreeSet<&'p str> {
     let mut read = BTreeSet::new();
     member_references(p, theory, roots, |owner, name, call| {
         if p.reads_parameter(owner, name, call) {
@@ -716,6 +724,40 @@ pub(crate) fn domain_parameters_read<'p>(
         }
     });
     read
+}
+
+/// Each conjunct can constrain a separate set of coordinates. A disjunction can couple them.
+pub fn constraint_parameters<'p>(
+    p: &'p ResolvedProgram,
+    theory: &'p ResolvedTheory,
+) -> Vec<BTreeSet<&'p str>> {
+    let mut groups = Vec::new();
+    let mut pending: Vec<_> = theory.constraints.iter().map(|c| &c.predicate).collect();
+    let root = |expr| (Some(theory), expr, Vec::new());
+    while let Some(expr) = pending.pop() {
+        match &expr.kind {
+            ExprKind::Binary {
+                op: BinOp::And,
+                lhs,
+                rhs,
+            } => {
+                pending.extend([lhs.as_ref(), rhs.as_ref()]);
+            }
+            ExprKind::Chain { first, links } => {
+                let mut left = first.as_ref();
+                for (_, right) in links {
+                    groups.push(predicate_parameters(
+                        p,
+                        theory,
+                        vec![root(left), root(right)],
+                    ));
+                    left = right;
+                }
+            }
+            _ => groups.push(predicate_parameters(p, theory, vec![root(expr)])),
+        }
+    }
+    groups
 }
 
 fn constraint_roots(theory: &ResolvedTheory) -> impl Iterator<Item = (&Expr, Vec<&str>)> {

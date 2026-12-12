@@ -11,7 +11,7 @@ use plumb_evaluate::graph::{
     pin_overlap,
 };
 use plumb_evaluate::num::{q_canonical, q_from_str};
-use plumb_evaluate::roles::{ModelRef, model_ref};
+use plumb_evaluate::roles::{ModelRef, compare_plan, constraint_parameters, model_ref};
 use plumb_stdlib::is_std_module;
 use plumb_syntax::ast::{
     Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Method, Module,
@@ -44,6 +44,8 @@ struct CheckInputs {
     paths: BTreeSet<String>,
     observations: BTreeSet<String>,
     nuisances: BTreeSet<SymbolId>,
+    theory: Option<SymbolId>,
+    constrained_parameters: BTreeSet<Span>,
     parameters: BTreeSet<Span>,
     variable_parameters: BTreeSet<Span>,
 }
@@ -64,6 +66,7 @@ impl CheckInputs {
 
     fn use_theory(
         &mut self,
+        audit: &Audit<'_>,
         program: &ElaboratedProgram,
         compare: &ResolvedCompare,
         memo: &ComparisonMemo<'_>,
@@ -72,23 +75,65 @@ impl CheckInputs {
         let Some(theory) = comparison_theory(p, compare) else {
             return;
         };
-        let read = memo.parameters_read(&compare.name);
-        let bound: BTreeSet<_> = compare
-            .judges
-            .iter()
-            .filter_map(|judge| match &judge.node {
-                Judge::At(bindings) => Some(bindings),
-                _ => None,
-            })
-            .flatten()
-            .map(|binding| binding.name.text.as_str())
-            .collect();
-        let free = free_parameters(program, theory);
+        self.theory = Some(symbol_id(p, &theory.name));
+        if !p.bounded.is_empty()
+            && let Some(Ok(plan)) = compare_plan(p, Some(program), compare)
+        {
+            for arm in plan
+                .owners()
+                .into_iter()
+                .flat_map(|owner| plan.arms_of(owner))
+            {
+                self.nuisances.extend(
+                    arm.shared
+                        .iter()
+                        .map(|s| symbol_id(p, &s.systematic.dotted())),
+                );
+            }
+        }
+        let mut read = memo.parameters_read(&compare.name).unwrap_or_else(|| {
+            theory
+                .params
+                .iter()
+                .map(|param| param.name.text.clone())
+                .collect()
+        });
+        let mut free = free_parameters(program, theory);
+        if audit.mode == AuditMode::Search && audit.selects(p, compare) {
+            if let Some(fixed) = audit.fixed {
+                read.extend(fixed.keys().cloned());
+                free.retain(|name| !fixed.contains_key(*name));
+            }
+        } else {
+            // A standalone control can override even a singleton with its own `at` point.
+            for binding in at_bindings(compare) {
+                read.insert(binding.name.text.clone());
+                free.insert(&binding.name.text);
+            }
+        }
+        let mut groups = constraint_parameters(p, theory);
+        for group in &mut groups {
+            group.retain(|name| free.contains(*name));
+        }
+        loop {
+            let before = read.len();
+            for group in &groups {
+                if group.iter().any(|name| read.contains(*name)) {
+                    read.extend(group.iter().map(|name| (*name).to_owned()));
+                }
+            }
+            if read.len() == before {
+                break;
+            }
+        }
         for param in &theory.params {
             let name = param.name.text.as_str();
-            if bound.contains(name) || read.as_ref().is_none_or(|read| read.contains(name)) {
+            if groups.iter().any(|group| group.contains(name)) {
+                self.constrained_parameters.insert(param.name.span);
+            }
+            if read.contains(name) {
                 self.parameters.insert(param.name.span);
-                if bound.contains(name) || free.contains(name) {
+                if free.contains(name) {
                     self.variable_parameters.insert(param.name.span);
                 }
             }
@@ -100,6 +145,11 @@ impl CheckInputs {
             || !self.nuisances.is_disjoint(&other.nuisances)
             || !self.variable_parameters.is_disjoint(&other.parameters)
             || !self.parameters.is_disjoint(&other.variable_parameters)
+            // Different descendants can restrict the same inherited coordinate differently.
+            || (self.theory != other.theory
+                && (!self.constrained_parameters.is_disjoint(&other.constrained_parameters)
+                    || !self.constrained_parameters.is_disjoint(&other.parameters)
+                    || !other.constrained_parameters.is_disjoint(&self.parameters)))
             || self.paths.iter().any(|left| {
                 other.paths.iter().any(|right| {
                     pin_overlap(program, left, right).is_some()
@@ -1719,7 +1769,7 @@ impl Audit<'_> {
                     blocks.push(block(p, routed, &id));
                 } else if let Some(compare) = p.compares.get(&id) {
                     let inputs: &mut CheckInputs = named_inputs.entry(id).or_default();
-                    inputs.use_theory(program, compare, memo);
+                    inputs.use_theory(self, program, compare, memo);
                     for path in &compare.observed {
                         inputs.observe(program, path);
                     }
@@ -1742,7 +1792,7 @@ impl Audit<'_> {
         let mut block_inputs = CheckInputs::default();
         if !named_inputs.is_empty() {
             for compare in blocks {
-                block_inputs.use_theory(program, compare, memo);
+                block_inputs.use_theory(self, program, compare, memo);
                 for path in &compare.observed {
                     block_inputs.observe(program, path);
                 }
@@ -1843,24 +1893,10 @@ impl Audit<'_> {
                 excluded.extend(skipped);
                 joint = Some(finding);
             } else if self.mode == AuditMode::Search && !endpoints.is_empty() {
-                joint = Some(Finding {
-                    obligation_id: joint_id.clone(),
-                    observed: Vec::new(),
-                    execution: ExecutionState::Completed,
-                    premise_admissibility: PremiseAdmissibility::Unchecked,
-                    disposition: Disposition::Evaluated {
-                        outcome: Outcome::ConditionalResult {
-                            method: EvidenceMethod::StatisticalComparison,
-                            detail: "Published endpoints were evaluated individually.".into(),
-                        },
-                    },
-                    assumptions: Default::default(),
-                    active_biases: Vec::new(),
-                    checker_id: None,
-                    bridge_id: None,
-                    measures: BTreeMap::new(),
-                    assumption_hitting_sets: None,
-                });
+                joint = Some(conditional_gate(
+                    joint_id.clone(),
+                    "Published endpoints were evaluated individually.",
+                ));
             }
             if coupled_check
                 && joint
@@ -1897,6 +1933,11 @@ impl Audit<'_> {
         }
         if scopes.len() > 1 && self.mode != AuditMode::BackendPoint {
             let id = p.scopes[self.scope].block_id("shared_witness");
+            let named: Vec<_> = named_inputs
+                .keys()
+                .filter(|id| p.compares.get(*id).is_some_and(|c| self.selects(p, c)))
+                .map(|id| &findings[id])
+                .collect();
             let mut joint = if !shared.is_empty() {
                 let (mut joint, skipped) = global_joint(
                     program,
@@ -1909,11 +1950,19 @@ impl Audit<'_> {
                 );
                 if incomplete_shared || !skipped.is_empty() {
                     withhold_partial_witness(&mut joint);
+                } else if named.iter().any(|other| !records_assignment(&joint, other)) {
+                    // This independent fit is valid, but its seed is not a shared assignment.
+                    joint.measures.retain(|key, _| !key.starts_with("witness."));
                 }
                 excluded.extend(skipped);
                 joint
             } else if !incomplete_shared && !shared_endpoints.is_empty() {
                 contour_witness(id, &shared_endpoints, findings)
+            } else if !incomplete_shared && self.mode == AuditMode::Search && !named.is_empty() {
+                conditional_gate(
+                    id,
+                    "The named comparisons have independent observations, free parameters and shifts.",
+                )
             } else {
                 unresolved_gate(
                     id,
@@ -2065,6 +2114,27 @@ fn unresolved_gate(id: String, checker: &str, detail: &str) -> Finding {
         assumptions: Default::default(),
         active_biases: Vec::new(),
         checker_id: Some(checker.into()),
+        bridge_id: None,
+        measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
+    }
+}
+
+fn conditional_gate(id: String, detail: &str) -> Finding {
+    Finding {
+        obligation_id: id,
+        observed: Vec::new(),
+        execution: ExecutionState::Completed,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition: Disposition::Evaluated {
+            outcome: Outcome::ConditionalResult {
+                method: EvidenceMethod::StatisticalComparison,
+                detail: detail.into(),
+            },
+        },
+        assumptions: Default::default(),
+        active_biases: Vec::new(),
+        checker_id: None,
         bridge_id: None,
         measures: BTreeMap::new(),
         assumption_hitting_sets: None,

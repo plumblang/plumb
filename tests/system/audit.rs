@@ -2733,6 +2733,78 @@ scope frozen {{ check probe }}
 }
 
 #[test]
+fn named_checks_share_fixed_coordinates_but_may_refine_independent_seeds() {
+    let library = r#"
+role signal
+role companion
+measurement a: signal = 0 +- 1
+measurement b: companion = 6 +- 1
+theory model { x in [-10,10] y in [-10,10] predict signal = x predict companion = y }
+compare first: a ~ model accept chi2 <= 1 by consistency_graph
+compare second: b ~ model accept chi2 <= 1 by consistency_graph
+scope frozen { check first share witness with other }
+scope other { check second }
+"#;
+    let candidate = "import std.referee (model as proposal)";
+    let f = Fixture::new(library, candidate);
+    let path = f.dir.path().join("point.json");
+    let point = path.to_str().unwrap();
+    fs::write(&path, r#"{"x":"0", "y":"0"}"#).unwrap();
+    let seeded = f.report(&["--witness", point]);
+    let summary = seeded.audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(seeded.findings["first"].measures["witness.y"], "0");
+    assert_eq!(seeded.findings["second"].measures["witness.y"], "6");
+    assert!(summary.tested_domain.witness_obligation.is_none());
+    let mixed = Fixture::new(
+        &library.replace(
+            "check first share witness with other",
+            "share witness with other check trial: a accept chi2 <= 1",
+        ),
+        candidate,
+    )
+    .report(&["--witness", point]);
+    let summary = mixed.audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert!(summary.tested_domain.witness_obligation.is_none());
+    assert_eq!(mixed.findings["frozen::trial"].measures["witness.y"], "0");
+    assert_eq!(mixed.findings["second"].measures["witness.y"], "6");
+    let shared = &mixed.findings["frozen::shared_witness"].measures;
+    assert!(shared.contains_key("chi2_min"));
+    assert!(!shared.keys().any(|key| key.starts_with("witness.")));
+    let fixed = f.report(&["--fix", point]);
+    assert_eq!(
+        fixed.audit_summary.unwrap().empirical,
+        EmpiricalResult::Conflict
+    );
+    assert_eq!(fixed.findings["second"].disposition.class_key(), "conflict");
+    fs::write(&path, r#"{"x":"0", "y":"6"}"#).unwrap();
+    let pass = f.report(&["--fix", point]);
+    let domain = pass.audit_summary.unwrap().tested_domain;
+    let witness = &pass.findings[domain.witness_obligation.as_ref().unwrap()].measures;
+    assert_eq!(witness["witness.x"], "0");
+    assert_eq!(witness["witness.y"], "6");
+    let coupled = Fixture::new(
+        &library.replace("predict signal", "where x == y predict signal"),
+        candidate,
+    );
+    let invalid = coupled.report(&["--fix", point]);
+    assert_eq!(
+        invalid.audit_summary.unwrap().empirical,
+        EmpiricalResult::Undetermined
+    );
+    for id in ["first", "second"] {
+        assert!(matches!(
+            invalid.findings[id].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
 fn named_experiments_bind_the_referees_named_checks() {
     let f = Fixture::new(
         r#"

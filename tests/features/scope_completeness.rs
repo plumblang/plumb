@@ -703,6 +703,125 @@ scope frozen { check reference_check }
 }
 
 #[test]
+fn named_checks_must_coordinate_parameters_connected_by_domain_constraints() {
+    let library = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+theory proposal { x in [-10,10] y in [-10,10] predict r = x predict s = y }
+compare first: a ~ proposal accept chi2 <= 1 by consistency_graph
+compare second: b ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen { check first check second }
+"#;
+    for entries in [
+        "check first check second",
+        "check first check right: b accept chi2 <= 1",
+        "share witness with companion check first }\nscope companion { check second",
+    ] {
+        let library = library.replace("check first check second", entries);
+        let separate = run(&library, "");
+        assert_eq!(status(&separate), AuditStatus::Consistent);
+        let summary = separate.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        assert_eq!(summary.tested_domain.profiled.len(), 2);
+        for independent in [
+            "where x >= -1\nwhere y >= 0",
+            "where x >= -1 and y >= 0",
+            "where x <= 3 <= y",
+        ] {
+            let separate = library.replace("predict r", &format!("{independent}\npredict r"));
+            assert_eq!(status(&run(&separate, "")), AuditStatus::Consistent);
+        }
+        for coupling in [
+            "where x == y",
+            "z in [-10,10] where y == z where z == x",
+            "where x > 4 or y < 4",
+        ] {
+            let coupled = library.replace("predict r", &format!("{coupling}\npredict r"));
+            let report = run(&coupled, "");
+            assert_ne!(status(&report), AuditStatus::Consistent);
+            assert_eq!(report.findings["first"].disposition.class_key(), "compared");
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+            assert!(summary.tested_domain.witness_obligation.is_none());
+        }
+    }
+}
+
+#[test]
+fn named_controls_share_inherited_constraints_but_not_unrelated_names() {
+    let library = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+theory common { z in [-10,10] }
+theory proposal extends common { where z == 0 predict r = 0 }
+theory control extends common { where z == 6 predict s = 6 }
+compare reference_check: b ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { check trial: a accept chi2 <= 1 check reference_check }
+"#;
+    let coupled = run(library, "");
+    assert_eq!(number(&coupled, "frozen::trial", "witness.z"), q_int(0));
+    assert_eq!(number(&coupled, "reference_check", "witness.z"), q_int(6));
+    assert_eq!(
+        coupled.audit_summary.unwrap().empirical,
+        EmpiricalResult::Undetermined
+    );
+    let independent = run(
+        &library.replace("control extends common {", "control { z in [-10,10]"),
+        "",
+    );
+    assert_eq!(
+        independent.audit_summary.unwrap().empirical,
+        EmpiricalResult::Agreement
+    );
+}
+
+#[test]
+fn named_checks_must_coordinate_a_shared_prediction_shift() {
+    let library = r#"
+role r
+role s
+measurement a: r = 4 +- 1
+measurement b: s = -4 +- 1
+assumption calibration.drift: CalibrationAndInstrument
+bounded drift: abs(delta) <= 8 assuming calibration.drift
+theory proposal {
+    predict r = 0 shared drift along 1
+    predict s = 0 shared drift along 1
+}
+compare first: a ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen { check first check right: b accept chi2 <= 1 }
+"#;
+    let report = run(library, "");
+    assert_eq!(status(&report), AuditStatus::Unresolved);
+    assert_eq!(
+        number(&report, "first", "witness.systematic.drift"),
+        q_int(-4)
+    );
+    assert_eq!(
+        number(&report, "frozen::right", "witness.systematic.drift"),
+        q_int(4)
+    );
+    assert_eq!(
+        report.audit_summary.unwrap().empirical,
+        EmpiricalResult::Undetermined
+    );
+    let separate = run(
+        &library.replace("predict s = 0 shared drift along 1", "predict s = -4"),
+        "",
+    );
+    assert_eq!(status(&separate), AuditStatus::SystematicsLimited);
+    assert_eq!(
+        separate.audit_summary.unwrap().empirical,
+        EmpiricalResult::Agreement
+    );
+}
+
+#[test]
 fn named_comparison_preserves_the_linked_witness() {
     let library = SCOPES.replace("= 5", "= 2").replace(
         "check right: b accept chi2 <= 1",
