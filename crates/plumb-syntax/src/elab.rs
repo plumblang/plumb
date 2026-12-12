@@ -6104,17 +6104,19 @@ fn c_domain(domain: &Domain) -> String {
 /// Compares propositions written in different modules, where a reference to an imported
 /// declaration carries a marker the declaring module's own reference lacks.
 fn same_proposition(a: &Prop, b: &Prop) -> bool {
-    let key = |prop: &Prop| {
-        let mut prop = prop.clone();
-        let mut unmark = |_: &str, path: &mut Path| path.declaration = false;
-        crate::resolve::Paths {
-            key: "",
-            f: &mut unmark,
-        }
-        .prop(&mut prop);
-        c_prop(&prop)
-    };
+    let key = |prop: &Prop| canonical_prop(prop, |path| path.declaration = false);
     key(a) == key(b)
+}
+
+#[doc(hidden)]
+pub fn canonical_prop(prop: &Prop, mut map: impl FnMut(&mut Path)) -> String {
+    let mut prop = prop.clone();
+    crate::resolve::Paths {
+        key: "",
+        f: &mut |_: &str, path: &mut Path| map(path),
+    }
+    .prop(&mut prop);
+    c_prop(&prop)
 }
 
 fn c_prop(prop: &Prop) -> String {

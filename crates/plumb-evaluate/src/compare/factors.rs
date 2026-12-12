@@ -494,7 +494,7 @@ impl Kernel<'_> {
             }
         }
         let covariance = covariance_box(&c)?;
-        run.noise = Noise::Cov(covariance, format!("fit:{}", f.fit));
+        run.noise = Noise::Cov(covariance, format!("fit:{}", self.canonical(&f.fit)));
         run.validated_noise = true;
         run.conditioning.extend(f.conditioning.iter().cloned());
         self.measures.insert(

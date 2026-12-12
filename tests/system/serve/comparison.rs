@@ -83,6 +83,168 @@ fn import_aliases_preserve_comparison_identity_without_merging_separate_observat
 }
 
 #[test]
+fn import_aliases_resolve_through_reductions_roles_correlations_and_named_cuts() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let library = r#"
+role distance: m
+measurement far: distance = 5 +- 1 m
+measurement near: distance = 3 +- 1 m
+inference increment: distance { value far - near }
+theory flat { predict distance = 0 m }
+"#;
+    for module in ["lab", "other"] {
+        fs::write(root.join(format!("{module}.plumb")), library).unwrap();
+    }
+    let imports = "import lab (distance, far, near, increment, flat)";
+    let aliases = "import lab (distance as height, far as x, near as y, increment as delta, flat)";
+    for (name, body) in [
+        (
+            "stack",
+            "compare score: increment ~ flat accept chi2 <= 90 by gaussian_ldlt",
+        ),
+        (
+            "stage",
+            "inference rise: distance { value far - near }\ncompare score: rise ~ flat accept chi2 <= 90 by gaussian_ldlt",
+        ),
+        (
+            "joint",
+            "correlated pair: far, near cov 0.5 m^2\ncompare score: far, near ~ flat accept chi2 <= 90 by gaussian_ldlt",
+        ),
+        (
+            "graph",
+            "compare score: far, near ~ flat accept far.chi2 <= 90 accept near.chi2 <= 60 by consistency_graph",
+        ),
+        (
+            "conflict",
+            "compare score: far, near ~ flat accept far.chi2 <= 10 by consistency_graph",
+        ),
+    ] {
+        let direct = save(&mut server, root, name, &format!("{imports}\n{body}\n"));
+        let model = body
+            .replace("distance", "height")
+            .replace("far", "x")
+            .replace("near", "y")
+            .replace("increment", "delta");
+        let alias_name = format!("alias-{name}");
+        let alias = save(
+            &mut server,
+            root,
+            &alias_name,
+            &format!("{aliases}\n{model}\n"),
+        );
+        assert_eq!(
+            direct["comparison_inputs"], alias["comparison_inputs"],
+            "{name}"
+        );
+        assert_eq!(
+            direct["measures"]["chi2"], alias["measures"]["chi2"],
+            "{name}"
+        );
+        if name == "conflict" {
+            assert_eq!(alias["disposition"]["outcome"]["outcome"], "conflict");
+            let verdict = server.call(2, "compare", json!({"left": name, "right": alias_name}));
+            assert_eq!(verdict["result"][0]["status"], "refused");
+        } else {
+            compare(&mut server, name, &alias_name, "comparable");
+        }
+    }
+    let model = "compare score: delta ~ flat accept chi2 <= 90 by gaussian_ldlt";
+    let different = aliases.replace("import lab", "import other");
+    save(
+        &mut server,
+        root,
+        "different",
+        &format!("{different}\n{model}\n"),
+    );
+    compare(&mut server, "stack", "different", "refused");
+    server.finish();
+}
+
+#[test]
+fn aliases_in_stated_premises_and_selection_respect_lexical_binders() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let library = r#"
+role signal
+def low = 2
+theory calibration { def eff = 0.8 }
+def offset(x) = low + x
+assumption calibrated: MathematicalPremise states forall x in [0, 1], offset(x) > 1
+"#;
+    fs::write(root.join("lab.plumb"), library).unwrap();
+    let model = r#"
+import lab (signal, low, calibration, calibrated)
+condition test(S, B) = abs(S) <= B
+measurement seen: signal = 2.5 +- 0.1 {
+    select truncate latent coincidence(efficiency = calibration.eff)
+    assuming calibrated
+}
+compare score: seen ~ test(4) accept excess <= low by postselected_bound
+"#;
+    let renamed = model
+        .replace(
+            "signal, low, calibration, calibrated",
+            "signal as r, low as x, calibration as inst, calibrated as valid_cal",
+        )
+        .replace("seen: signal", "seen: r")
+        .replace("calibration.eff", "inst.eff")
+        .replace("assuming calibrated", "assuming valid_cal")
+        .replace("<= low", "<= x");
+    let direct = save(&mut server, root, "direct", model);
+    let alias = save(&mut server, root, "alias", &renamed);
+    assert_eq!(direct["comparison_inputs"], alias["comparison_inputs"]);
+    compare(&mut server, "direct", "alias", "comparable");
+    for (name, before, after) in [
+        ("renamed", "low", "floor"),
+        ("premise", "offset(x) > 1", "offset(x) > 0"),
+        ("shadow", "low + x", "x + x"),
+    ] {
+        fs::write(root.join("lab.plumb"), library.replace(before, after)).unwrap();
+        let changed = save(&mut server, root, name, &renamed.replace(before, after));
+        assert_eq!(direct["measures"], changed["measures"]);
+        compare(&mut server, "direct", name, "refused");
+    }
+    server.finish();
+}
+
+#[test]
+fn aliases_of_shared_systematics_and_conditioning_preserve_their_owners() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let library = r#"
+role signal
+assumption measured: RegimeApproximation "Applicable range."
+bounded shift: abs(delta) <= 1 assuming measured
+inference seen: signal = 2 +- 1 {
+    conditioned on ref requires measured valid when predicted <= 5
+}
+"#;
+    fs::write(root.join("lab.plumb"), library).unwrap();
+    let model = |imports, premise, shift| {
+        format!(
+            "import lab (signal, seen, {imports})\n\
+            theory point {{ predict signal = 0 shared {shift} along 1 assuming {premise} }}\n\
+            compare score: seen ~ point accept chi2 <= 90 by bounded_gaussian\n"
+        )
+    };
+    let source = model("measured, shift", "measured", "shift");
+    let renamed = model("measured as range_ok, shift as bias", "range_ok", "bias");
+    let direct = save(&mut server, root, "direct", &source);
+    let alias = save(&mut server, root, "alias", &renamed);
+    assert_eq!(direct["comparison_inputs"], alias["comparison_inputs"]);
+    assert_eq!(direct["active_biases"], alias["active_biases"]);
+    compare(&mut server, "direct", "alias", "comparable");
+    fs::write(root.join("lab.plumb"), library.replace("<= 1", "<= 2")).unwrap();
+    save(&mut server, root, "wider", &renamed);
+    compare(&mut server, "direct", "wider", "refused");
+    server.finish();
+}
+
+#[test]
 fn locked_inputs_distinguish_the_question_from_the_candidate_and_the_score() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
@@ -984,5 +1146,38 @@ compare chained: pinned.result ~ point accept chi2 <= 90 by gaussian_ldlt
         "swapped",
         &["reduced", "score", "control", "pinned", "chained"],
     );
+    fs::write(root.join("design.csv"), "1,0\n0,1\n").unwrap();
+    fs::write(
+        root.join("lab.plumb"),
+        source.split_once("fit pinned:").unwrap().0,
+    )
+    .unwrap();
+    let imported = |imports, fit, role| {
+        format!(
+            "import lab ({imports})\n\
+            theory point {{ predict {role} = 0 }}\n\
+            compare scalar: {fit}.valuefit ~ point accept chi2 <= 90 by gaussian_ldlt\n\
+            compare vector: {fit}.chosen ~ point accept chi2 <= 90 by gaussian_ldlt\n"
+        )
+    };
+    let direct = save_body(
+        &mut server,
+        root,
+        "direct",
+        &imported("reduced, signal", "reduced", "signal"),
+    );
+    let aliased = save_body(
+        &mut server,
+        root,
+        "aliased",
+        &imported("reduced as other, signal as r", "other", "r"),
+    );
+    for check in ["scalar", "vector"] {
+        assert_eq!(
+            direct["findings"][check]["comparison_inputs"],
+            aliased["findings"][check]["comparison_inputs"]
+        );
+    }
+    status(&mut server, "direct", "aliased", &[]);
     server.finish();
 }

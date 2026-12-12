@@ -549,6 +549,10 @@ same standard library lock, method, metric and score unit. The finding's
   from absolute values, upper from lower limits and strict from inclusive
   inequalities. The candidate can change the predicted limit.
 
+An import alias refers to the same input. Renaming a declaration or
+substituting one from another module changes its identity, even when the
+values agree.
+
 You can change a candidate's predictions and parameter values while keeping
 the same empirical question. Changing a coordinate supplied by `at` changes
 the question. Equal scores alone cannot establish comparability. If a

@@ -214,7 +214,7 @@ fn selections(
             predicate: format!(
                 "{} {}",
                 plumb_syntax::parser::select_spelling(*mode),
-                plumb_syntax::parser::expr_text(predicate, 0)
+                crate::compare::selection_predicate(p, *mode, predicate)
             ),
             inputs,
             tables: selected_tables(walk.out.tables),

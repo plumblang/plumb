@@ -860,7 +860,7 @@ impl<'a> Kernel<'a> {
             }),
             prediction_sha256: self.inputs.prediction_digest(prediction),
             covariance_sha256: self.inputs.covariance(),
-            axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_else(|| self.inputs.rows(r))),
+            axis_sha256: join(&|r| self.inputs.axis(r)),
             value,
             unit: unit.to_string(),
         }

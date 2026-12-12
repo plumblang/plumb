@@ -6,8 +6,9 @@ use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_br
 use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
 use plumb_syntax::ast::{Arm, Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use plumb_syntax::ir::{
-    ElaboratedProgram, ResolvedAssumption, ResolvedBridge, ResolvedClaim, ResolvedCompare,
-    ResolvedProgram, ResolvedReduction, ResolvedTheory, SymbolId, symbol_id,
+    ElaboratedProgram, ResolvedAssumption, ResolvedBounded, ResolvedBridge, ResolvedClaim,
+    ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedNuisance, ResolvedProgram,
+    ResolvedReduction, ResolvedTable, ResolvedTheory, SymbolId, symbol_id,
 };
 use plumb_syntax::span::Spanned;
 use std::cell::RefCell;
@@ -35,9 +36,19 @@ enum Work<'p> {
     Compare(&'p ResolvedCompare, Option<Plan<'p>>),
 }
 
+pub(crate) enum Helper<'a> {
+    Assumption(&'a ResolvedAssumption),
+    Bounded(&'a ResolvedBounded),
+    Condition(&'a ResolvedCondition),
+    Convention(&'a ResolvedConvention),
+    Def(&'a plumb_syntax::ast::Def),
+    Nuisance(&'a ResolvedNuisance),
+    Table(&'a ResolvedTable),
+}
+
 #[derive(Default)]
 pub(crate) struct EmpiricalDeclarations<'a> {
-    pub helpers: BTreeSet<(SymbolId, &'a str)>,
+    pub helpers: BTreeMap<&'a str, Helper<'a>>,
     pub members: BTreeSet<(&'a str, &'a str)>,
     pub lengths: RefCell<BTreeSet<(SymbolId, usize)>>,
     pub observations: BTreeSet<&'a str>,
@@ -170,11 +181,9 @@ impl<'p> Closure<'p> {
         );
     }
 
-    fn declaration(&mut self, kind: &str, name: &str) {
-        if let Some(declarations) = &mut self.declarations
-            && let Some(item) = self.program.canonical_items.get(&format!("{kind}:{name}"))
-        {
-            declarations.helpers.insert((symbol_id(self.p, name), item));
+    fn declaration(&mut self, name: &'p str, helper: Helper<'p>) {
+        if let Some(declarations) = &mut self.declarations {
+            declarations.helpers.insert(name, helper);
         }
     }
 
@@ -198,8 +207,8 @@ impl<'p> Closure<'p> {
         }
     }
 
-    fn premise(&mut self, a: &ResolvedAssumption, by: &str) {
-        self.declaration("assumption", &a.name);
+    fn premise(&mut self, a: &'p ResolvedAssumption, by: &str) {
+        self.declaration(&a.name, Helper::Assumption(a));
         self.ledger.insert(Assumption {
             id: a.name.clone(),
             kind: a.kind,
@@ -343,10 +352,10 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 if let Some(n) = p.nuisances.get(name) {
-                    self.declaration("nuisance", name);
+                    self.declaration(name, Helper::Nuisance(n));
                     out.push(Work::Paths(&n.assuming, &n.name));
                 } else if let Some(b) = p.bounded.get(name) {
-                    self.declaration("bounded", name);
+                    self.declaration(name, Helper::Bounded(b));
                     out.push(Work::Paths(&b.assuming, &b.name));
                 }
                 if let Some((expr, locals)) = shared_expression(p, name) {
@@ -698,8 +707,9 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("def:{d}")) {
                     return Vec::new();
                 }
-                self.declaration("def", &d);
-                let def = &p.defs[&d].def;
+                let (name, entry) = p.defs.get_key_value(&d).expect("resolved definition");
+                let def = &entry.def;
+                self.declaration(name, Helper::Def(def));
                 let mut out = Vec::new();
                 if let Some(fixed) = &def.fixed {
                     if let Some((name, _)) = p.observables.get_key_value(&fixed.source.dotted()) {
@@ -720,8 +730,9 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("convention:{c}")) {
                     return Vec::new();
                 }
-                self.declaration("convention", &c);
-                vec![Work::Expr(&p.conventions[&c].value, none, Vec::new())]
+                let convention = &p.conventions[&c];
+                self.declaration(&convention.name, Helper::Convention(convention));
+                vec![Work::Expr(&convention.value, none, Vec::new())]
             }
             Target::Node(Node::TheoryDef(t, d)) => {
                 let (theory, def) = match p.theories.get(&t).and_then(|th| {
@@ -780,7 +791,7 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("table:{name}:{column:?}")) {
                     return Vec::new();
                 }
-                self.declaration("table", name);
+                self.declaration(name, Helper::Table(&p.tables[name]));
                 p.tables[name]
                     .cells(column)
                     .map(|cell| Work::Expr(cell, none, Vec::new()))
@@ -809,8 +820,8 @@ impl<'p> Closure<'p> {
                 if !self.first(format!("condition:{c}")) {
                     return Vec::new();
                 }
-                self.declaration("condition", c);
                 let cond = &p.conditions[c];
+                self.declaration(c, Helper::Condition(cond));
                 let params = cond.params.iter().map(|x| x.name.text.as_str()).collect();
                 vec![Work::Prop(&cond.body, params)]
             }

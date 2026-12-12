@@ -44,6 +44,7 @@ mod exclusion;
 #[doc(hidden)]
 pub mod forward;
 mod identity;
+pub(crate) use identity::selection_predicate;
 pub use identity::{combined_inputs, include_condition};
 mod kernels;
 mod precision;
@@ -866,6 +867,7 @@ pub struct PublishedInterval {
 pub struct BoxTerm {
     /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
     pub key: String,
+    #[serde(skip)]
     pub label: String,
     pub bound: Option<Q>,
     pub strict: bool,

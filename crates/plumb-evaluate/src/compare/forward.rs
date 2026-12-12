@@ -416,7 +416,7 @@ pub fn box_narrowed(prog: &ElaboratedProgram, child: &Param, ancestor: &Param) -
 impl<'a> Kernel<'a> {
     /// The pooling key of a top-level symbol: its defining module and original name, so an
     /// imported alias pools with the symbol it renames.
-    fn canonical(&self, name: &str) -> String {
+    pub(super) fn canonical(&self, name: &str) -> String {
         match self.p.symbol_origins.get(name) {
             Some((module, orig)) => format!("{module}::{orig}"),
             None => name.to_string(),
@@ -1824,7 +1824,11 @@ impl<'a> Kernel<'a> {
                 continue;
             };
             for shift in &producer.arm.shared {
-                let bias = format!("{}.shared.{}", bridge.theory, shift.systematic.dotted());
+                let bias = format!(
+                    "{}.shared.{}",
+                    symbol_id(self.p, &bridge.theory).1,
+                    symbol_id(self.p, &shift.systematic.dotted()).1
+                );
                 if !biases.contains(&bias) {
                     biases.push(bias);
                 }
@@ -2161,7 +2165,10 @@ impl<'a> Kernel<'a> {
                         .insert(key, q_canonical(&q_int(run.selected.len() as i128)).into());
                 }
                 Stage::Conditioned { on, requires, .. } => {
-                    let reqs: Vec<String> = requires.iter().map(Path::dotted).collect();
+                    let reqs: Vec<String> = requires
+                        .iter()
+                        .map(|p| symbol_id(self.p, &p.dotted()).1)
+                        .collect();
                     run.conditioning
                         .push(format!("{}({})", on.text, reqs.join(",")));
                 }
@@ -2552,7 +2559,7 @@ impl<'a> Kernel<'a> {
                     0,
                 );
             }
-            run.noise = Noise::Cov(cov, format!("derived:{}", obs.name));
+            run.noise = Noise::Cov(cov, format!("derived:{}", self.canonical(&obs.name)));
             run.prims = prims;
         }
         Ok(())

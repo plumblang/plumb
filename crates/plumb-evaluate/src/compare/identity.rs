@@ -9,6 +9,10 @@ use plumb_syntax::parser::dump_expr;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+mod names;
+use names::Names;
+pub(crate) use names::selection_predicate;
+
 // Stream typed sequences into the digest. Exact rationals, pi powers and enclosure
 // endpoints must survive even when display rounding gives the same reported score.
 pub(super) fn digest(value: impl Serialize) -> String {
@@ -23,6 +27,21 @@ fn dataset(artifact: &LoadedArtifact) -> Option<std::borrow::Cow<'_, str>> {
             Some(source.dataset_sha256())
         }
         other => other.file_sha256().map(Into::into),
+    }
+}
+
+// A synthetic fit axis is generated from local expression spellings. Its
+// resolved rows and affine map identify the view. Preserve raw manifests exactly.
+fn manifest(run: &ObsRun) -> Option<&str> {
+    if run
+        .rows
+        .first()
+        .and_then(|row| row.axes.as_deref())
+        .is_some_and(|axes| axes.starts_with("#fit-axes:"))
+    {
+        None
+    } else {
+        run.axis_sha.as_deref()
     }
 }
 
@@ -62,6 +81,7 @@ impl Inputs {
             return;
         }
         let p = &program.resolved;
+        let names = Names(p);
         let mut data = Vec::new();
         let mut uncertainty = Vec::new();
         let mut conditions = Vec::new();
@@ -77,7 +97,7 @@ impl Inputs {
                 Stage::Conditioned { .. } | Stage::Assuming(_) => &mut conditions,
                 Stage::Supersedes { .. } => continue,
             };
-            group.push((i, canonical_stage(&stage.node)));
+            group.push((i, names.stage(&stage.node)));
         }
         let roles = run
             .rows
@@ -85,21 +105,13 @@ impl Inputs {
             .filter_map(|row| row.role.as_deref())
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .map(|name| {
-                (
-                    name,
-                    (
-                        symbol_id(p, name),
-                        program.canonical_items.get(&format!("role:{name}")),
-                    ),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
+            .map(|name| (names.symbol(name), names.role(name)))
+            .collect::<BTreeSet<_>>();
         let coordinates = vector_axes(obs)
             .and_then(|name| p.artifacts.get(&name))
             .into_iter()
             .flat_map(|axis| axis.coordinates())
-            .map(|c| (&c.name.text, c.source_key(), symbol_id(p, &c.role.dotted())))
+            .map(|c| names.coordinate(c))
             .collect::<Vec<_>>();
         let dimension = program
             .observable_shapes
@@ -109,8 +121,8 @@ impl Inputs {
             &run.unit,
             &run.scale,
             &run.row_units,
-            &run.axis_sha,
-            &run.rows,
+            manifest(run),
+            names::Rows(&names, &run.rows),
             dimension,
             roles,
             coordinates,
@@ -119,7 +131,7 @@ impl Inputs {
         ));
         let data = empirical.then(|| {
             digest((
-                symbol_id(p, &run.name),
+                names.symbol(&run.name),
                 obs.layer,
                 data,
                 &run.value_sha,
@@ -152,7 +164,7 @@ impl Inputs {
         self.operands.insert(
             run.name.clone(),
             Operand {
-                symbol: symbol_id(p, &run.name),
+                symbol: names.symbol(&run.name),
                 unit: run.unit.clone(),
                 rows,
                 data,
@@ -252,8 +264,8 @@ impl Inputs {
             .expect("observed data are recorded")
     }
 
-    pub(super) fn rows(&self, run: &ObsRun) -> String {
-        self.operands[&run.name].rows.clone()
+    pub(super) fn axis(&self, run: &ObsRun) -> String {
+        manifest(run).map_or_else(|| self.operands[&run.name].rows.clone(), str::to_owned)
     }
 }
 
@@ -271,12 +283,8 @@ impl Kernel<'_> {
             .iter()
             .map(|name| Some(operands.get(name)?.unit.clone()))
             .collect::<Option<Vec<_>>>()?;
-        let symbols = |cmp: &ResolvedCompare| {
-            cmp.observed
-                .iter()
-                .map(|path| symbol_id(self.p, &path.dotted()))
-                .collect::<Vec<_>>()
-        };
+        let ids = Names(self.p);
+        let symbols = |cmp: &ResolvedCompare| ids.symbols(&cmp.observed);
         let fields = |field: fn(&Operand) -> &str| {
             let mut fields = operands
                 .values()
@@ -304,23 +312,31 @@ impl Kernel<'_> {
         let mut controls = Vec::new();
         for name in operands.keys() {
             if let Some(factor) = self.factors.get(name) {
-                factors.push(digest(factor.as_ref()));
+                factors.push(ids.factor(factor));
             }
         }
+        factors.sort_unstable();
         if let Some(fit) = self.p.fits.get(&self.cmp.name) {
             for clause in &fit.decl.clauses {
                 match &clause.node {
-                    FitClause::Pin(ids, path) => {
+                    FitClause::Pin(labels, path) => {
                         let factor = self.factors.get(&path.dotted())?;
                         factors.push(digest((
-                            ids.iter().map(|id| &id.text).collect::<Vec<_>>(),
-                            factor.as_ref(),
+                            labels.iter().map(|id| &id.text).collect::<Vec<_>>(),
+                            ids.factor(factor),
                         )));
                     }
                     FitClause::Valid(id, (lo, hi)) => {
-                        controls.push(digest(("valid", &id.text, dump_expr(lo), dump_expr(hi))));
+                        controls.push(digest((
+                            "valid",
+                            &id.text,
+                            ids.expr(lo, &[]),
+                            ids.expr(hi, &[]),
+                        )));
                     }
-                    FitClause::Defect(expr) => controls.push(digest(("defect", dump_expr(expr)))),
+                    FitClause::Defect(expr) => {
+                        controls.push(digest(("defect", ids.expr(expr, &[]))))
+                    }
                     FitClause::Projected {
                         basis,
                         rounding,
@@ -329,7 +345,7 @@ impl Kernel<'_> {
                         let matrix = self.prog.artifacts.get(&basis.dotted())?;
                         projection = Some(digest((
                             dataset(matrix),
-                            rounding.as_ref().map(dump_expr),
+                            rounding.as_ref().map(|e| ids.expr(e, &[])),
                             discard_contrasts,
                         )));
                     }
@@ -347,7 +363,10 @@ impl Kernel<'_> {
                     _ => None,
                 };
                 (
-                    self.prog.canonical_items.get(&format!("correlated:{name}")),
+                    ids.symbol(name),
+                    ids.symbols(&c.pair),
+                    ids.expr(&c.cov, &[]),
+                    ids.symbols(&c.assuming),
                     source,
                 )
             })
@@ -360,6 +379,11 @@ impl Kernel<'_> {
                 .map(|(name, op)| (name.as_str(), op.data.is_some())),
             plan,
         );
+        let helpers = declarations
+            .helpers
+            .into_iter()
+            .map(|(name, helper)| (ids.symbol(name), ids.helper(helper)))
+            .collect::<BTreeSet<_>>();
         // A theory can supply both an empirical calibration and a candidate prediction.
         // Only the members reached from the empirical side belong to this question.
         let members = declarations
@@ -377,7 +401,7 @@ impl Kernel<'_> {
                         .member_mixins
                         .get(member)
                         .map(|origin| symbol_id(self.p, &origin.mixin)),
-                    canonical_def(&theory.defs[member]),
+                    ids.def(&theory.defs[member], Some(theory)),
                 )
             })
             .collect::<BTreeSet<_>>();
@@ -387,12 +411,20 @@ impl Kernel<'_> {
             .into_iter()
             .filter(|name| !operands.contains_key(*name))
             .map(|name| {
+                let obs = &self.p.observables[name];
                 (
-                    symbol_id(self.p, name),
-                    self.prog.canonical_items.get(&format!("observable:{name}")),
+                    ids.symbol(name),
+                    digest((
+                        obs.layer,
+                        ids.ty(&obs.ty),
+                        obs.stages
+                            .iter()
+                            .map(|s| ids.stage(&s.node))
+                            .collect::<Vec<_>>(),
+                    )),
                 )
             })
-            .collect::<Vec<_>>();
+            .collect::<BTreeSet<_>>();
         let assets = declarations
             .artifacts
             .into_iter()
@@ -400,7 +432,7 @@ impl Kernel<'_> {
                 let artifact = self.p.artifacts.get(name)?;
                 Some((
                     symbol_id(self.p, name),
-                    plumb_syntax::parser::type_text(&artifact.ty),
+                    ids.ty(&artifact.ty),
                     self.prog.artifacts.get(name).and_then(dataset),
                     artifact
                         .axes
@@ -409,17 +441,21 @@ impl Kernel<'_> {
                         .collect::<Vec<_>>(),
                 ))
             })
-            .collect::<Vec<_>>();
+            .collect::<BTreeSet<_>>();
         let cuts = std::iter::once(self.cmp)
             .chain(self.evidence.blocks.iter().copied())
             .map(|cmp| {
+                let locals = match self.p.fits.get(&cmp.name) {
+                    Some(fit) => vec![fit.decl.parameter_name(), "chi2", "dof"],
+                    None => vec!["chi2", "pull", "p_value", "excess"],
+                };
                 (
                     symbols(cmp),
                     &cmp.scope_alpha,
                     cmp.judges
                         .iter()
                         .filter_map(|judge| match &judge.node {
-                            Judge::Accept(expr) => Some(dump_expr(expr)),
+                            Judge::Accept(expr) => Some(ids.expr(expr, &locals)),
                             _ => None,
                         })
                         .collect::<Vec<_>>(),
@@ -443,7 +479,7 @@ impl Kernel<'_> {
             )),
             conditions_sha256: digest((
                 fields(|r| &r.conditions),
-                declarations.helpers,
+                helpers,
                 members,
                 declarations.lengths.into_inner(),
                 cuts,
