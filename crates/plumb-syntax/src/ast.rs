@@ -411,6 +411,15 @@ pub enum SelectMode {
     TruncateLatent,
 }
 
+impl SelectMode {
+    pub fn predicate_locals(self) -> &'static [&'static str] {
+        match self {
+            Self::MaskCovariate | Self::ModelCoordinate => &[],
+            Self::Censor | Self::TruncateObserved | Self::TruncateLatent => &["x"],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Member {
     Param(Param),

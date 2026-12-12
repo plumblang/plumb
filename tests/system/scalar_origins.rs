@@ -387,6 +387,53 @@ b,10,0
     assert!(values.as_ref().unwrap().contains("reading"));
     assert!(!values.as_ref().unwrap().contains("mask"));
     assert!(selection.tables[source].as_ref().unwrap().contains("mask"));
+
+    let referee = root.join("referee.plumb");
+    let with_sensor = fs::read_to_string(&referee)
+        .unwrap()
+        .replace(
+            "def cut = 0",
+            r#"
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.fit: StatisticalModel "The inferred threshold is uncertain."
+assumption stat.hold: StatisticalModel "Condition on the inferred threshold."
+def level = 0
+inference run: lab.signal = level +- 1 {
+  assuming stat.fit
+  conditioned on design requires ontology.instrument
+}
+def nominal = level fixed from run assuming stat.hold
+def cut = nominal"#,
+        )
+        .replace("measurement selected:", "inference selected:");
+    for threshold in ["cut", "x"] {
+        fs::write(&referee, with_sensor.replace("cut", threshold)).unwrap();
+        plumb::runner::lock_dir(root).unwrap();
+        let result = run_check(
+            &root.join("candidate.plumb"),
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            },
+        )
+        .unwrap();
+        let finding = &result.report.findings["frozen::result"];
+        assert!(
+            matches!(
+                finding.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::IncompatibleConditioning,
+                    ..
+                }
+            ),
+            "{finding:?}"
+        );
+        for premise in ["ontology.instrument", "stat.fit", "stat.hold"] {
+            assert!(finding.assumptions.contains(premise), "{finding:?}");
+        }
+        let selection = &finding.observed[0].lineage.selections[0];
+        assert!(selection.inputs.contains("referee.run"), "{selection:?}");
+    }
 }
 
 #[test]
@@ -647,5 +694,61 @@ scope frozen { check result: raw accept chi2 <= 9 }
             class == "blocked",
             "{imports}: {f:?}"
         );
+    }
+}
+
+#[test]
+fn a_transform_inherits_the_same_conditioning_as_an_explicit_sum() {
+    for calibration in [
+        r#"
+assumption stat.hold: StatisticalModel "Use the calibration centre as fixed."
+def reading = 4
+inference anchor: lab.signal = reading +- 10 {
+  conditioned on physical_model requires ontology.instrument
+}
+def nominal = reading fixed from anchor assuming stat.hold
+"#,
+        r#"
+theory sensor { assume ontology.instrument def estimate = 4 }
+theory child extends sensor {}
+def nominal = child.estimate
+"#,
+    ] {
+        let report = evaluate(&format!(
+            r#"
+role lab.signal: Dimensionless
+measurement raw: lab.signal = 0 +- 1
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+{calibration}
+inference added: lab.signal {{ value raw + nominal }}
+inference shifted: lab.signal {{ value raw transform x => x + nominal }}
+theory trial {{ predict lab.signal = 4 }}
+theory granted {{ assume ontology.instrument predict lab.signal = 4 }}
+theory excluded {{ assume ontology.instrument predict lab.signal = 0 }}
+compare as_value: added ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare as_transform: shifted ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare allowed: shifted ~ granted accept chi2 <= 9 by gaussian_ldlt
+compare conflict_test: shifted ~ excluded accept chi2 <= 9 by gaussian_ldlt
+"#
+        ));
+        for key in ["as_value", "as_transform"] {
+            let f = &report.findings[key];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::IncompatibleConditioning,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+            assert!(f.assumptions.contains("ontology.instrument"));
+        }
+        assert_eq!(
+            report.findings["allowed"].disposition.class_key(),
+            "compared"
+        );
+        assert_eq!(report.findings["conflict_test"].measures["chi2"], "16");
     }
 }

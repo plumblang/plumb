@@ -123,7 +123,14 @@ fn selections(
             continue;
         };
         let mut steps = Vec::new();
-        expr_steps(p, predicate, Lexical::default(), &["x"], true, &mut steps);
+        expr_steps(
+            p,
+            predicate,
+            Lexical::default(),
+            mode.predicate_locals(),
+            true,
+            &mut steps,
+        );
         let mut walk = Leaves::new(program);
         let mut inputs = BTreeSet::new();
         walk.run(steps, |source| {

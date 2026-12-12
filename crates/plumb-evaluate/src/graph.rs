@@ -450,7 +450,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                     g.expr(p, &from, none, along, &[]);
                 }
                 Stage::Noise { model, .. } => g.expr(p, &from, none, model, &[]),
-                Stage::Select { predicate, .. } => g.expr(p, &from, none, predicate, &["x"]),
+                Stage::Select { predicate, mode } => {
+                    g.expr(p, &from, none, predicate, mode.predicate_locals())
+                }
                 Stage::DerivedFrom(paths) => {
                     for path in paths {
                         if let Some(n) = resolve_global(p, &path.dotted()).and_then(Target::node) {
@@ -1247,8 +1249,8 @@ fn children<'p>(
                             }
                         }
                     }
-                    Stage::Select { predicate, .. } => {
-                        expr_steps(p, predicate, none, &["x"], false, &mut out);
+                    Stage::Select { predicate, mode } => {
+                        expr_steps(p, predicate, none, mode.predicate_locals(), false, &mut out);
                     }
                     Stage::Conditioned { .. }
                     | Stage::Assuming(_)
@@ -1472,8 +1474,8 @@ pub(super) fn upstreams(
     out
 }
 
-/// The observables `roots`, then every declaration they descend from through observable `value` and
-/// `derived from`, theories (with their defs), bridges (with their theory and arms), claims, comparisons,
+/// The observables `roots`, then every declaration they descend from through observable stages,
+/// theories (with their defs), bridges (with their theory and arms), claims, comparisons,
 /// defs and conventions.
 pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target<'p>> {
     let p = &program.resolved;
@@ -1497,23 +1499,6 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
         }
         let mut next: Vec<Target<'p>> = Vec::new();
         match &target {
-            Target::Node(Node::Observable(o)) => {
-                for stage in &p.observables[o].stages {
-                    match &stage.node {
-                        Stage::Value(e) => {
-                            let mut steps = Vec::new();
-                            expr_steps(p, e, Lexical::default(), &[], true, &mut steps);
-                            next.extend(steps.into_iter().map(|s| s.target));
-                        }
-                        Stage::DerivedFrom(paths) => next.extend(
-                            paths
-                                .iter()
-                                .filter_map(|path| resolve_global(p, &path.dotted())),
-                        ),
-                        _ => {}
-                    }
-                }
-            }
             Target::Node(Node::Obligation(name)) if p.compares.contains_key(name) => {
                 let compare = &p.compares[name];
                 let mut steps = Vec::new();

@@ -227,8 +227,12 @@ impl<'p> Closure<'p> {
                             out.push(Work::Paths(assuming, name));
                             out.push(Work::Expr(model, none, Vec::new()));
                         }
-                        Stage::Select { predicate, .. } => {
-                            out.push(Work::Expr(predicate, none, vec!["x"]));
+                        Stage::Select { mode, predicate } => {
+                            out.push(Work::Expr(
+                                predicate,
+                                none,
+                                mode.predicate_locals().to_vec(),
+                            ));
                         }
                         Stage::Conditioned {
                             requires,

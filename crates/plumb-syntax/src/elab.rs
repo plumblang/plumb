@@ -989,11 +989,7 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
                 .collect();
             vec![(model, bounded)]
         }
-        Stage::Select {
-            mode: SelectMode::MaskCovariate | SelectMode::ModelCoordinate,
-            predicate,
-        } => vec![(predicate, Vec::new())],
-        Stage::Select { predicate, .. } => vec![(predicate, vec!["x"])],
+        Stage::Select { mode, predicate } => vec![(predicate, mode.predicate_locals().to_vec())],
         Stage::Conditioned {
             valid_when: Some(predicate),
             ..
