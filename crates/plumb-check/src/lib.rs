@@ -4,6 +4,7 @@ use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub mod audit;
 mod audit_summary;
 mod goals;
+pub mod inspect;
 pub mod lineage;
 pub mod module_cache;
 
@@ -753,6 +754,17 @@ impl ParsedProgram {
         witness_scope: Option<&mut WitnessScope>,
         entry_check: bool,
     ) -> Result<Prepared, Vec<Diagnostic>> {
+        self.elaborate_program(store, audit, witness_scope, entry_check, None)
+    }
+
+    fn elaborate_program(
+        &self,
+        store: &dyn ArtifactStore,
+        audit: Option<&audit::Audit<'_>>,
+        witness_scope: Option<&mut WitnessScope>,
+        entry_check: bool,
+        inspection_gaps: Option<&mut Vec<Diagnostic>>,
+    ) -> Result<Prepared, Vec<Diagnostic>> {
         let Self {
             entry_modules,
             entry_names,
@@ -831,6 +843,7 @@ impl ParsedProgram {
         }
         if !resolved.entry_obligations.is_empty() {
             let mut unpinned = BTreeSet::new();
+            let missing_backend = inspection_gaps.unwrap_or(&mut diagnostics);
             for param in resolved.theories.values().flat_map(|theory| &theory.params) {
                 if let Some(call) = &param.backend
                     && param.bounds.is_none()
@@ -849,7 +862,7 @@ impl ParsedProgram {
                             "run plumb audit with --class and --class-sha256, or --camb and --camb-sha256"
                         }
                     };
-                    diagnostics.push(Diagnostic::syntax_error(
+                    missing_backend.push(Diagnostic::syntax_error(
                         plumb_syntax::diag::Code::MissingClause,
                         call.span,
                         format!(

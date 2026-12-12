@@ -1961,7 +1961,7 @@ impl Formatter<'_> {
     }
 }
 
-fn goal_text(goal: &Goal) -> String {
+pub fn goal_text(goal: &Goal) -> String {
     match goal {
         Goal::Prop(prop) => prop_text(prop),
         Goal::Relation {
@@ -2362,7 +2362,7 @@ fn judge_text(judge: &Judge) -> String {
     }
 }
 
-fn prop_text(prop: &Prop) -> String {
+pub fn prop_text(prop: &Prop) -> String {
     match prop {
         Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
             format!(

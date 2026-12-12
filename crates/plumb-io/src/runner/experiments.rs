@@ -107,6 +107,35 @@ impl ExperimentPlan {
     }
 }
 
+pub(super) struct Witness {
+    pub seed: Option<BTreeMap<String, String>>,
+    pub repeated_fixed: BTreeMap<String, String>,
+}
+
+pub(super) fn witness(
+    bytes: Option<&[u8]>,
+    experiment: Option<&ExperimentPlan>,
+) -> Result<Witness, RunnerError> {
+    let mut witness = bytes
+        .map(|bytes| super::parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
+        .transpose()?;
+    let mut repeated_fixed = BTreeMap::new();
+    if let (Some(plan), Some(seed)) = (experiment, &mut witness) {
+        for key in plan.fixed.keys() {
+            if let Some(value) = seed.remove(key) {
+                repeated_fixed.insert(key.clone(), value);
+            }
+        }
+        if seed.is_empty() {
+            witness = None;
+        }
+    }
+    Ok(Witness {
+        seed: witness,
+        repeated_fixed,
+    })
+}
+
 pub(super) fn plans(module: &Module) -> Result<Vec<ExperimentPlan>, RunnerError> {
     let mut names = BTreeSet::new();
     let mut plans = Vec::new();

@@ -935,7 +935,7 @@ impl<'p> Plan<'p> {
     }
 
     /// The plan of a theory or a named prediction for `roles`, without observation coordinates.
-    pub(crate) fn for_model(
+    pub fn for_model(
         program: &'p ElaboratedProgram,
         model: ModelRef<'p>,
         roles: &[String],

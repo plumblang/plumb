@@ -2827,13 +2827,13 @@ pub struct RowCtx {
 #[derive(Debug, Clone, serde::Serialize)]
 #[doc(hidden)]
 pub struct Coord {
-    pub(super) name: String,
-    pub(super) role: Option<String>,
-    pub(super) source: Option<String>,
+    pub name: String,
+    pub role: Option<String>,
+    pub source: Option<String>,
     #[doc(hidden)]
     pub unit_scale: UnitScale,
-    pub(super) dim: DimRatVec,
-    pub(super) value_si: Real,
+    pub dim: DimRatVec,
+    pub value_si: Real,
 }
 
 impl Coord {

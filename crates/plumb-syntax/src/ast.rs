@@ -1156,7 +1156,7 @@ pub struct UnitExpr {
     pub span: Span,
 }
 
-pub(crate) fn prop_exprs<'e>(
+pub fn prop_exprs<'e>(
     prop: &'e Prop,
     locals: &mut Vec<&'e str>,
     f: &mut impl FnMut(&'e Expr, &[&'e str]),

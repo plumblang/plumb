@@ -5,8 +5,8 @@ mod study;
 
 pub use format::format;
 pub use format::{
-    bindings_text, coordinates_text, expr_text, input_bound_text, quoted, replacement_budget_text,
-    select_spelling, type_text,
+    bindings_text, coordinates_text, expr_text, goal_text, input_bound_text, prop_text, quoted,
+    replacement_budget_text, select_spelling, type_text,
 };
 pub use sexpr::{dump, dump_binding, dump_expr, dump_stage};
 pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode, dump_provenance_file};

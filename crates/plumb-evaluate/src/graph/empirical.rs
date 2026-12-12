@@ -194,7 +194,7 @@ fn derived_from_peer(p: &ResolvedProgram, name: &str, ids: &BTreeSet<SymbolId>) 
     false
 }
 
-pub(crate) fn projections<'p>(
+pub fn projections<'p>(
     program: &'p ElaboratedProgram,
     cmp: &'p ResolvedCompare,
 ) -> BTreeMap<&'p str, String> {

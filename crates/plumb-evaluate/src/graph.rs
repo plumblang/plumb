@@ -1,5 +1,7 @@
 pub(crate) mod empirical;
 #[doc(hidden)]
+pub use empirical::projections as empirical_projections;
+#[doc(hidden)]
 pub mod identity;
 use crate::roles::{
     ModelReads, ModelRef, Owner, Plan, compare_plan, compare_reads, model_ref,

@@ -1103,7 +1103,7 @@ pub(super) fn unit_dim(units: &Units, unit: &UnitExpr) -> Dim {
     DimRatVec::from_unit_expr(units, unit).map_or(Dim::Any, Dim::from_vec)
 }
 
-pub(super) fn type_arg_dim(units: &Units, arg: &TypeArg) -> Dim {
+pub fn type_arg_dim(units: &Units, arg: &TypeArg) -> Dim {
     match arg {
         TypeArg::Unit(unit) => unit_dim(units, unit),
         TypeArg::Scaled(scaled) => scaled
@@ -1347,6 +1347,8 @@ pub struct ResolvedProgram {
     pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
+    /// Bundle named at each use site before expansion into individual premises.
+    pub bundle_sites: BTreeMap<Span, String>,
     /// Every symbol the frozen scope's module loads when resolved without the candidate.
     pub referee_symbols: BTreeSet<SymbolId>,
     pub imports: BTreeSet<String>,
@@ -1471,6 +1473,7 @@ impl ResolvedProgram {
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,
+            bundle_sites: _,
             referee_symbols: _,
             imports: _,
             module_imports: _,
@@ -1551,6 +1554,7 @@ impl ResolvedProgram {
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,
+            bundle_sites: _,
             referee_symbols: _,
             imports: _,
             module_imports: _,
@@ -1610,6 +1614,10 @@ impl ResolvedProgram {
         retain(compares, "compare", &keep);
         retain(scopes, "scope", &keep);
         retain(open_obligations, "open", &keep);
+    }
+
+    pub fn assumption_bundle(&self, name: &str) -> Option<&[Path]> {
+        self.assumption_bundles.get(name).map(Vec::as_slice)
     }
 
     pub fn bridge_grant_withheld(

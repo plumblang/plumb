@@ -378,7 +378,7 @@ pub(super) fn finish(declarations: &mut Declarations) {
 fn expand_assumptions(p: &mut ResolvedProgram) {
     let bundles = &p.assumption_bundles;
     let origins = &p.symbol_origins;
-    let expand = |paths: &mut Vec<Path>| {
+    let mut expand = |paths: &mut Vec<Path>| {
         let mut seen_bundles = BTreeSet::new();
         let mut seen_assumptions = BTreeSet::new();
         let old = std::mem::take(paths);
@@ -394,6 +394,9 @@ fn expand_assumptions(p: &mut ResolvedProgram) {
                 .cloned()
                 .unwrap_or_else(|| (ENTRY.into(), name.clone()));
             if let Some(bundle) = bundles.get(&name) {
+                if path.span == site {
+                    p.bundle_sites.insert(site, name.clone());
+                }
                 // A repeat at a different use site can have different grant authority.
                 if seen_bundles.insert((id, site)) {
                     todo.extend(bundle.iter().rev().map(|path| (path, site)));

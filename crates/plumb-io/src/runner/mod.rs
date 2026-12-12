@@ -6,6 +6,7 @@ pub mod class;
 pub mod doc;
 mod experiments;
 pub use experiments::{ExperimentPlan, experiments};
+pub mod inspect;
 pub mod inspection;
 pub mod lean;
 pub mod lineage;
@@ -539,22 +540,11 @@ impl AuditRequest {
             Some(plan) => plan.witness_bytes(target)?,
             None => selection.witness.map(read).transpose()?,
         };
-        let mut witness = witness_bytes
-            .as_deref()
-            .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
-            .transpose()?;
-        let mut repeated_fixed = BTreeMap::new();
+        let experiments::Witness {
+            seed: witness,
+            repeated_fixed,
+        } = experiments::witness(witness_bytes.as_deref(), experiment.as_ref())?;
         let fix_bytes = if let Some(plan) = &experiment {
-            if let Some(seed) = &mut witness {
-                for key in plan.fixed.keys() {
-                    if let Some(value) = seed.remove(key) {
-                        repeated_fixed.insert(key.clone(), value);
-                    }
-                }
-                if seed.is_empty() {
-                    witness = None;
-                }
-            }
             (!plan.fixed.is_empty())
                 .then(|| serde_json::to_vec(&plan.fixed))
                 .transpose()?
