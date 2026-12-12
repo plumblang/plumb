@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### CLI & Data Distribution
 
 - Select a named experiment with `--case`. Inspect its obligations with `requirements`, trace a decision with `why`, inspect a theory with `expand` and follow a symbol's dependencies with `impact`. The VS Code Study view exposes the same checks. Python and Julia clients call the installed CLI.
