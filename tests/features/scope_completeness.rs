@@ -3075,3 +3075,44 @@ fn same_line_scope_policies_are_distinct_from_quantity_units() {
         );
     }
 }
+
+#[test]
+fn a_common_witness_must_record_inherited_coordinates_used_only_by_the_control() {
+    let study = r#"
+role distance: km
+role duration: s
+measurement a: distance = 6000 +- 1000 m
+measurement b: duration = 7 +- 1 s
+theory family { param z in [0,8] s predict duration = z }
+theory model extends family { param x in [0,8] km predict distance = x }
+compare sky: a ~ model accept chi2 <= 0 by consistency_graph
+compare clock: b ~ family accept chi2 <= 0 by consistency_graph
+scope frozen { check sky LINK check clock }
+"#;
+    let seed = |z: &str| BTreeMap::from([("x".into(), "6 km".into()), ("z".into(), z.into())]);
+    for link in ["", "share witness with companion } scope companion {"] {
+        let linked = study.replace("LINK", link);
+        let independent = linked.replace("extends family {", "{ param z in [0,8] s");
+        for (src, common) in [(&linked, true), (&independent, false)] {
+            for (proposed, valid) in [
+                (None, false),
+                (Some(seed("0 s")), false),
+                (Some(seed("7 s")), true),
+            ] {
+                let report = run_on_slice(src, proposed.as_ref(), None);
+                let summary = report.audit_summary.as_ref().unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+                let pointer = &summary.tested_domain.witness_obligation;
+                assert_eq!(pointer.is_some(), !common || valid);
+                assert_eq!(number(&report, "clock", "witness.z"), q_int(7));
+                if common && let Some(id) = pointer {
+                    let fields = &report.findings[id].measures;
+                    assert_eq!(fields["witness.z"], "7");
+                    assert_eq!(fields["witness.z.unit"], "s");
+                    assert_eq!(fields["witness.x"], "6");
+                    assert_eq!(fields["witness.x.unit"], "km");
+                }
+            }
+        }
+    }
+}

@@ -586,7 +586,11 @@ Read `audit_summary.tested_domain` to see what the audit actually tested.
   `body.findings`. Read its `measures["witness.<name>"]` and
   `measures["witness.<name>.unit"]` for coordinate values. With only published
   contours, an entire box may be certified without selecting a point.
-  Partial and conflicting results never advertise a verified common point.
+  A candidate and a control may record parts of a feasible assignment in
+  separate findings. If no single finding records their shared coordinates
+  with matching values and units, `witness_obligation` is absent even when
+  the checks agree. Partial and conflicting results never advertise a
+  verified common point.
 
 A control and a candidate can inherit a parameter from the same theory.
 When each has one eligible Gaussian comparison, Plumb can try the control’s

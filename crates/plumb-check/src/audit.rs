@@ -1339,14 +1339,21 @@ impl Audit<'_> {
                 else {
                     return true;
                 };
-                let key = format!("witness.{}", param.name.text);
-                source.measures.get(&key).is_none_or(|value| {
-                    findings.get(id).and_then(|control| {
-                        control
-                            .measures
-                            .get(&format!("witness.{}", shared.name.text))
-                    }) == Some(value)
-                })
+                let Some(control) = findings.get(id) else {
+                    return false;
+                };
+                let here = format!("witness.{}", param.name.text);
+                let there = format!("witness.{}", shared.name.text);
+                match (source.measures.get(&here), control.measures.get(&there)) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) if a == b => source
+                        .measures
+                        .get(&format!("{here}.unit"))
+                        .is_some_and(|unit| {
+                            control.measures.get(&format!("{there}.unit")) == Some(unit)
+                        }),
+                    _ => false,
+                }
             })
         })
     }
