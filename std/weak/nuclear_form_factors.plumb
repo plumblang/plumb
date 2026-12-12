@@ -110,7 +110,14 @@ inference prex_ii_charge_minus_weak: ew.prex_ii_charge_minus_weak {
       regime.prex_ii_model_envelope
 }
 
-def crex_charge_minus_weak_form_factor = crex_charge_form_factor - crex_weak_form_factor_central
+-- Use the printed centre for the subtraction and the uncertainty published
+-- for this difference, which was evaluated before rounding the components.
+def crex_nominal_weak_form_factor =
+    crex_weak_form_factor_central
+    fixed from crex_weak_form_factor
+    assuming stat.nuclear_pves_gaussian
+
+def crex_charge_minus_weak_form_factor = crex_charge_form_factor - crex_nominal_weak_form_factor
 
 -- CREX Eq. (4) gives 0.0055 after combining the original experimental errors.
 inference crex_charge_minus_weak: ew.crex_charge_minus_weak = crex_charge_minus_weak_form_factor +- 0.0055 {
