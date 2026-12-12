@@ -1534,3 +1534,59 @@ compare contrast: one ~ two accept chi2 <= 9 by gaussian_ldlt
     ));
     circular(&report.findings["contrast"]);
 }
+
+#[test]
+fn replacing_a_qualified_parameter_keeps_empirical_owners_and_holds() {
+    for value in ["cap", "root.cap", "root.helper", "bound()", "root.cap + 0"] {
+        let source = format!(
+            r#"
+role lab.signal
+assumption stat.hold: statistical "Hold the central value of primary fixed."
+def centre = 4
+measurement primary: lab.signal = centre +- 10
+measurement near: lab.signal = 5 +- 1
+measurement far: lab.signal = 8 +- 1
+def nominal = centre fixed from primary assuming stat.hold
+def bound() = root.cap
+theory root {{
+  param cap in [0, 5]
+  def helper = cap
+  predict lab.signal = {value}
+}}
+theory copied extends root {{ override def cap = centre }}
+theory held extends root {{ override def cap = nominal }}
+theory independent extends root {{ override def cap = 4 }}
+compare same: primary ~ copied accept chi2 <= 9 by consistency_graph
+compare reused: primary ~ held accept chi2 <= 9 by consistency_graph
+compare missing_noise: near ~ copied accept chi2 <= 9 by consistency_graph
+compare pass: near ~ held accept chi2 <= 9 by consistency_graph
+compare excludes: far ~ held accept chi2 <= 9 by consistency_graph
+compare control: primary ~ independent accept chi2 <= 9 by consistency_graph
+"#
+        );
+        let report = evaluate(&source);
+        for id in ["same", "reused"] {
+            circular(&report.findings[id]);
+        }
+        let missing = &report.findings["missing_noise"];
+        assert!(
+            matches!(
+                missing.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::UnspecifiedUncertainty,
+                    ..
+                }
+            ),
+            "{value}: {missing:?}"
+        );
+        for (id, score) in [("pass", "1"), ("excludes", "16")] {
+            let f = &report.findings[id];
+            assert!(f.assumptions.contains("stat.hold"), "{value}: {f:?}");
+            assert_eq!(f.measures["chi2_min"].as_interval().unwrap().lo, score);
+        }
+        assert_eq!(
+            report.findings["control"].disposition.class_key(),
+            "compared"
+        );
+    }
+}

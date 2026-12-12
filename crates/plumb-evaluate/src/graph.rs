@@ -858,6 +858,48 @@ struct Step<'p> {
     counts: bool,
 }
 
+/// Resolve the same instance for evidence and calibration as for evaluation.
+pub(crate) fn expression_targets<'p: 'l, 'l>(
+    p: &'p ResolvedProgram,
+    expr: &'p Expr,
+    lex: Lexical<'p>,
+    locals: &mut Vec<&'l str>,
+    table: &dyn Fn(&Path) -> bool,
+    mut visit: impl FnMut(Target<'p>, NameUse<'p>),
+) {
+    let mut rebound = BTreeMap::new();
+    if let Some(t) = lex.theory {
+        for (span, name) in crate::roles::rebound_parameters(p, t, expr, locals) {
+            let node = if t.defs.contains_key(name) {
+                Node::TheoryDef(t.name.clone(), name.into())
+            } else {
+                Node::TheoryParam(t.name.clone(), name.into())
+            };
+            rebound.insert(span, node);
+        }
+    }
+    plumb_syntax::ast::walk_expression_names(
+        expr,
+        locals,
+        false,
+        Some(table),
+        &mut |path, usage| {
+            if let Some(target) = rebound
+                .remove(&path.span)
+                .map(Target::Node)
+                .or_else(|| resolve(p, lex, path, usage))
+            {
+                visit(target, usage);
+            }
+        },
+    );
+    // References inside a qualified or module-level helper are reached only
+    // through that helper's lexical node in the ordinary dependency graph.
+    for node in rebound.into_values() {
+        visit(Target::Node(node), NameUse::Value);
+    }
+}
+
 fn expr_steps<'p>(
     p: &'p ResolvedProgram,
     e: &'p Expr,
@@ -866,21 +908,19 @@ fn expr_steps<'p>(
     counts: bool,
     out: &mut Vec<Step<'p>>,
 ) {
-    let mut locals = locals.to_vec();
-    plumb_syntax::ast::walk_expression_names(
+    expression_targets(
+        p,
         e,
-        &mut locals,
-        false,
-        Some(&|path| p.is_table_name(path, lex.theory)),
-        &mut |path, usage| {
-            if let Some(target) = resolve(p, lex, path, usage) {
-                out.push(Step {
-                    expression: Some(e),
-                    target,
-                    usage,
-                    counts,
-                });
-            }
+        lex,
+        &mut locals.to_vec(),
+        &|path| p.is_table_name(path, lex.theory),
+        |target, usage| {
+            out.push(Step {
+                expression: Some(e),
+                target,
+                usage,
+                counts,
+            })
         },
     );
 }

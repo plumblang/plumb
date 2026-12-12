@@ -168,16 +168,13 @@ impl<'p> Closure<'p> {
     ) where
         'p: 'l,
     {
-        plumb_syntax::ast::walk_expression_names(
+        crate::graph::expression_targets(
+            self.p,
             expr,
+            lex,
             locals,
-            false,
-            Some(&|path| self.table_length(path, lex.theory)),
-            &mut |path, usage| {
-                if let Some(target) = resolve(self.p, lex, path, usage) {
-                    out.push(Work::Target(target));
-                }
-            },
+            &|path| self.table_length(path, lex.theory),
+            |target, _| out.push(Work::Target(target)),
         );
     }
 
