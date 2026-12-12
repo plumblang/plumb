@@ -619,3 +619,41 @@ fn an_unsigned_fit_export_cannot_discard_the_design_location() {
         axis_refusal(&evaluate(&mismatch, &store), THREE);
     }
 }
+
+#[test]
+fn separate_releases_can_compare_the_same_locations_with_their_own_covariance_axes() {
+    let source = r#"
+role epoch.redshift
+role demo.length(z: epoch.redshift): m
+release first: "First survey"
+release second: "Independent survey"
+release third: "Unrelated survey"
+artifact unrelated: Axes from "b.json" release third
+artifact ax: Axes from "a.json" release first
+artifact bx: Axes from "b.json" release second
+artifact cross: CSV layout matrix from "cross.csv" axes ax, bx
+measurement a: Vector[ax, m] { value 2 m noise gaussian(sigma = 1 m) }
+measurement b: Vector[bx, m] { value 0 m noise gaussian(sigma = 1 m) }
+correlated pair: a, b cov cross
+compare direct: a ~ b accept chi2 <= 1 by gaussian_ldlt
+compare reversed: b ~ a accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let mut store = MemoryStore::default();
+    let ids = ["direct", "reversed"];
+    axis(&mut store, "a.json", &[("row", "demo.length", "z=0.5")]);
+    axis(&mut store, "b.json", &[("row", "demo.length", "z=1/2")]);
+    store.insert_hashed("cross.csv", b"0.5\n".to_vec());
+    score(
+        &evaluate(&source.replace("2 m", "0 m"), &store),
+        &ids,
+        "compared",
+        "0",
+    );
+    score(&evaluate(source, &store), &ids, "conflict", "4");
+    axis_refusal(
+        &evaluate(&source.replace("axes ax, bx", "axes ax, unrelated"), &store),
+        &ids,
+    );
+    axis(&mut store, "b.json", &[("row", "demo.length", "z=3")]);
+    axis_refusal(&evaluate(source, &store), &ids);
+}

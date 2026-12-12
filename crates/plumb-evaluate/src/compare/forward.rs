@@ -1321,9 +1321,11 @@ impl<'a> Kernel<'a> {
         if ko != km || (ko == "Scalar" && (role(obs).is_none() || role(obs) != role(model))) {
             return refuse("has a different shape or role from");
         }
+        // A residual can compare different releases of the same physical rows.
+        // Each noise or data read still has to identify its own release.
         if ko == "Vector"
-            && !matches!((vector_axes(obs), vector_axes(model)),
-            (Some(a), Some(b)) if self.prog.aligned_axes(&a, &b))
+            && !matches!((self.axes_of(obs)?, self.axes_of(model)?),
+                (Some((a, _)), Some((b, _))) if self.p.same_axis_rows(a, b))
         {
             return refuse("has different physical rows from");
         }
