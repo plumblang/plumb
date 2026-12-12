@@ -1,7 +1,7 @@
 {
   "name": "plumb",
   "displayName": "Plumb",
-  "description": "Language support for Plumb, the formal verification language for physics",
+  "description": "Edit Plumb studies, explore physics obligations and dependencies, and inspect receipts offline.",
   "version": "0.0.0",
   "publisher": "sprajs",
   "license": "BSD-3-Clause",
@@ -26,11 +26,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "The Plumb language server requires a trusted workspace."
+      "description": "The Plumb language server and study tools require a trusted workspace."
     },
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "The Plumb language server needs files on disk."
+      "description": "The Plumb language server and study tools need local files on disk."
     }
   },
   "categories": [
@@ -47,7 +47,8 @@
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies",
     "publish:marketplace": "vsce publish",
-    "publish:openvsx": "ovsx publish"
+    "publish:openvsx": "ovsx publish",
+    "test": "npm run typecheck && esbuild test/panel.test.ts --bundle --platform=node --alias:vscode=./test/vscode.ts --outfile=node_modules/.cache/plumb.test.cjs && node node_modules/.cache/plumb.test.cjs"
   },
   "contributes": {
     "languages": [
@@ -85,6 +86,82 @@
         "command": "plumb.restartServer",
         "category": "Plumb",
         "title": "Restart Language Server"
+      },
+      {
+        "command": "plumb.openStudy",
+        "category": "Plumb",
+        "title": "Open Study View",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "plumb.selectExperiment",
+        "category": "Plumb",
+        "title": "Select Experiment…",
+        "icon": "$(list-selection)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.checkStudy",
+        "category": "Plumb",
+        "title": "Check Saved Study",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.scopeRequirements",
+        "category": "Plumb",
+        "title": "Inspect Frozen Scope…",
+        "icon": "$(library)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.expandStudy",
+        "category": "Plumb",
+        "title": "Expand Theories and Quantities",
+        "icon": "$(type-hierarchy)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.impact",
+        "category": "Plumb",
+        "title": "Trace Possible Impact…",
+        "icon": "$(references)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.diffReceipts",
+        "category": "Plumb",
+        "title": "Compare Receipt Changes…",
+        "icon": "$(diff)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.replayReceipt",
+        "category": "Plumb",
+        "title": "Replay Receipt Offline…",
+        "icon": "$(history)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.cancelStudy",
+        "category": "Plumb",
+        "title": "Cancel Study Action",
+        "icon": "$(debug-stop)",
+        "enablement": "plumb.studyBusy"
+      },
+      {
+        "command": "plumb.explainFinding",
+        "category": "Plumb",
+        "title": "Explain This Finding",
+        "icon": "$(question)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
+      },
+      {
+        "command": "plumb.traceNode",
+        "category": "Plumb",
+        "title": "Trace Possible Impact",
+        "icon": "$(references)",
+        "enablement": "isWorkspaceTrusted && config.plumb.enable"
       }
     ],
     "configuration": {
@@ -99,7 +176,7 @@
         "plumb.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Run the Plumb language server."
+          "description": "Run the Plumb language server and enable local study actions."
         },
         "plumb.trace.server": {
           "type": "string",
@@ -118,6 +195,102 @@
         "editor.tabSize": 2,
         "editor.insertSpaces": true
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "plumb",
+          "title": "Plumb",
+          "icon": "icons/study.svg"
+        }
+      ]
+    },
+    "views": {
+      "plumb": [
+        {
+          "id": "plumb.study",
+          "name": "Study",
+          "icon": "icons/study.svg",
+          "contextualTitle": "Plumb"
+        }
+      ]
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "plumb.openStudy",
+          "when": "resourceLangId == plumb",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "plumb.selectExperiment",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "navigation@1"
+        },
+        {
+          "command": "plumb.checkStudy",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "navigation@2"
+        },
+        {
+          "command": "plumb.scopeRequirements",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "1_inspect@2"
+        },
+        {
+          "command": "plumb.expandStudy",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "1_inspect@3"
+        },
+        {
+          "command": "plumb.impact",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "1_inspect@4"
+        },
+        {
+          "command": "plumb.diffReceipts",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "2_receipts@5"
+        },
+        {
+          "command": "plumb.replayReceipt",
+          "when": "view == plumb.study && !plumb.studyBusy",
+          "group": "2_receipts@6"
+        },
+        {
+          "command": "plumb.cancelStudy",
+          "when": "view == plumb.study && plumb.studyBusy",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "plumb.cancelStudy",
+          "when": "plumb.studyBusy"
+        },
+        {
+          "command": "plumb.explainFinding",
+          "when": "false"
+        },
+        {
+          "command": "plumb.traceNode",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "plumb.explainFinding",
+          "when": "view == plumb.study && viewItem == plumbFinding",
+          "group": "inline"
+        },
+        {
+          "command": "plumb.traceNode",
+          "when": "view == plumb.study && viewItem == plumbNode",
+          "group": "inline"
+        }
+      ]
     }
   },
   "dependencies": {

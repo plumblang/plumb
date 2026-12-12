@@ -3,6 +3,8 @@ import { once } from 'node:events';
 import { lstat } from 'node:fs/promises';
 import { commands, env, ExtensionContext, OutputChannel, Uri, window, workspace } from 'vscode';
 import { CloseAction, ErrorAction, LanguageClient } from 'vscode-languageclient/node';
+import { offlineEnvironment } from './cli';
+import { StudyPanel } from './panel';
 
 function isMissingExecutable(error: unknown): boolean {
   if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
@@ -16,9 +18,9 @@ class PlumbClient extends LanguageClient {
   private server: ChildProcess | undefined;
   private starting: Promise<void> | undefined;
 
-  constructor(executable: string, cwd: string | undefined, output: OutputChannel, trace: OutputChannel) {
+  constructor(executable: string, cwd: string | undefined, output: OutputChannel, trace: OutputChannel, panel: StudyPanel) {
     super('plumb', 'Plumb', async () => {
-      const server = spawn(executable, ['lsp'], { cwd });
+      const server = spawn(executable, ['lsp'], { cwd, env: offlineEnvironment() });
       this.server = server;
       server.on('error', error => this.error('Plumb process error', error));
       server.on('exit', (code, signal) => {
@@ -31,9 +33,18 @@ class PlumbClient extends LanguageClient {
       outputChannel: output,
       traceOutputChannel: trace,
       diagnosticCollectionName: 'plumb',
+      connectionOptions: {
+        messageStrategy: {
+          handleMessage: (message, next) => {
+            panel.onMessage(message);
+            return next(message);
+          },
+        },
+      },
       errorHandler: {
         error: () => ({ action: ErrorAction.Continue, handled: true }),
         closed: async () => {
+          panel.clearDiagnostics();
           this.killServer();
           // Let start() observe the rejected initialize request before the client clears its startup promise.
           await this.starting?.catch(() => undefined);
@@ -93,6 +104,7 @@ let shutdown: (() => Promise<void>) | undefined;
 export function activate(context: ExtensionContext): void {
   const output = window.createOutputChannel('Plumb');
   const trace = window.createOutputChannel('Plumb Trace');
+  const panel = new StudyPanel(context);
   const reportedFailures = new Set<string>();
   let client: PlumbClient | undefined;
   let pending: AbortController | undefined;
@@ -105,6 +117,7 @@ export function activate(context: ExtensionContext): void {
 
   async function stop(): Promise<void> {
     await client?.dispose();
+    if (!stopping) panel.clearDiagnostics();
     client = undefined;
   }
 
@@ -145,7 +158,7 @@ export function activate(context: ExtensionContext): void {
       : undefined;
     if (signal.aborted) return;
 
-    const next = new PlumbClient(executable, cwd, output, trace);
+    const next = new PlumbClient(executable, cwd, output, trace, panel);
     client = next;
     const cancel = () => next.killServer();
     signal.addEventListener('abort', cancel, { once: true });
@@ -178,6 +191,7 @@ export function activate(context: ExtensionContext): void {
 
   shutdown = () => {
     stopping = true;
+    panel.dispose();
     pending?.abort();
     lifecycle = lifecycle.then(stop).catch(logError);
     return lifecycle;

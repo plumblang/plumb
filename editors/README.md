@@ -12,7 +12,12 @@ Install the **Plumb** extension (`sprajs.plumb`) from the
 (Cursor, Windsurf, VSCodium) for syntax highlighting, snippets, and `plumb lsp`
 integration. You can also download the signed `.vsix` from
 [GitHub Releases](https://github.com/plumblang/plumb/releases/latest) or build
-locally with `npm ci && npm run package` in [editors/vscode/](vscode/).
+locally with `npm ci && npm test && npm run package` in [editors/vscode/](vscode/).
+
+Open a local `.plumb` file and choose **Plumb: Open Study View** to inspect
+live expression holes, select a named experiment, check saved obligations
+and follow their explanations. The [Study walkthrough](vscode/README.md)
+also covers dependency navigation, receipt changes and offline replay.
 
 ## Neovim
 
