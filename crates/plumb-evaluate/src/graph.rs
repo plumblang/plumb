@@ -788,7 +788,7 @@ pub fn bridge_theory<'p>(
 #[derive(Clone)]
 struct Step<'p> {
     target: Target<'p>,
-    column: Option<&'p str>,
+    usage: NameUse<'p>,
     /// Whether reaching data through this edge makes the parent observable data-derived.
     counts: bool,
 }
@@ -808,11 +808,10 @@ fn expr_steps<'p>(
         false,
         Some(&|path| p.is_table_name(path, lex.theory)),
         &mut |path, usage| {
-            let column = usage.column();
             if let Some(target) = resolve(p, lex, path, usage) {
                 out.push(Step {
                     target,
-                    column,
+                    usage,
                     counts,
                 });
             }
@@ -830,7 +829,7 @@ fn shift_steps<'p>(
         if let Some(target) = resolve_global(p, &shift.systematic.dotted()) {
             out.push(Step {
                 target,
-                column: None,
+                usage: NameUse::Value,
                 counts: true,
             });
         }
@@ -852,7 +851,7 @@ fn prop_steps<'p>(
             if let Some(target) = resolve(p, lex, path, usage) {
                 out.push(Step {
                     target,
-                    column: usage.column(),
+                    usage,
                     counts: true,
                 });
             }
@@ -893,7 +892,7 @@ fn model_steps<'p>(
 ) {
     let step = |target| Step {
         target,
-        column: None,
+        usage: NameUse::Value,
         counts: true,
     };
     let mut direct = Vec::new();
@@ -1069,7 +1068,7 @@ fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut V
         };
         out.push(Step {
             target,
-            column: None,
+            usage: NameUse::Value,
             counts: true,
         });
     }
@@ -1081,7 +1080,7 @@ fn fit_input_steps<'p>(p: &'p ResolvedProgram, fit: &'p FitDecl, out: &mut Vec<S
         if let Some(target) = resolve_global(p, &path.dotted()) {
             out.push(Step {
                 target,
-                column: None,
+                usage: NameUse::Value,
                 counts: true,
             });
         }
@@ -1191,7 +1190,7 @@ fn children<'p>(
         Target::FitOutput(fit, member) => {
             out.push(Step {
                 target: Target::Node(Node::Fit(fit.name.text.clone())),
-                column: None,
+                usage: NameUse::Value,
                 counts: true,
             });
             fit_output_steps(p, fit, *member, &mut out);
@@ -1203,7 +1202,7 @@ fn children<'p>(
             if let Some((_, fit, member)) = p.fit_target(o) {
                 out.push(Step {
                     target: Target::FitOutput(&fit.decl, member),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: true,
                 });
                 return out;
@@ -1243,7 +1242,7 @@ fn children<'p>(
                             }) {
                                 out.push(Step {
                                     target,
-                                    column: None,
+                                    usage: NameUse::Value,
                                     counts: false,
                                 });
                             }
@@ -1269,12 +1268,12 @@ fn children<'p>(
             if let Some(fixed) = &def.fixed {
                 out.push(Step {
                     target: Target::Node(Node::Observable(fixed.source.dotted())),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: true,
                 });
                 out.push(Step {
                     target: Target::Premise(&def.name.text, &fixed.premise),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: false,
                 });
             }
@@ -1339,7 +1338,7 @@ fn children<'p>(
             for d in t.defs.keys() {
                 out.push(Step {
                     target: Target::Node(Node::TheoryDef(t.name.clone(), d.clone())),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: true,
                 });
             }
@@ -1348,7 +1347,7 @@ fn children<'p>(
             for arm in &b.arms {
                 out.push(Step {
                     target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.dotted())),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: true,
                 });
             }
@@ -1357,7 +1356,7 @@ fn children<'p>(
             for arm in &r.arms {
                 out.push(Step {
                     target: Target::Node(Node::ReductionArm(r.name.clone(), arm.label.dotted())),
-                    column: None,
+                    usage: NameUse::Value,
                     counts: true,
                 });
             }
@@ -1770,7 +1769,7 @@ impl<'p> Leaves<'p> {
 
     fn enter(&mut self, step: Step<'p>, empirical: bool) -> Entered<'p> {
         let Some(key) = node_key(self.p, &step.target) else {
-            return Entered::Done(self.terminal(&step.target, step.column, step.counts));
+            return Entered::Done(self.terminal(&step.target, step.usage.column(), step.counts));
         };
         // A fixed input of a theoretical residual is not a measurement of that
         // input. Crossing back into a measurement restores empirical tracking.
@@ -1904,7 +1903,7 @@ impl<'p> Leaves<'p> {
             vec![Step {
                 target: resolve_global(self.p, name)
                     .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
-                column: None,
+                usage: NameUse::Value,
                 counts: true,
             }],
             visit,

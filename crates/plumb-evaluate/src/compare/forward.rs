@@ -621,7 +621,11 @@ impl<'a> Kernel<'a> {
             expression_names(e, &mut Vec::new(), false, &mut |path, usage| {
                 let n = path.dotted();
                 if p.artifacts.contains_key(&n)
-                    && !(align_axes && matches!(usage, NameUse::InterpolationColumn(_)))
+                    && !(align_axes
+                        && matches!(
+                            usage,
+                            NameUse::InterpolationCoordinate(_) | NameUse::InterpolationColumn(_)
+                        ))
                 {
                     out.push(n);
                 }

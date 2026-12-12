@@ -23,6 +23,9 @@ impl Inputs {
         let mut inputs = Self::default();
         while let Some(step) = todo.pop() {
             let target = &step.target;
+            // An interpolation shares its grid with other ordinates. The grid
+            // remains a dependency, but does not itself supply the ordinate.
+            let grid = declaring && matches!(step.usage, NameUse::InterpolationCoordinate(_));
             match target {
                 Target::Node(Node::Observable(name) | Node::Fit(name)) => {
                     inputs.operands.insert(name.clone());
@@ -34,13 +37,14 @@ impl Inputs {
                     continue;
                 }
                 Target::Node(Node::Convention(_)) if declaring => continue,
+                Target::Artifact(_) | Target::InlineRows(_) if grid => continue,
                 Target::Artifact(_) | Target::InlineRows(_) => {
                     let mut data = Leaves::new(program);
-                    data.terminal(target, step.column, step.counts);
+                    data.terminal(target, step.usage.column(), step.counts);
                     inputs.tables.extend(data.out.leaves.into_keys());
                     continue;
                 }
-                Target::InlineTable(name, column) => {
+                Target::InlineTable(name, column) if !grid => {
                     inputs.tables.insert(DataLeaf::LiteralTable {
                         table: symbol_id(p, name),
                         column: column.map(str::to_owned),

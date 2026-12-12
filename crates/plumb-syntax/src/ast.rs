@@ -1216,13 +1216,16 @@ pub enum NameUse<'e> {
     Value,
     Call,
     TableColumn(&'e str),
+    InterpolationCoordinate(&'e str),
     InterpolationColumn(&'e str),
 }
 
 impl<'e> NameUse<'e> {
     pub fn column(&self) -> Option<&'e str> {
         match self {
-            Self::TableColumn(column) | Self::InterpolationColumn(column) => Some(column),
+            Self::TableColumn(column)
+            | Self::InterpolationCoordinate(column)
+            | Self::InterpolationColumn(column) => Some(column),
             Self::Value | Self::Call | Self::FoldSource | Self::FoldShape => None,
         }
     }
@@ -1369,9 +1372,8 @@ pub fn walk_expression_names<'e: 'l, 'l>(
                 && let Some(call) = InterpolationCall::parse(name, args)
             {
                 if !bound(call.table, locals) {
-                    for column in [call.x_column, call.y_column] {
-                        f(call.table, NameUse::InterpolationColumn(column));
-                    }
+                    f(call.table, NameUse::InterpolationCoordinate(call.x_column));
+                    f(call.table, NameUse::InterpolationColumn(call.y_column));
                 }
                 walk_expression_names(call.x, locals, include_bound_calls, data_only, f);
                 if let Some(error) = call.bound {

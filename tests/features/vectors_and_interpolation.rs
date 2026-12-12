@@ -947,6 +947,14 @@ compare with_ontology : observed ~ conditioned_model
                 .assumptions
                 .contains("ontology.calibrated")
         );
+        for inputs in [r#""x", "y""#, r#""y", "extra""#] {
+            let reused = source.replace(r#""x", "extra""#, inputs);
+            refusal(
+                &checked(&reused, &store),
+                "with_ontology",
+                RefusalReason::UnspecifiedUncertainty,
+            );
+        }
 
         let selected = source.replace("0, 0, fiducial.amplitude", "0, fiducial.amplitude, 0");
         let report = check(&[SourceFile::new("selected.plumb", selected)], &store);
