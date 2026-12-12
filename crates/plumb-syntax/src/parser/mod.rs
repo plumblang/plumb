@@ -295,6 +295,7 @@ struct Parser<'a> {
     cursor: usize,
     nesting: usize,
     reading_sigma: bool,
+    reading_scope_cut: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -309,6 +310,7 @@ impl<'a> Parser<'a> {
             cursor: 0,
             nesting: 0,
             reading_sigma: false,
+            reading_scope_cut: false,
         }
     }
 
@@ -1898,6 +1900,27 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn scope_cut(&mut self) -> Parsed<Expr> {
+        self.reading_scope_cut = true;
+        let result = self.expr();
+        self.reading_scope_cut = false;
+        result
+    }
+
+    fn follows_scope_cut(&self) -> bool {
+        if !self.reading_scope_cut {
+            return false;
+        }
+        let next = self.next().kind;
+        match self.file.slice(self.current().span) {
+            "share" => next == TokenKind::Kw(Kw::Witness),
+            "allow" | "baseline" | "limit" | "backend" => next == TokenKind::Ident,
+            "alpha" => next == TokenKind::Number,
+            "note" => matches!(next, TokenKind::Ident | TokenKind::Str),
+            _ => false,
+        }
+    }
+
     fn scope(&mut self) -> Parsed<ItemKind> {
         let name = self.path()?;
         let open = self.expect(TokenKind::LBrace, "`{`")?;
@@ -2075,7 +2098,7 @@ impl<'a> Parser<'a> {
                         (Vec::new(), Vec::new())
                     } else {
                         self.expect_kw(Kw::Accept)?;
-                        let mut accept = self.list(Self::expr)?;
+                        let mut accept = self.list(Self::scope_cut)?;
                         while self.at(TokenKind::Kw(Kw::Accept))
                             && !(self.file.slice(self.next().span) == "q_dmap"
                                 && self
@@ -2085,13 +2108,13 @@ impl<'a> Parser<'a> {
                                     .is_some_and(|token| token.kind == TokenKind::Le))
                         {
                             self.advance();
-                            accept.extend(self.list(Self::expr)?);
+                            accept.extend(self.list(Self::scope_cut)?);
                         }
                         let mut replacements = Vec::new();
                         while self.eat_word("when").is_some() {
                             let observed = self.list(Self::path)?;
                             self.expect_kw(Kw::Accept)?;
-                            let accept = self.expr()?;
+                            let accept = self.scope_cut()?;
                             if !matches!(&accept.kind, ExprKind::Chain { first, links }
                                 if matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2")
                                 && matches!(links.as_slice(), [(CmpOp::Lt | CmpOp::Le, Expr { kind: ExprKind::Number(_), .. })]))
@@ -3270,6 +3293,7 @@ impl<'a> Parser<'a> {
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
             || self.at_benchmark()
+            || self.follows_scope_cut()
             || follows_number(self.file.slice(self.current().span))
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));

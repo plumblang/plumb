@@ -3029,3 +3029,49 @@ scope frozen { check trial: a accept chi2 <= 1
         );
     }
 }
+
+#[test]
+fn same_line_scope_policies_are_distinct_from_quantity_units() {
+    for clause in [
+        "share witness with companion",
+        "limit price <= 2",
+        "allow stat.shared",
+        "baseline reference",
+        "backend camb",
+        "alpha 0.05",
+        r#"note "whole scope""#,
+        r#"note target "local check""#,
+    ] {
+        for cut in [
+            "accept chi2 <= 1",
+            "accept chi2 <= 4 when raw accept chi2 <= 3",
+            "accept chi2 <= 5 accept abs(pull) <= 2",
+        ] {
+            let study = format!("scope test {{ check target: a {cut} {clause} }}");
+            let parsed = parse(&SourceFile::new("inline.plumb", &study));
+            assert!(
+                parsed.diagnostics.is_empty(),
+                "{study}: {:?}",
+                parsed.diagnostics
+            );
+            let separated = parse(&SourceFile::new(
+                "split.plumb",
+                study.replace(clause, &format!("\n{clause}")),
+            ));
+            assert!(separated.diagnostics.is_empty());
+            assert_eq!(dump(&parsed.module), dump(&separated.module));
+        }
+    }
+    for source in [
+        "def duration = 1 share",
+        "scope test { check trial: a accept chi2 <= 1 share }",
+    ] {
+        let parsed = parse(&SourceFile::new("unit.plumb", source));
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::UnknownUnit)
+        );
+    }
+}
