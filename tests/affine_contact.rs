@@ -203,3 +203,49 @@ fn shared_shift_support_respects_strict_cuts_and_confounded_rows() {
         EmpiricalResult::Undetermined
     );
 }
+
+const INTERVAL: &str = r#"
+role distance
+assumption stat.published: statistical
+inference endpt: distance {
+    noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+theory model { param x in [-10,10] predict distance = EXPRESSION }
+compare named: endpt ~ model by exclusion_contour
+scope frozen { check ENTRY }
+"#;
+
+#[test]
+fn a_contour_uses_one_parameter_value_at_every_occurrence() {
+    for (entry, id) in [
+        ("named", "named"),
+        ("edge: endpt by exclusion_contour", "frozen::edge"),
+    ] {
+        for (expr, class) in [
+            ("x - x + 2", "compared"),
+            ("2 + 3*x - x*3 + x/10", "compared"),
+            ("x + 4 - x", "conflict"),
+            ("x", "unresolved"),
+        ] {
+            let study = INTERVAL.replace("ENTRY", entry).replace("EXPRESSION", expr);
+            let report = audit(&study, "");
+            let endpoint = &report.findings[id];
+            assert_eq!(
+                endpoint.disposition.class_key(),
+                class,
+                "{study}: {endpoint:?}"
+            );
+            if expr == "x - x + 2" {
+                assert_eq!(endpoint.measures["predicted"], "2");
+            }
+        }
+        let pole = INTERVAL
+            .replace("ENTRY", entry)
+            .replace("EXPRESSION", "x/x + 1");
+        let report = audit(&pole, "");
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+    }
+}

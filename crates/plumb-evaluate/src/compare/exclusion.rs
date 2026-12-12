@@ -218,7 +218,17 @@ impl<'a> Kernel<'a> {
                 ));
             }
         }
-        let prediction = self.predictions(ctx, run, model)?;
+        let mut prediction = self.predictions(ctx, run, model)?;
+        // Check the unsimplified expression first so exact cancellation cannot
+        // discharge an undefined branch or bypass an arm's domain guard.
+        if !prediction.vals[0].iv().is_point()
+            && self.p.audit_comparisons.contains(&self.cmp.name)
+            && let Model::Plan(plan) = model
+            && let Some(form) = consistency::AffineContour::read(ctx, self.cmp, run, *i, plan)
+            && let Some(bound) = form.range().intersection(&prediction.vals[0].iv())
+        {
+            prediction.vals[0] = Real::from_interval(bound);
+        }
         gate_gaussian_shifts(&prediction.shared, *i)?;
         let center = &prediction.vals[0];
         gate_gaussian_shifts(&run.shared, *i)?;

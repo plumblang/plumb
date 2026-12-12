@@ -877,6 +877,22 @@ struct Parameters {
 }
 
 impl Parameters {
+    fn polynomial_variables<'a>(&self, ctx: &Ctx<'_>) -> Option<Env<'a, MPoly>> {
+        let mut globals = Env::new();
+        for (name, value) in &self.fixed {
+            if let Some(value) = MPoly::lift(value) {
+                globals.insert(name.clone(), value);
+            }
+        }
+        let dims = self.names.len();
+        for (id, (name, &pi_pow)) in self.names.iter().zip(&self.pi_pow).enumerate() {
+            let id = u64::try_from(id).ok()?;
+            globals.insert(name.clone(), MPoly::var_pi(id, pi_pow));
+        }
+        ctx.fresh.set(dims as u64);
+        Some(globals)
+    }
+
     fn values<'a>(&'a self, domain: &'a [Interval]) -> impl Iterator<Item = (String, Real)> + 'a {
         self.fixed
             .clone()
@@ -1556,6 +1572,58 @@ impl<'a> Prediction<'a> {
                 .ok_or_else(|| "cannot scale prediction".into())
         });
         errors.finish(result)
+    }
+}
+
+pub(super) struct AffineContour {
+    parameters: Parameters,
+    constant: Q,
+    weights: Vec<Q>,
+}
+
+impl AffineContour {
+    pub(super) fn read(
+        ctx: &Ctx<'_>,
+        compare: &ResolvedCompare,
+        run: &ObsRun,
+        row: usize,
+        plan: &Plan<'_>,
+    ) -> Option<Self> {
+        let fresh = Ctx::new(ctx.program);
+        let one = UnitScale::one();
+        let ev = Ev::root(&fresh, None, &one);
+        let parameters = Parameters::read(compare, &ev, plan).ok()?;
+        if parameters.names.is_empty()
+            || parameters.values(&parameters.outer).any(|(name, value)| {
+                ctx.globals()
+                    .get(&name)
+                    .is_none_or(|v| v.iv() != value.iv())
+            })
+        {
+            return None;
+        }
+        let globals = parameters.polynomial_variables(&fresh)?;
+        let poly = Prediction::for_row(run, row, plan)
+            .ok()?
+            .evaluate(&fresh, &globals)
+            .ok()?;
+        if poly.1 != 0 && !poly.0.is_empty() {
+            return None;
+        }
+        let ids: Vec<_> = (0..parameters.names.len() as u64).collect();
+        let (constant, weights) = poly.affine_terms(&ids)?;
+        Some(Self {
+            parameters,
+            constant,
+            weights,
+        })
+    }
+
+    pub(super) fn range(&self) -> Interval {
+        self.weights.iter().zip(&self.parameters.outer).fold(
+            Interval::point(self.constant.clone()),
+            |sum, (w, domain)| sum.add(&domain.mul(&Interval::point(w.clone()))),
+        )
     }
 }
 
@@ -2326,24 +2394,8 @@ impl<'a> Joint<'a> {
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
         let ctx = Ctx::new(self.program).with_rows(self.rows.len());
-        let mut globals = Env::new();
-        for (name, value) in &self.parameters.fixed {
-            if let Some(value) = MPoly::lift(value) {
-                globals.insert(name.clone(), value);
-            }
-        }
+        let globals = self.parameters.polynomial_variables(&ctx)?;
         let dims = self.parameters.names.len();
-        for (id, (name, &pi_pow)) in self
-            .parameters
-            .names
-            .iter()
-            .zip(&self.parameters.pi_pow)
-            .enumerate()
-        {
-            let id = u64::try_from(id).ok()?;
-            globals.insert(name.clone(), MPoly::var_pi(id, pi_pow));
-        }
-        ctx.fresh.set(dims as u64);
         let mut residual = Vec::new();
         let mut columns = vec![Vec::new(); dims];
         for &i in rows {
