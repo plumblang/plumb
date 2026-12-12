@@ -578,6 +578,15 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(cli: Cli) -> Result<(), CliError> {
+    // An installer can replace the executable path while a check is running.
+    let writing_evidence = match &cli.command {
+        Commands::Check { options, .. } | Commands::Audit { options, .. } => options.out.is_some(),
+        Commands::Serve { worker: true } | Commands::Replay(_) => true,
+        _ => false,
+    };
+    if writing_evidence {
+        plumb::evidence::compiler_sha256().map_err(|e| (3, e.to_string()))?;
+    }
     match cli.command {
         Commands::Lsp => plumb::lsp::run_stdio()
             .map_err(|error| CliError::Message(3, error.to_string()))

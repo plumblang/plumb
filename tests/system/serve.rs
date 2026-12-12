@@ -15,6 +15,40 @@ struct Session {
     output: BufReader<ChildStdout>,
 }
 
+#[cfg(unix)]
+#[test]
+fn worker_keeps_its_own_digest_across_atomic_installation_before_the_first_check() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let installed = root.join("plumb");
+    fs::copy(env!("CARGO_BIN_EXE_plumb"), &installed).unwrap();
+    let (digest, _) = plumb::evidence::sha256_file(&installed).unwrap();
+    fs::write(
+        root.join("truth.plumb"),
+        "claim truth: 1 == 1 by exact_rational",
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let mut cmd = Command::new(&installed);
+    cmd.current_dir(root)
+        .env("PLUMB_CACHE_DIR", root.join("cache"));
+    let mut server = Session::start_command(cmd);
+    assert_eq!(server.call(1, "invalidate", json!({}))["exit_code"], 0);
+    fs::write(root.join("replacement"), "a different file").unwrap();
+    fs::rename(root.join("replacement"), &installed).unwrap();
+    let answer = server.call(
+        2,
+        "check",
+        json!({"target":"truth.plumb","out":"first","locked":true}),
+    );
+    assert_eq!(answer["exit_code"], 0, "{answer}");
+    let receipt = plumb::runner::load_receipt(&root.join("first/receipt.json")).unwrap();
+    assert_eq!(receipt.envelope.compiler_sha256, digest);
+    let replay = server.call(3, "replay", json!({"receipt":"first"}));
+    assert_eq!(replay["result"]["status"], "reproduced", "{replay}");
+    server.finish();
+}
+
 impl Session {
     fn start(root: &Path, cache: &Path) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_plumb"));

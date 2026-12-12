@@ -40,7 +40,8 @@ pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
     Ok(sha256_hex(&bytes))
 }
 
-pub(crate) fn compiler_sha256() -> Result<&'static str, EvidenceError> {
+/// Pin the running executable before a long-lived worker accepts requests.
+pub fn compiler_sha256() -> Result<&'static str, EvidenceError> {
     static DIGEST: OnceLock<String> = OnceLock::new();
     if let Some(digest) = DIGEST.get() {
         return Ok(digest);
