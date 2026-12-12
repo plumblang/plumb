@@ -181,6 +181,8 @@ def six_p_prediction_sigma = 230 Hz
 
 prediction six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_total +- six_p_prediction_sigma {
   assuming ontology.common_em_radius,
+      ontology.crema_2013_levels,
+      ontology.pachucki_2024_muonic_levels,
       ontology.electronic_hydrogen_levels,
       regime.six_p_hyperfine_centroid,
       stat.radius_marginal
