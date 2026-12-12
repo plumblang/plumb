@@ -8,12 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### CLI & Data Distribution
 
+- Select a named experiment with `--case`. Inspect its obligations with `requirements`, trace a decision with `why`, inspect a theory with `expand` and follow a symbol's dependencies with `impact`. The VS Code Study view exposes the same checks. Python and Julia clients call the installed CLI.
+- Use `library pack`, `library list` and `library add` to share offline studies. Supply an independently trusted archive digest with `--sha256`. Installing a library grants no scientific permissions. Review any local referee that relies on it before running `lock --review-libraries`.
+
 - Markdown reports group consecutive spectrum multipoles with the same unit and declared discrepancy. Each range shows its largest print rounding. The receipt retains every value and error allowance.
 - **On-demand verified standard-library data (`plumb data`):** raw `std/data/` files are no longer compiled into the `plumb` binary (~10 MB reduction). `.plumb` modules and `std/lock.json` stay embedded, while referenced data artifacts are fetched lazily on first use from `https://data.plumb-lang.sh/sha256/<hex>` (or comma-separated `https://` / `file://` mirrors in `PLUMB_DATA_MIRROR`), verified against both `byte_length` and `sha256` in the embedded lockfile, and cached atomically under `<PLUMB_CACHE_DIR>/sha256/<hex>`. Plaintext `http://` mirrors and integrity mismatches are hard errors.
 - **Offline mode & air-gap mirrors:** pass `--offline` (or set `PLUMB_OFFLINE=1`) on any command to forbid network sockets while still reading the local cache and `file://` mirrors; missing files report their exact paths, SHA-256 digests, and the `plumb data fetch` command to populate them. Use `plumb data fetch [--all | <module>...]`, `plumb data path`, and `plumb data clean` to prefetch, inspect, or clear cached data.
 
 ### Language
 
+- **Breaking syntax changes.** Declare free parameters with `param`. Use `theory … extends …`, an explicit `override` for each replacement, and `relax` for a dropped premise. Use `benchmark` for a published reference and `predict` for a theory response. Assumption kinds are `ontology`, `regime`, `numerical`, `calibration`, `statistical` and `mathematical`. Update modules together and review their locks.
+- A typed `?` reports its expected role, units and possible completions. A program with holes cannot produce evidence. Selected Greek symbols are accepted in mathematical identifiers. Only unambiguous exact rational and fixed Gaussian checks can omit `by`.
+- Declare physical coordinates on roles and map source labels explicitly. A shared spelling alone cannot identify a measured object or tie a local coordinate to a model parameter.
+- Calibrations and conditioning now follow inherited definitions, selectors, transformations, fit outputs and linked controls. A linked check that reuses a measurement for calibration can invalidate a tension score. ODE counterexamples must exclude the claim over the full certified numerical error range.
 - CAMB lensing checks now accept valid `PP` when the unused unlensed polarization tail crosses zero. A negative `PP`, a negative lensed auto-spectrum or a malformed column still fails the check.
 - CAMB bindings now require the massive neutrino degeneracy and physical density immediately after total `N_eff`. The solver assigns the remaining radiation to massless species. Fit-specific neutrino inputs now travel with the point in its receipt.
 - **`ode_enclosure` checker:** the checker that reads a certified ODE solution as `<premise>.<state>(t, p, ...)` is now named `ode_enclosure`, beside `ode_residual`, which certifies it. Claims must use `by ode_enclosure`; the previous name (`surrogate_certificate`) is no longer accepted.
@@ -28,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### Receipts
 
+- Inspect the empirical result, coverage, tested domain, predictive surplus and study admission separately. A study can reject a model on price even when its predictions agree with the observations. Proposed points require verification before they can serve as witnesses.
+- Receipts record exact interval endpoints, compiler identity and declared artifact provenance. Recheck old studies with the new compiler before comparing receipts. `compare` verifies whether the tests are comparable. `diff` separates scientific changes from policy and provenance. `replay` requires the original executable, locked inputs and supported offline checks.
 - **Theory shifts in `active_biases`:** a finding's `active_biases` now also lists each bounded shift a planned theory prediction carries (`predict <role> = <expr> shared <bounded> along <w>`) as `<theory>.shared.<bounded>`, after the observation's stages, for `bounded_gaussian`, `gaussian_ldlt`, `consistency_graph` and `exclusion_contour`. Because the entry names the theory, `plumb compare` refuses such a check against any receipt that does not carry the same shift on the same theory, including another candidate carrying the same bounded systematic. Joint audit findings keep their endpoints' biases in first-seen order.
 
 ## [0.3.0] - 2026-12-11
