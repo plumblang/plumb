@@ -92,6 +92,61 @@ fn result(report: &Report, class: &str) {
     }
 }
 
+#[test]
+fn a_rule_chain_cannot_rename_a_single_row_coordinate_by_position() {
+    let src = format!(
+        r#"{}
+role demo.base: m
+role demo.mid: m
+rule first: (demo.base) -> demo.mid {{ demo.mid(z) = base(z) }}
+rule second: (demo.mid) -> demo.length {{ demo.length(z) = mid(z) }}
+theory model {{ predict demo.base(z) = z * 1 m }}
+{CHECK}
+compare box_check: observed ~ model accept chi2 <= 1 by bounded_gaussian
+"#,
+        DATA.replace("length(z: epoch.redshift)", "length")
+    );
+    let rows = ["z=0.5", "z=3"];
+    let pass = run(&src, rows);
+    let conflict = run(&src.replace("z * 1 m", "z * 10 m"), rows);
+    result(&pass, "compared");
+    result(&conflict, "conflict");
+    for (report, class) in [(&pass, "compared"), (&conflict, "conflict")] {
+        let bounded = &report.findings["box_check"];
+        assert_eq!(bounded.disposition.class_key(), class, "{bounded:?}");
+    }
+    let forwarded = src.replace("demo.length(z) = mid(z)", "demo.length(a) = mid(a)");
+    result(
+        &run(
+            &forwarded.replace("mid(a)", "mid(z = 1 / a - 1)"),
+            ["a=2/3", "a=1/4"],
+        ),
+        "compared",
+    );
+    for source in [
+        src.clone(),
+        src.replace(" accept", " at z = 0.5 accept"),
+        forwarded.clone(),
+        forwarded.replace("mid(a)", "let z = a in mid(z)"),
+    ] {
+        let bad = run(&source, ["a=0.5", "a=3"]);
+        assert!(bad.diagnostics.is_empty(), "{:?}", bad.diagnostics);
+        for id in ["point", "joint", "box_check"] {
+            let f = &bad.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::AxisMismatch,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+}
+
 fn diagnostic(report: &Report, code: Code, detail: &str) {
     assert!(
         report
@@ -264,6 +319,18 @@ rule project: (D) -> demo.length {{
         )
     };
     result(&check(&src), "compared");
+    let distinct_binder = src.replace("z: E", "epoch_input: E").replace(
+        "demo.length(z) = D(z)",
+        "demo.length(epoch_input) = D(epoch_input)",
+    );
+    result(
+        &run_modules(
+            &distinct_binder,
+            ["epoch_input=0.5", "epoch_input=3"],
+            &[("distance_data", library), ("epoch", epoch)],
+        ),
+        "compared",
+    );
     for different in [
         src.replace("z: E", "z: epoch.redshift"),
         src.replace("epoch.redshift as E", "epoch.scale_factor as E"),

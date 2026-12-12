@@ -1700,7 +1700,7 @@ fn shape_of(ty: &Type) -> Option<ObservableShape> {
 #[derive(Debug, Clone)]
 enum Bind {
     Val(Dim),
-    Coordinate(String, Dim),
+    Coordinate(coordinates::Identity, Dim),
     Named(SignatureType),
     Row(String),
 }
@@ -2970,7 +2970,8 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let mut scope = Scope::in_theory(theory);
         for (binder, dim) in arm.binders.iter().zip(dimensions) {
-            scope.push(&binder.text, Bind::Val(dim));
+            let label = coordinates::Identity::Label(binder.text.clone());
+            scope.push(&binder.text, Bind::Coordinate(label, dim));
         }
         let want = self.p.roles.get(role).map_or(Dim::Any, |r| r.dim());
         self.expect_dim(
@@ -3010,7 +3011,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                     );
                     continue;
                 };
-                dims[unused.remove(at).0] = dim;
+                let (index, input) = unused.remove(at);
+                if self.p.roles[role].coordinates.is_empty()
+                    && arg.name.is_none()
+                    && let Some(coordinates::Identity::Label(source)) =
+                        coordinates::identity(&arg.value, scope)
+                    && source != input
+                {
+                    self.call_error(
+                        arg.value.span,
+                        format!("coordinate `{source}` cannot supply `{input}` of `{role}` by position. Declare the physical input roles or map the coordinate explicitly"),
+                    );
+                }
+                dims[index] = dim;
             }
             if unused.is_empty() {
                 self.coordinate_arm(role, dims.into_iter());

@@ -110,24 +110,30 @@ fn check_row(
     Ok(values)
 }
 
-fn coordinate_role(expr: &Expr, scope: &Scope<'_>) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Identity {
+    Role(String),
+    Label(String),
+}
+
+pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
     match &expr.kind {
         ExprKind::Name(path) => {
             if let Some(role) = path.role_ref() {
-                return Some(role.into());
+                return Some(Identity::Role(role.into()));
             }
             if !path.declaration
                 && let [name] = path.segments.as_slice()
-                && let Some(Bind::Coordinate(role, _)) = scope.local(&name.text)
+                && let Some(Bind::Coordinate(key, _)) = scope.local(&name.text)
             {
-                return Some(role.clone());
+                return Some(key.clone());
             }
             None
         }
-        ExprKind::Call { callee, .. } => callee.role_ref().map(str::to_string),
+        ExprKind::Call { callee, .. } => callee.role_ref().map(|role| Identity::Role(role.into())),
         ExprKind::If { yes, no, .. } => {
-            let yes = coordinate_role(yes, scope)?;
-            (coordinate_role(no, scope).as_ref() == Some(&yes)).then_some(yes)
+            let yes = identity(yes, scope)?;
+            (identity(no, scope).as_ref() == Some(&yes)).then_some(yes)
         }
         _ => None,
     }
@@ -182,7 +188,7 @@ impl<'p> Typer<'p, '_> {
                 .find(|c| c.name.text == binder.text)
                 .and_then(|c| self.p.roles.get(&c.role.dotted()))
                 .map_or(Bind::Val(Dim::Any), |input| {
-                    Bind::Coordinate(input.name.clone(), input.dim())
+                    Bind::Coordinate(Identity::Role(input.name.clone()), input.dim())
                 });
             scope.push(&binder.text, bind);
         }
@@ -246,11 +252,12 @@ impl<'p> Typer<'p, '_> {
             if arg.name.is_some() && literal(&arg.value) {
                 continue;
             }
-            let actual = coordinate_role(&arg.value, scope);
-            if actual.as_deref() != Some(&key) {
-                let got = actual.map_or("an untyped expression".into(), |key| {
-                    format!("role `{key}`")
-                });
+            let actual = identity(&arg.value, scope);
+            if !matches!(&actual, Some(Identity::Role(role)) if role == &key) {
+                let got = match actual {
+                    Some(Identity::Role(name)) => format!("role `{name}`"),
+                    _ => "an untyped expression".into(),
+                };
                 self.diags.push(error(
                     Code::RoleMismatch,
                     arg.value.span,
@@ -280,5 +287,5 @@ impl<'p> Typer<'p, '_> {
 }
 
 pub(super) fn alias(expr: &Expr, scope: &Scope<'_>, dim: &Dim) -> Option<Bind> {
-    coordinate_role(expr, scope).map(|name| Bind::Coordinate(name, dim.clone()))
+    identity(expr, scope).map(|key| Bind::Coordinate(key, dim.clone()))
 }
