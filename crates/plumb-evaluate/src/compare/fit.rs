@@ -723,7 +723,21 @@ impl Kernel<'_> {
         }
         self.gate_conditioning(&observed, &None)?;
         self.gate_covariate_masks(&observed, None)?;
-        gate_empirical_inputs(self.prog, self.cmp)?;
+        let program = self.prog;
+        let valid_view = |member: &str| {
+            crate::graph::empirical::fit_projections(program, f, Some(member)).is_empty()
+        };
+        // A missing uncertainty in one emission does not enter the GLS
+        // solution. Every view shares the same offset and observations.
+        let withheld = match gate_empirical_inputs(self.prog, self.cmp) {
+            Ok(()) => None,
+            Err(error @ Halt::Blocked(RefusalReason::UnspecifiedUncertainty, ..))
+                if f.emissions().any(|e| valid_view(&e.label.text)) =>
+            {
+                Some(error)
+            }
+            Err(error) => return Err(error),
+        };
         let ctx = self.comparison_context();
         let mut runs = Vec::new();
         for obs in &observed {
@@ -1220,6 +1234,11 @@ impl Kernel<'_> {
                     defect: &data.defect,
                 },
             )?;
+        }
+        if let Some(error) = withheld {
+            output.retain(|_, factor| !factor.view.is_empty() && valid_view(&factor.view));
+            self.measures.clear();
+            return Err(error);
         }
         Ok(verdict)
     }

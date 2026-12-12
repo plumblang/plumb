@@ -903,7 +903,7 @@ pub fn inherited_ledger<'a>(
     let mut ledger = AssumptionLedger::default();
     for finding in upstream {
         let id = &finding.obligation_id;
-        if factors.contains_key(id)
+        if program.resolved.fits.contains_key(id)
             && let Some(keys) = projections.get(id)
             && !keys.is_empty()
         {

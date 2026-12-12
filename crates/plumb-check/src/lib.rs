@@ -1228,9 +1228,30 @@ fn upstream_evidence<'a>(
     findings: &BTreeMap<String, Finding>,
 ) -> (AssumptionLedger, Option<(String, &'static str)>) {
     let mut blocker: Option<(String, &'static str)> = None;
+    let projections =
+        std::cell::LazyCell::new(|| plumb_evaluate::graph::upstreams(program, name, compare));
     let upstream = deps.into_iter().filter_map(|dep| {
         let previous = findings.get(dep);
         let state = match previous {
+            // Only a certified projection can be used independently of a
+            // refused sibling. A read of the complete fit still blocks.
+            Some(prev)
+                if matches!(
+                    prev.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::UnspecifiedUncertainty,
+                        ..
+                    }
+                ) && program.resolved.fits.contains_key(dep)
+                    && projections.get(dep).is_some_and(|keys| {
+                        !keys.is_empty()
+                            && keys.iter().all(|key| {
+                                key != dep && factors.get(key).is_some_and(|f| f.fit == *dep)
+                            })
+                    }) =>
+            {
+                None
+            }
             Some(prev) => upstream_state(&prev.disposition),
             None => Some("has not been evaluated"),
         };

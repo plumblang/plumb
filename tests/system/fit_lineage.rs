@@ -526,3 +526,54 @@ fn frozen_controls_distinguish_independent_agreement_from_conflict() {
             .contains("referee.reading")
     );
 }
+
+#[test]
+fn an_uncertain_emission_cannot_leak_into_a_valid_view_or_its_pin() {
+    let inputs = case(&format!(
+        r#"
+{NOISY_CALIBRATION}
+{FITS}
+artifact later_rows: Axes from "later.json"
+artifact later_design: CSV layout matrix from "later.csv" axes parameters, later_rows
+measurement later: lab.signal = 5 +- 1
+measurement additional: lab.signal = 4 +- 1
+fit clean: later ~ linear(later_design)
+  pin p from via_emit.direct
+  emit (result: lab.signal = q["p"])
+  by validated_gls
+fit bad: later ~ linear(later_design)
+  pin p from via_emit.shifted
+  emit (result: lab.signal = q["p"])
+  by validated_gls
+theory trial {{ predict lab.signal = 4 }}
+compare base: via_emit.plain ~ additional accept chi2 <= 9 by gaussian_ldlt
+compare reversed: additional ~ via_emit.plain accept chi2 <= 9 by gaussian_ldlt
+compare joint: via_emit ~ trial by gaussian_ldlt
+compare unavailable: via_emit.out ~ additional accept chi2 <= 9 by gaussian_ldlt
+compare unavailable_reversed: additional ~ via_emit.out accept chi2 <= 9 by gaussian_ldlt
+compare pinned: clean.result ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .with_artifact("later_rows", axis("later"))
+    .with_artifact("later_design", b"1\n".to_vec())
+    .check();
+    assert!(
+        inputs.diagnostics().is_empty(),
+        "{:?}",
+        inputs.diagnostics()
+    );
+    let blocked = inputs.assert_blocked("via_emit", RefusalReason::UnspecifiedUncertainty);
+    assert!(!blocked.measures.contains_key("chi2_min.lo"));
+    for key in ["joint", "bad", "unavailable", "unavailable_reversed"] {
+        inputs.assert_blocked_by(key, RefusalReason::BlockedByUpstream, "via_emit");
+    }
+    for key in ["via_emit", "via_emit.shifted", "via_emit.out", "bad.result"] {
+        assert!(!inputs.report.emitted.contains_key(key));
+    }
+    for key in ["base", "reversed", "pinned"] {
+        inputs.assert_class(key, "compared");
+        assert!(!inputs.finding(key).assumptions.contains("stat.fit"));
+    }
+    inputs.assert_measure("pinned", "chi2.lo", rat(1, 2));
+    inputs.assert_measure("pinned", "chi2.hi", rat(1, 2));
+}

@@ -1436,7 +1436,7 @@ pub fn compare_upstreams(
 }
 
 /// Schedule the fit once, but remember which projections supply the evidence.
-pub(super) fn upstreams(
+pub fn upstreams(
     program: &ElaboratedProgram,
     obligation: &str,
     compare: Option<&ResolvedCompare>,

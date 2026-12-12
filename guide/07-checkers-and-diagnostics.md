@@ -244,6 +244,11 @@ or use a [fixed reference](05-composition-and-ladders.md) if the question
 explicitly conditions on its centre. That choice remains in the assumptions
 of each affected output.
 
+If only one emission omits this uncertainty, the complete fit and all views
+that include the emission are withheld. A separately certified view can
+still be compared or pinned when it uses only unaffected outputs. An
+uncertain offset affects every output.
+
 A linear fit reports a certified interval for the minimum chi-square and its
 degrees of freedom. With zero Gaussianity defect, the `qhat` receipt measures
 and `q["axis_id"]` in acceptance conditions use the same Gaussian-marginalized
