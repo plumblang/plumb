@@ -2833,3 +2833,92 @@ scope referee {
         assert_eq!(summary.status, AuditStatus::Incomplete, "{extra}");
     }
 }
+
+const REPLACED_BOUND: &str = r#"
+role lab.signal
+assumption reg.verified : regime
+theory root {
+  param cap in [0, 1]
+  param x in [0, 5]
+  where x <= root.cap
+}
+theory base extends root {
+  override def cap = 1
+  predict lab.signal = x assuming reg.verified
+}
+inference obs : lab.signal = 3 +- 0.1 { conditioned on fit_tag requires reg.verified }
+measurement raw : lab.signal = 7 +- 0.1 { supersedes obs when not reg.verified }
+scope referee {
+  baseline base
+  limit price <= 1
+  check test: obs accept chi2 <= 1 when raw accept chi2 <= 1
+}
+"#;
+
+#[test]
+fn replacing_a_qualified_constraint_member_withdraws_inherited_evidence() {
+    for referee in [
+        REPLACED_BOUND.to_owned(),
+        REPLACED_BOUND.replace("root.cap", "cap"),
+        format!(
+            "def ceiling() = root.cap\n{}",
+            REPLACED_BOUND.replace("root.cap", "ceiling()")
+        ),
+    ] {
+        for replacement in ["def cap = 3", "param cap in [3, 3]"] {
+            let candidate = format!(
+                "import referee (base as source)\ntheory proposal extends source {{ override {replacement} }}"
+            );
+            let report = audit(&candidate, &referee);
+            let finding = &report.findings["referee::test"];
+            assert_eq!(finding.observed[0].name, "raw", "{replacement}");
+            assert_eq!(finding.disposition.class_key(), "conflict");
+            assert_eq!(finding.measures["chi2_min.lo"], "1600");
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.complexity.dropped_assumptions, 1);
+            assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+
+            let no_route = referee.replace(" when raw accept chi2 <= 1", "").replace(
+                "measurement raw : lab.signal = 7 +- 0.1 { supersedes obs when not reg.verified }",
+                "",
+            );
+            let withheld = audit(&candidate, &no_route);
+            blocked(&withheld, "referee::test", "reg.verified");
+        }
+    }
+
+    let permitted = audit(
+        "import referee\ntheory proposal extends base { override def cap = 3 assume reg.verified }",
+        &REPLACED_BOUND.replace("baseline base", "baseline base allow reg.verified"),
+    );
+    let finding = &permitted.findings["referee::test"];
+    assert_eq!(finding.observed[0].name, "obs");
+    assert_eq!(finding.disposition.class_key(), "compared");
+    assert_eq!(finding.measures["chi2"], "0");
+    assert_eq!(
+        permitted.audit_summary.unwrap().study_admission.status,
+        AdmissionStatus::WithinLimits
+    );
+}
+
+#[test]
+fn replaced_qualified_parameters_follow_the_active_definition_dependencies() {
+    let source = REPLACED_BOUND.replace(
+        "override def cap = 1",
+        "def limit_value = 1 override def cap = limit_value",
+    );
+    let changed = audit(
+        "import referee\ntheory proposal extends base { override def limit_value = 3 }",
+        &source,
+    );
+    let finding = &changed.findings["referee::test"];
+    assert_eq!(finding.observed[0].name, "raw");
+    assert_eq!(finding.disposition.class_key(), "conflict");
+    let unchanged = audit(
+        "import referee\ntheory proposal extends base { def other = 3 }",
+        &source,
+    );
+    let finding = &unchanged.findings["referee::test"];
+    assert_eq!(finding.observed[0].name, "obs");
+    assert_eq!(finding.measures["chi2_min.lo"], "400");
+}

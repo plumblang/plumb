@@ -276,7 +276,7 @@ fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory])
         let (child, parent) = (edge[0], edge[1]);
         let roots = constraint_roots(parent);
         let mut names = BTreeSet::new();
-        member_references(&program.resolved, parent, roots, |_, name, _| {
+        member_references(&program.resolved, parent, roots, |name, _| {
             names.insert(name);
         });
         names
@@ -507,7 +507,7 @@ fn member_references<'p>(
     p: &'p ResolvedProgram,
     active: &'p ResolvedTheory,
     mut todo: Vec<MemberExpression<'p>>,
-    mut visit: impl FnMut(&'p ResolvedTheory, &'p str, bool),
+    mut visit: impl FnMut(&'p str, bool),
 ) {
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
@@ -524,46 +524,55 @@ fn member_references<'p>(
                     [owner, name] => p.theories.get(&owner.text).map(|t| (t, name.text.as_str())),
                     _ => None,
                 };
-                if !matches!(usage, NameUse::FoldShape | NameUse::FoldSource)
-                    && let Some((owner, name)) = member
-                {
-                    let is_parameter = p.reads_parameter(owner, name, call);
-                    if owner.name == active.name
-                        || (is_parameter && p.supplies_parameter(active, owner, name))
-                    {
-                        visit(owner, name, call);
-                    }
-                }
                 let lex = Lexical {
                     theory,
                     owner: None,
                 };
-                let (owner, body, guard, params): (_, _, _, &[Param]) =
-                    match resolve(p, lex, path, usage) {
-                        Some(Target::Node(Node::TheoryDef(owner, name))) => {
-                            let owner = &p.theories[&owner];
-                            let def = &owner.defs[&name];
-                            (Some(owner), &def.body, def.guard.as_ref(), &def.params)
+                let mut target = resolve(p, lex, path, usage);
+                if !matches!(usage, NameUse::FoldShape | NameUse::FoldSource)
+                    && let Some((owner, name)) = member
+                {
+                    if owner.name == active.name {
+                        visit(name, call);
+                    } else if p.reads_parameter(owner, name, call)
+                        && p.theory_chain_contains(active, owner)
+                    {
+                        // An ancestor parameter reads the active instance, even after it
+                        // becomes a definition. Follow its body and guard on that instance.
+                        visit(name, false);
+                        if active.defs.contains_key(name) {
+                            target = Some(Target::Node(Node::TheoryDef(
+                                active.name.clone(),
+                                name.into(),
+                            )));
                         }
-                        Some(Target::Node(Node::Def(name))) => {
-                            let def = &p.defs[&name].def;
-                            (None, &def.body, def.guard.as_ref(), &def.params)
-                        }
-                        Some(Target::Node(Node::Convention(name))) if !call => {
-                            (None, &p.conventions[&name].value, None, &[])
-                        }
-                        Some(Target::InlineTable(name, column))
-                            if visited_tables.insert((name, column)) =>
-                        {
-                            todo.extend(
-                                p.tables[name]
-                                    .cells(column)
-                                    .map(|cell| (None, cell, Vec::new())),
-                            );
-                            return;
-                        }
-                        _ => return,
-                    };
+                    }
+                }
+                let (owner, body, guard, params): (_, _, _, &[Param]) = match target {
+                    Some(Target::Node(Node::TheoryDef(owner, name))) => {
+                        let owner = &p.theories[&owner];
+                        let def = &owner.defs[&name];
+                        (Some(owner), &def.body, def.guard.as_ref(), &def.params)
+                    }
+                    Some(Target::Node(Node::Def(name))) => {
+                        let def = &p.defs[&name].def;
+                        (None, &def.body, def.guard.as_ref(), &def.params)
+                    }
+                    Some(Target::Node(Node::Convention(name))) if !call => {
+                        (None, &p.conventions[&name].value, None, &[])
+                    }
+                    Some(Target::InlineTable(name, column))
+                        if visited_tables.insert((name, column)) =>
+                    {
+                        todo.extend(
+                            p.tables[name]
+                                .cells(column)
+                                .map(|cell| (None, cell, Vec::new())),
+                        );
+                        return;
+                    }
+                    _ => return,
+                };
                 // Specialized copies of one definition share its spans.
                 if visited.insert((owner.map(|t| t.name.as_str()), std::ptr::from_ref(body))) {
                     let params: Vec<_> = params.iter().map(|p| p.name.text.as_str()).collect();
@@ -615,8 +624,8 @@ fn predicate_parameters<'p>(
     roots: Vec<MemberExpression<'p>>,
 ) -> BTreeSet<&'p str> {
     let mut read = BTreeSet::new();
-    member_references(p, theory, roots, |owner, name, call| {
-        if p.reads_parameter(owner, name, call) {
+    member_references(p, theory, roots, |name, call| {
+        if p.reads_parameter(theory, name, call) {
             read.insert(name);
         }
     });
@@ -1081,11 +1090,8 @@ impl<'p> Plan<'p> {
                 .arms
                 .iter()
                 .flat_map(|arm| self.arm_roots(Some(theory), arm));
-            member_references(self.p, theory, roots.collect(), |owner, name, call| {
-                let reads_member = owner.name == theory.name
-                    || (self.p.reads_parameter(owner, name, call)
-                        && self.p.reads_parameter(theory, name, false));
-                if !member && reads_member && checked.insert(name) {
+            member_references(self.p, theory, roots.collect(), |name, _| {
+                if !member && checked.insert(name) {
                     member = changed(name);
                 }
             });
@@ -1234,8 +1240,8 @@ impl<'p> Plan<'p> {
             })
             .collect();
         let mut read = BTreeSet::new();
-        member_references(self.p, theory, roots, |owner, name, call| {
-            if self.p.reads_parameter(owner, name, call) {
+        member_references(self.p, theory, roots, |name, call| {
+            if self.p.reads_parameter(theory, name, call) {
                 read.insert(name);
             }
         });
@@ -1283,8 +1289,8 @@ impl<'p> Plan<'p> {
                 .collect();
             roots.push((lexical, &producer.arm.body, locals));
         }
-        member_references(self.p, theory, roots, |owner, name, call| {
-            if self.p.reads_parameter(owner, name, call) {
+        member_references(self.p, theory, roots, |name, call| {
+            if self.p.reads_parameter(theory, name, call) {
                 read.insert(name);
             }
         });
