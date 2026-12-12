@@ -1085,8 +1085,14 @@ claim permuted: forall p in [0.1,0.2], forall q in [0.8,0.9],
         expect(&report, name, "conditional_result");
     }
     let value = &report.findings["right"].measures;
-    assert_eq!(value["value.lo"], "79999999/100000000");
-    assert_eq!(value["value.hi"], "90000001/100000000");
+    assert_eq!(
+        value["value"].as_interval().unwrap().lo,
+        "79999999/100000000"
+    );
+    assert_eq!(
+        value["value"].as_interval().unwrap().hi,
+        "90000001/100000000"
+    );
     for name in ["wrong", "mixed_wrong"] {
         expect(&report, name, "conflict");
     }
@@ -1334,8 +1340,8 @@ claim across: forall p in [0.5,1.5], numeric.knots.y(p,0) < 1 by ode_enclosure
         expect(&report, name, "conditional_result");
     }
     let value = &report.findings["right"].measures;
-    assert_eq!(value["value.lo"], "-1/10");
-    assert_eq!(value["value.hi"], "3/10");
+    assert_eq!(value["value"].as_interval().unwrap().lo, "-1/10");
+    assert_eq!(value["value"].as_interval().unwrap().hi, "3/10");
     for name in ["wrong", "wrong_knot"] {
         expect(&report, name, "conflict");
     }
