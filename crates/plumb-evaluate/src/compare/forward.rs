@@ -3074,23 +3074,16 @@ impl<'a> Kernel<'a> {
         }
         // An `at` value can still supply an arm coordinate after the theory fixes its namesake.
         if let Some(theory) = plan.theory
-            && let Some(name) = at.keys().copied().find(|&name| {
-                !at_binders.contains(name)
-                    && theory.defs.contains_key(name)
-                    && self
-                        .p
-                        .theory_chain(theory)
-                        .iter()
-                        .any(|t| self.p.reads_parameter(t, name, false))
-            })
+            && let Some(detail) = at
+                .keys()
+                .copied()
+                .filter(|name| !at_binders.contains(name))
+                .find_map(|name| crate::roles::replaced_binding(self.p, theory, name))
         {
             return Err(Halt::Blocked(
                 RefusalReason::IncompatibleConditioning,
                 None,
-                format!(
-                    "`at {name}` binds no parameter: `{}` replaces `{name}` with a definition",
-                    theory.name
-                ),
+                detail,
             ));
         }
         Ok(())

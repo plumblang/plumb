@@ -5138,6 +5138,16 @@ struct LoweredGoal<'a> {
 
 impl<'a> Checker<'a> {
     fn run(&self, measures: &mut Measures) -> Disposition {
+        for judge in &self.claim.judges {
+            if let Judge::At(bindings) = &judge.node
+                && let Some(theory) = self.program.claim_theory(&self.claim.goal)
+                && let Some(detail) = bindings.iter().find_map(|binding| {
+                    crate::roles::replaced_binding(self.program, theory, &binding.name.text)
+                })
+            {
+                return blocked(RefusalReason::IncompatibleConditioning, &detail);
+            }
+        }
         let method = self.claim.method.name.text.as_str();
         if method == "ode_enclosure" {
             return self.ode_enclosure(measures);

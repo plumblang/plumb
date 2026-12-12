@@ -2301,6 +2301,37 @@ compare graph : observed ~ model at knob = 4 accept chi2 <= 1 by consistency_gra
 }
 
 #[test]
+fn claims_cannot_certify_or_refute_a_point_the_theory_no_longer_accepts() {
+    for (base, parent) in [
+        ("theory prior { param knob in [0,4] }", "extends prior {"),
+        ("mixin prior { param knob in [0,4] }", "{ include prior"),
+    ] {
+        let report = checked(
+            &format!(
+                r#"
+{base}
+theory calibrated {parent} override def knob = 0 def level = knob }}
+theory model extends calibrated {{}}
+theory free extends calibrated {{ override param knob in [0,4] }}
+claim obsolete_pass : model.level == 0 at knob = 4 by exact_symbolic
+claim obsolete_fail : model.level == 4 at knob = 4 by exact_symbolic
+claim fixed_pass : model.level == 0 by exact_symbolic
+claim fixed_fail : model.level == 4 by exact_symbolic
+claim live : free.level == 4 at knob = 4 by exact_symbolic
+"#
+            ),
+            &MemoryStore::default(),
+        );
+        for id in ["obsolete_pass", "obsolete_fail"] {
+            refusal(&report, id, RefusalReason::IncompatibleConditioning);
+        }
+        class(&report, "fixed_pass", "conditional_result");
+        class(&report, "fixed_fail", "conflict");
+        class(&report, "live", "conditional_result");
+    }
+}
+
+#[test]
 fn bare_claim_bindings_require_an_owner_and_follow_ancestor_helpers() {
     let source = r#"
 theory calibration {

@@ -247,6 +247,27 @@ fn member_changed(
         && !parameter_narrowed(program, parameter(theory, name), parameter(ancestor, name))
 }
 
+pub(crate) fn replaced_binding(
+    p: &ResolvedProgram,
+    theory: &ResolvedTheory,
+    name: &str,
+) -> Option<String> {
+    (theory.defs.contains_key(name)
+        && p.theory_chain(theory).iter().any(|level| {
+            p.reads_parameter(level, name, false)
+                || level
+                    .overridden_mixin_members
+                    .get(name)
+                    .is_some_and(|member| member.parameter.is_some())
+        }))
+    .then(|| {
+        format!(
+            "`at {name}` binds no parameter because `{}` replaces `{name}` with a definition",
+            theory.name
+        )
+    })
+}
+
 fn same_origin(p: &ResolvedProgram, a: &ResolvedTheory, b: &ResolvedTheory, name: &str) -> bool {
     let origin = |t: &ResolvedTheory| t.origins.get(name).map(|key| symbol_id(p, key));
     origin(a) == origin(b)
