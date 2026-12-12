@@ -46,6 +46,24 @@ pub(super) fn emission(
     normalized.affine_terms(&ids)
 }
 
+fn located_parameters<'a>(
+    p: &ResolvedProgram,
+    params: &'a [AxesItem],
+) -> Result<Vec<(usize, &'a AxesItem)>, (&'a AxesItem, String)> {
+    let mut located = Vec::new();
+    for (index, row) in params.iter().enumerate() {
+        if row.typed_coordinates().is_none() {
+            let values = plumb_syntax::coordinates::parse(&p.units, &row.coordinate, &[])
+                .map_err(|detail| (row, detail))?;
+            if values.is_empty() {
+                continue;
+            }
+        }
+        located.push((index, row));
+    }
+    Ok(located)
+}
+
 pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     if prog.resolved.fits.is_empty() {
@@ -55,9 +73,8 @@ pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
     for (name, f) in &prog.resolved.fits {
         let f = &f.decl;
         let ctx = Ctx::new(prog);
-        if let Err((span, message)) =
-            declared_limits(&ctx, f, parameters(prog, f).unwrap_or_default())
-        {
+        let params = parameters(prog, f);
+        if let Err((span, message)) = declared_limits(&ctx, f, params.unwrap_or_default()) {
             diags.push(Diagnostic::syntax_error(
                 Code::InvalidFitBound,
                 span,
@@ -65,8 +82,30 @@ pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
                 Code::InvalidFitBound.explanation(),
             ));
         }
-        let Some(params) = parameters(prog, f) else {
+        let Some(params) = params else {
             continue;
+        };
+        let p = &prog.resolved;
+        let located = match located_parameters(p, params) {
+            Ok(rows) => rows,
+            Err((row, detail)) => {
+                // Declared coordinate signatures already report failures on the manifest.
+                let key = p.artifacts[&f.model.dotted()].axes[0].dotted();
+                let axis = p.artifacts.get(&key);
+                if axis.is_some_and(|a| !a.coordinates().is_empty())
+                    || p.axis_item_role(row)
+                        .is_ok_and(|r| !p.roles[r].coordinates.is_empty())
+                {
+                    continue;
+                }
+                diags.push(Diagnostic::syntax_error(
+                    Code::RoleMismatch,
+                    axis.map_or(f.model.span, |a| a.name_span),
+                    format!("fit parameter `{}` of `{key}`: {detail}", row.id),
+                    "give each coordinate once, with a number and a valid unit if needed",
+                ));
+                continue;
+            }
         };
         for e in f.emissions() {
             let Some((_, weights)) = emission(prog, f, e, params) else {
@@ -78,19 +117,14 @@ pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
                 ));
                 continue;
             };
-            let p = &prog.resolved;
             if !p.roles[&e.role.dotted()].coordinates.is_empty() {
                 continue;
             }
             // Only nonzero coefficients locate an unsigned emission. A cancelled
             // term or an unused let binding must not move a fitted measurement.
-            let mut locations = params.iter().zip(weights).filter_map(|(row, weight)| {
-                (!weight.is_zero()
-                    && (row.typed_coordinates().is_some()
-                        || plumb_syntax::coordinates::parse(&p.units, &row.coordinate, &[])
-                            .is_ok_and(|v| !v.is_empty())))
-                .then_some(row)
-            });
+            let mut locations = located
+                .iter()
+                .filter_map(|&(index, row)| (!weights[index].is_zero()).then_some(row));
             if let Some(first) = locations.next() {
                 if locations.all(|other| p.same_physical_coordinates(Some(first), Some(other))) {
                     projections
