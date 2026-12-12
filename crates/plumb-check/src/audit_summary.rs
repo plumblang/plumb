@@ -27,7 +27,8 @@ use plumb_evaluate::roles::{
     surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
 };
 use plumb_syntax::ast::{
-    BinOp, Binding, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
+    BinOp, Binding, Expr, ExprKind, Ident, Judge, Method, Path, ScopeEntry, ScopePolicy, UnOp,
+    expression_names,
 };
 use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, symbol_id,
@@ -727,13 +728,6 @@ fn record_q_dmap_cores(
     }
 }
 
-fn scope_blocks(scope: &ResolvedScope) -> impl Iterator<Item = String> {
-    scope.entries.iter().filter_map(|entry| match &entry.node {
-        ScopeEntry::AuditBlock { name, .. } => Some(scope.block_id(&name.text)),
-        _ => None,
-    })
-}
-
 // Decide which comparisons test the candidate before replacing its model in any replay.
 // One named comparison can be required by more than one linked scope.
 struct SelectedComparisons<'a> {
@@ -743,18 +737,26 @@ struct SelectedComparisons<'a> {
 }
 
 impl<'a> SelectedComparisons<'a> {
+    fn entry(
+        audit: &Audit<'_>,
+        p: &'a ResolvedProgram,
+        scope: &ResolvedScope,
+        entry: &ScopeEntry,
+    ) -> Option<&'a ResolvedCompare> {
+        let compare = p.compares.get(&scope.obligation_id(entry)?)?;
+        audit.selects(p, compare).then_some(compare)
+    }
+
     fn new(audit: &Audit<'_>, p: &'a ResolvedProgram, routed: &'a Routed) -> Self {
         let mut effective = BTreeMap::new();
         let mut by_scope = BTreeMap::new();
         for scope in p.active_scopes() {
             let mut ids = Vec::new();
             for entry in &scope.entries {
-                if let Some(id) = scope.obligation_id(&entry.node)
-                    && let Some(compare) = p.compares.get(&id)
-                    && audit.selects(p, compare)
-                {
-                    ids.push(compare.name.as_str());
-                    effective.insert(compare.name.as_str(), block(p, routed, &id));
+                if let Some(compare) = Self::entry(audit, p, scope, &entry.node) {
+                    let id = compare.name.as_str();
+                    ids.push(id);
+                    effective.insert(id, block(p, routed, id));
                 }
             }
             by_scope.insert(scope.name.as_str(), ids);
@@ -768,6 +770,51 @@ impl<'a> SelectedComparisons<'a> {
 
     fn in_scope(&self, scope: &ResolvedScope) -> impl Iterator<Item = &'a str> {
         self.by_scope[scope.name.as_str()].iter().copied()
+    }
+
+    fn unlinked(
+        audit: &Audit<'_>,
+        p: &'a ResolvedProgram,
+        scope: &ResolvedScope,
+        entry: &plumb_syntax::span::Spanned<ScopeEntry>,
+    ) -> Option<ResolvedCompare> {
+        let ScopeEntry::AuditBlock {
+            name,
+            observed,
+            accept,
+            ..
+        } = &entry.node
+        else {
+            return Self::entry(audit, p, scope, &entry.node).cloned();
+        };
+        // Direct blocks outside the active scopes have no instantiated comparison. Build
+        // only the reader plan, without borrowing another check's model, bindings or rows.
+        let span = entry.span;
+        Some(ResolvedCompare {
+            name: scope.block_id(&name.text),
+            scope_alpha: None,
+            observed: observed.clone(),
+            model: Expr {
+                kind: ExprKind::Name(Path::named(audit.theory, span)),
+                span,
+            },
+            method: Method {
+                name: Ident {
+                    text: if accept.is_empty() {
+                        "exclusion_contour"
+                    } else {
+                        "consistency_graph"
+                    }
+                    .into(),
+                    span,
+                },
+                arg: None,
+                span,
+            },
+            judges: Vec::new(),
+            span,
+            name_span: name.span,
+        })
     }
 }
 
@@ -1345,25 +1392,26 @@ pub(super) fn summarize(
     // A knob mentioned here but cancelled algebraically still counts as unused.
     if unused.iter().any(|name| !mentioned.contains(*name))
         && baselines().any(|base| common_ancestor(base).is_some())
-        && let Some(template) = p
-            .active_scopes()
-            .flat_map(scope_blocks)
-            .find_map(|id| p.compares.get(&id))
+        && !selected.effective.is_empty()
     {
-        let active = p.scope_closure(audit.scope);
-        for other in p.scopes.values().filter(|other| {
-            !active.contains(other.name.as_str()) && !p.candidate_files.contains(&other.span.file)
+        let active: BTreeSet<_> = p.active_scopes().map(|s| symbol_id(p, &s.name)).collect();
+        'scopes: for other in p.scopes.values().filter(|other| {
+            let id = symbol_id(p, &other.name);
+            !active.contains(&id)
+                && p.referee_symbols.contains(&id)
+                && !p.candidate_files.contains(&other.span.file)
         }) {
             for entry in &other.entries {
-                let ScopeEntry::AuditBlock { observed, .. } = &entry.node else {
+                let Some(mut compare) = SelectedComparisons::unlinked(audit, p, other, entry)
+                else {
                     continue;
                 };
-                for path in observed {
+                for path in std::mem::take(&mut compare.observed) {
                     if unused.iter().all(|n| mentioned.contains(*n)) {
-                        break;
+                        break 'scopes;
                     }
-                    let mut compare = template.clone();
-                    compare.observed = vec![path.clone()];
+                    compare.observed.clear();
+                    compare.observed.push(path);
                     if let Some(Ok(plan)) = compare_plan(p, Some(program), &compare) {
                         let reads = Reads::for_observation(
                             program,

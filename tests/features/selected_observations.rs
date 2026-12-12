@@ -271,3 +271,101 @@ scope frozen {
         assert_eq!(summary.complexity.dropped_assumptions, dropped);
     }
 }
+
+#[test]
+fn an_unlinked_reader_prevents_unused_without_adding_local_evidence() {
+    let source = r#"
+role first
+role second
+measurement a: first = 0 +- 1
+measurement b: second = 60 +- 1
+theory reference { predict first = 0 }
+theory proposal extends reference { x in [0,8] predict second = x }
+theory control { predict second = 60 }
+compare here: a ~ proposal accept chi2 <= 1 by consistency_graph
+compare there: b ~ proposal accept chi2 <= 1 by consistency_graph
+compare extra: b ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { baseline reference check here }
+scope other { baseline reference check there }
+"#;
+    for active in ["check here", "check local: a accept chi2 <= 1"] {
+        for other in ["check there", "check distant: b accept chi2 <= 1"] {
+            let library = source
+                .replace("check here", active)
+                .replace("check there", other);
+            for (prediction, unused) in [("x", false), ("x - x", true), ("0", true)] {
+                let library = library.replace("second = x", &format!("second = {prediction}"));
+                let report = audit(&library, "", None);
+                assert_eq!(report.findings.len(), 1);
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+                assert_eq!(summary.tested_domain.unprobed, ["x"]);
+                assert_eq!(summary.unused_parameters.is_empty(), !unused, "{library}");
+                assert_eq!(
+                    summary.predictive_surplus.status,
+                    SurplusStatus::NoActiveReaders
+                );
+            }
+            let conflict = library.replace("first = 0 +-", "first = 6 +-");
+            let summary = audit(&conflict, "", None).audit_summary.unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+            assert!(summary.unused_parameters.is_empty());
+        }
+    }
+    // A control or a comparison outside all scopes has no authority to supply a use.
+    for other in ["check extra", ""] {
+        let summary = audit(&source.replace("check there", other), "", None)
+            .audit_summary
+            .unwrap();
+        assert_eq!(summary.unused_parameters, ["x"]);
+    }
+    let cancelled = source.replace(
+        "predict second = x",
+        "predict first = x - x predict second = x",
+    );
+    assert_eq!(
+        audit(&cancelled, "", None)
+            .audit_summary
+            .unwrap()
+            .unused_parameters,
+        ["x"]
+    );
+}
+
+#[test]
+fn a_candidate_import_cannot_add_a_scope_to_the_frozen_reader_inventory() {
+    let library = r#"
+role first
+role second
+measurement a: first = 0 +- 1
+measurement b: second = 6 +- 1
+theory reference { predict first = 0 }
+theory proposal extends reference { x in [0,8] predict second = x }
+scope frozen { baseline reference check local: a accept chi2 <= 1 }
+"#;
+    for check in ["check there", "check distant: b accept chi2 <= 1"] {
+        let extra = format!(
+            "import std.referee\ncompare there: b ~ proposal accept chi2 <= 1 by consistency_graph\nscope other {{ {check} }}"
+        );
+        let report = audit_with_modules_and_fixed(
+            &[SourceFile::new("candidate.plumb", "import std.extra")],
+            &BTreeMap::from([
+                (
+                    "std.referee".into(),
+                    SourceFile::with_id(FileId(1), "referee.plumb", library),
+                ),
+                (
+                    "std.extra".into(),
+                    SourceFile::with_id(FileId(2), "extra.plumb", extra),
+                ),
+            ]),
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            None,
+            None,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(report.audit_summary.unwrap().unused_parameters, ["x"]);
+    }
+}
