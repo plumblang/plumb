@@ -65,7 +65,7 @@ impl<'p> Inputs<'p> {
                     data.terminal(target, step.usage.column(), step.counts);
                     inputs.tables.extend(data.out.leaves.into_keys());
                     if !declaring {
-                        todo.extend(children(p, Some(program), target, false));
+                        todo.extend(children(p, Some(program), &step, false));
                     }
                     continue;
                 }
@@ -77,7 +77,7 @@ impl<'p> Inputs<'p> {
                 }
                 _ => {}
             }
-            if let Some(key) = node_key(p, target)
+            if let Some(key) = node_key(p, &step)
                 && seen.insert(key)
             {
                 if let Some((id, name)) = fixed_origin(program, target, |id| match purpose {
@@ -87,7 +87,7 @@ impl<'p> Inputs<'p> {
                 }) {
                     inputs.scalars.insert(id, name);
                 }
-                todo.extend(children(p, Some(program), target, true));
+                todo.extend(children(p, Some(program), &step, true));
             }
         }
         inputs
@@ -539,7 +539,7 @@ fn reported_inputs(
     let mut steps = children(
         p,
         Some(program),
-        &Target::Node(Node::Observable(name.into())),
+        &Step::direct(Target::Node(Node::Observable(name.into()))),
         true,
     );
     steps.retain(|step| {

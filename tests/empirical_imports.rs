@@ -54,17 +54,21 @@ fn finding(mut report: Report, name: &str) -> Finding {
     report.findings.remove(name).unwrap()
 }
 
-fn refused(f: &Finding, expected: RefusalReason) {
+fn blocked_without_score(f: &Finding, expected: RefusalReason) {
     assert!(
         matches!(&f.disposition, Disposition::Blocked { reason, .. } if *reason == expected),
         "{f:?}"
     );
-    assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
-    assert!(f.assumptions.contains("stat.fit"), "{f:?}");
     assert!(
         !f.measures.keys().any(|key| key.starts_with("chi2")),
         "{f:?}"
     );
+}
+
+fn refused(f: &Finding, expected: RefusalReason) {
+    blocked_without_score(f, expected);
+    assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+    assert!(f.assumptions.contains("stat.fit"), "{f:?}");
 }
 
 fn check(library: &str, imports: &str, prediction: &str) -> Finding {
@@ -428,6 +432,205 @@ compare graph: raw ~ model accept chi2 <= 1 by consistency_graph"
                     }
                 }
             }
+        }
+    }
+}
+
+fn nested_inputs(
+    gains: (&str, &str, &str),
+    pick: &str,
+    prediction: &str,
+    own: bool,
+) -> (SourceFile, BTreeMap<String, SourceFile>) {
+    let (base, side, model) = gains;
+    let sensor = format!(
+        r#"
+role lab.signal
+assumption stat.hold: statistical "Treat the reported value as fixed."
+def reading = 7
+measurement anchor: lab.signal = reading +- 1
+def nominal = reading fixed from anchor assuming stat.hold
+theory root {{ param gain in [0,9] def helper = gain }}
+def relay() = root.helper
+theory base extends root {{ override def gain = {base} def extract = relay() }}
+theory live extends base {{}}
+theory side extends base {{
+  override def gain = {side}
+  override def extract = nominal
+  def pick = {pick}
+}}
+theory model extends live {{
+  override def gain = {model}
+  predict lab.signal = {prediction}
+}}
+"#
+    );
+    let (imports, target) = if own {
+        (", anchor as own", "own")
+    } else {
+        ("", "external")
+    };
+    let entry = format!(
+        "import sensor (lab.signal, model as trial{imports})
+measurement external: lab.signal = 5 +- 0.5
+compare point: {target} ~ trial accept chi2 <= 1 by gaussian_ldlt
+compare bound: {target} ~ trial accept chi2 <= 1 by bounded_gaussian
+compare graph: {target} ~ trial accept chi2 <= 1 by consistency_graph"
+    );
+    (
+        SourceFile::new("probe.plumb", entry),
+        modules(&[("sensor", &sensor)]),
+    )
+}
+
+fn nested_calibration(
+    gains: (&str, &str, &str),
+    pick: &str,
+    prediction: &str,
+    own: bool,
+) -> Report {
+    let (entry, library) = nested_inputs(gains, pick, prediction, own);
+    let report = check_with_modules(&[entry], &library, &MemoryStore::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.findings.len(), 3);
+    report
+}
+
+#[test]
+fn lexical_helpers_do_not_reintroduce_a_replaced_hold() {
+    for (side, model, pick) in [
+        ("5", "nominal", "base.extract"),
+        ("nominal", "5", "live.extract"),
+    ] {
+        for own in [false, true] {
+            let report = nested_calibration(("nominal", side, model), pick, "side.pick", own);
+            for f in report.findings.values() {
+                let (status, score) = if own {
+                    ("conflict", "4")
+                } else {
+                    ("compared", "0")
+                };
+                assert_eq!(f.disposition.class_key(), status, "{pick}: {f:?}");
+                assert!(!f.assumptions.contains("stat.hold"), "{pick}: {f:?}");
+                if let Some(chi2) = f.measures.get("chi2") {
+                    assert_eq!(chi2, score, "{pick}: {f:?}");
+                    if f.obligation_id != "graph" {
+                        assert_eq!(f.measures["predicted"], "5");
+                    }
+                } else {
+                    assert_eq!(f.measures["chi2_min"].as_interval().unwrap().lo, score);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inherited_constraints_follow_the_instance_and_explicit_definitions_stay_lexical() {
+    for (owner, clause, held) in [
+        ("base", "gain", false),
+        ("root", "gain", false),
+        ("base", "base.gain", true),
+    ] {
+        let (entry, library) =
+            nested_inputs(("nominal", "5", "5"), "base.extract", "side.pick", true);
+        let member = if owner == "base" {
+            "def extract = relay()"
+        } else {
+            "def helper = gain"
+        };
+        let sensor = library["sensor"]
+            .text
+            .replace(member, &format!("{member} where {clause} > 0"));
+        let report = check_with_modules(
+            &[entry],
+            &modules(&[("sensor", &sensor)]),
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(report.findings.len(), 3);
+        for f in report.findings.values() {
+            assert!(
+                f.assumptions.contains(&format!("{owner}::where.1")),
+                "{f:?}"
+            );
+            assert_eq!(f.assumptions.contains("stat.hold"), held, "{f:?}");
+            if held {
+                blocked_without_score(f, RefusalReason::CircularCalibration);
+            } else {
+                assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_real_hold_on_either_call_to_the_same_helper_remains_circular() {
+    let check = |gains, pick, prediction| {
+        let report = nested_calibration(gains, pick, prediction, true);
+        for f in report.findings.values() {
+            blocked_without_score(f, RefusalReason::CircularCalibration);
+            assert!(f.assumptions.contains("stat.hold"), "{prediction}: {f:?}");
+        }
+    };
+    for prediction in ["side.pick + base.extract", "base.extract + side.pick"] {
+        check(("1", "5", "nominal"), "base.extract", prediction);
+        check(("1", "nominal", "5"), "base.extract", prediction);
+    }
+    check(("nominal", "5", "5"), "base.gain", "side.pick");
+    check(("1", "5", "5"), "extract", "side.pick");
+}
+
+#[test]
+fn returning_to_the_selected_branch_retains_the_uncertainty_of_a_hidden_reading() {
+    let report = nested_calibration(
+        ("nominal", "5", "reading"),
+        "live.extract",
+        "side.pick",
+        false,
+    );
+    for f in report.findings.values() {
+        blocked_without_score(f, RefusalReason::UnspecifiedUncertainty);
+        assert!(!f.assumptions.contains("stat.hold"), "{f:?}");
+    }
+}
+
+#[test]
+fn impact_distinguishes_the_helper_declaration_from_the_callers_gain() {
+    use plumb::check::{
+        ParseCache, ParsedProgram,
+        inspect::{Index, Snapshot},
+    };
+    for (pick, gain, unused) in [
+        ("base.extract", "side.gain", "model.gain"),
+        ("live.extract", "model.gain", "side.gain"),
+    ] {
+        let (entry, library) = nested_inputs(("nominal", "5", "5"), pick, "side.pick", false);
+        let parsed =
+            ParsedProgram::read(&[entry], &library, None, &mut ParseCache::default()).unwrap();
+        let store = MemoryStore::default();
+        let mut index = Index::default();
+        index.add(Snapshot::prepare(&parsed, &store, None).unwrap(), None, &[]);
+        let affected = |symbol: &str| {
+            index
+                .clone()
+                .impact("probe.plumb".into(), &format!("sensor.{symbol}"))
+                .unwrap()
+                .impact
+                .unwrap()
+                .obligations
+        };
+        for symbol in [
+            "stat.hold",
+            "base.gain",
+            "root.gain",
+            "side.extract",
+            unused,
+        ] {
+            assert!(affected(symbol).is_empty(), "{pick}: {symbol}");
+        }
+        for symbol in ["base.extract", "relay", "root.helper", "side.pick", gain] {
+            assert_eq!(affected(symbol).len(), 3, "{pick}: {symbol}");
         }
     }
 }

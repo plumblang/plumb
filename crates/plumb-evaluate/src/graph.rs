@@ -849,54 +849,166 @@ pub fn bridge_theory<'p>(
 // Static dependency walk
 // ---------------------------------------------------------------------------
 
+/// Return the definition's lexical scope and the instance supplying parameter
+/// values. A sibling may call back into the selected model.
+#[doc(hidden)]
+pub fn member_binding<'p>(
+    p: &ResolvedProgram,
+    current: Option<&'p ResolvedTheory>,
+    selected: Option<&'p ResolvedTheory>,
+    owner: &'p ResolvedTheory,
+    name: &str,
+) -> (&'p ResolvedTheory, &'p ResolvedTheory) {
+    let instance = p.member_instance(current, selected, owner);
+    let lexical = if owner.defs.contains_key(name) {
+        owner
+    } else {
+        instance
+    };
+    (lexical, instance)
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Instances<'p> {
+    current: Option<&'p ResolvedTheory>,
+    selected: Option<&'p ResolvedTheory>,
+}
+
+pub(crate) type VisitKey<'p> = (String, Option<&'p str>, Option<&'p str>);
+
+impl<'p> Instances<'p> {
+    pub(crate) fn selected(theory: Option<&'p ResolvedTheory>) -> Self {
+        Self {
+            current: theory,
+            selected: theory,
+        }
+    }
+
+    pub(crate) fn or_theory(self, theory: &'p ResolvedTheory) -> Self {
+        if self.current.is_some() {
+            self
+        } else {
+            Self::selected(Some(theory))
+        }
+    }
+
+    // Inherited predicates constrain the instance, even on a lexically selected definition.
+    pub(crate) fn constraint_scope(self, declaring: &'p ResolvedTheory) -> Lexical<'p> {
+        Lexical {
+            theory: self.current.or(Some(declaring)),
+            owner: None,
+        }
+    }
+
+    pub(crate) fn key(self, node: String) -> VisitKey<'p> {
+        (
+            node,
+            self.current.map(|t| t.name.as_str()),
+            self.selected.map(|t| t.name.as_str()),
+        )
+    }
+
+    fn resolve(
+        self,
+        p: &'p ResolvedProgram,
+        lex: Lexical<'p>,
+        path: &Path,
+        usage: NameUse<'p>,
+    ) -> Option<(Target<'p>, Self)> {
+        let mut target = resolve(p, lex, path, usage)?;
+        let next = match &target {
+            Target::Node(Node::TheoryDef(owner, name) | Node::TheoryParam(owner, name)) => {
+                let (lexical, current) =
+                    member_binding(p, self.current, self.selected, &p.theories[owner], name);
+                if lexical.name != *owner {
+                    target = Target::Node(if lexical.defs.contains_key(name) {
+                        Node::TheoryDef(lexical.name.clone(), name.clone())
+                    } else {
+                        Node::TheoryParam(lexical.name.clone(), name.clone())
+                    });
+                }
+                Self {
+                    current: Some(current),
+                    ..self
+                }
+            }
+            Target::Node(Node::Def(_) | Node::Convention(_)) | Target::InlineTable(..) => self,
+            _ => Self::default(),
+        };
+        Some((target, next))
+    }
+
+    pub(crate) fn expression_targets<'l>(
+        self,
+        p: &'p ResolvedProgram,
+        expr: &'p Expr,
+        lex: Lexical<'p>,
+        locals: &mut Vec<&'l str>,
+        table: &dyn Fn(&Path) -> bool,
+        mut visit: impl FnMut(Target<'p>, Self, NameUse<'p>),
+    ) where
+        'p: 'l,
+    {
+        plumb_syntax::ast::walk_expression_names(
+            expr,
+            locals,
+            false,
+            Some(table),
+            &mut |path, usage| {
+                if let Some((target, next)) = self.resolve(p, lex, path, usage) {
+                    visit(target, next, usage);
+                }
+            },
+        );
+    }
+
+    fn expr_steps(
+        self,
+        p: &'p ResolvedProgram,
+        e: &'p Expr,
+        lex: Lexical<'p>,
+        locals: &[&str],
+        counts: bool,
+        out: &mut Vec<Step<'p>>,
+    ) {
+        self.expression_targets(
+            p,
+            e,
+            lex,
+            &mut locals.to_vec(),
+            &|path| p.is_table_name(path, lex.theory),
+            |target, instances, usage| {
+                out.push(Step {
+                    expression: Some(e),
+                    target,
+                    instances,
+                    usage,
+                    counts,
+                })
+            },
+        );
+    }
+}
+
 #[derive(Clone)]
 struct Step<'p> {
     expression: Option<&'p Expr>,
     target: Target<'p>,
+    instances: Instances<'p>,
     usage: NameUse<'p>,
     /// Whether reaching data through this edge makes the parent observable data-derived.
     counts: bool,
 }
 
-/// Resolve the same instance for evidence and calibration as for evaluation.
-pub(crate) fn expression_targets<'p: 'l, 'l>(
-    p: &'p ResolvedProgram,
-    expr: &'p Expr,
-    lex: Lexical<'p>,
-    locals: &mut Vec<&'l str>,
-    table: &dyn Fn(&Path) -> bool,
-    mut visit: impl FnMut(Target<'p>, NameUse<'p>),
-) {
-    let mut rebound = BTreeMap::new();
-    if let Some(t) = lex.theory {
-        for (span, name) in crate::roles::rebound_parameters(p, t, expr, locals) {
-            let node = if t.defs.contains_key(name) {
-                Node::TheoryDef(t.name.clone(), name.into())
-            } else {
-                Node::TheoryParam(t.name.clone(), name.into())
-            };
-            rebound.insert(span, node);
+impl<'p> Step<'p> {
+    fn direct(target: Target<'p>) -> Self {
+        Self {
+            expression: None,
+            target,
+            instances: Instances::default(),
+            usage: NameUse::Value,
+            counts: true,
         }
-    }
-    plumb_syntax::ast::walk_expression_names(
-        expr,
-        locals,
-        false,
-        Some(table),
-        &mut |path, usage| {
-            if let Some(target) = rebound
-                .remove(&path.span)
-                .map(Target::Node)
-                .or_else(|| resolve(p, lex, path, usage))
-            {
-                visit(target, usage);
-            }
-        },
-    );
-    // References inside a qualified or module-level helper are reached only
-    // through that helper's lexical node in the ordinary dependency graph.
-    for node in rebound.into_values() {
-        visit(Target::Node(node), NameUse::Value);
     }
 }
 
@@ -908,21 +1020,7 @@ fn expr_steps<'p>(
     counts: bool,
     out: &mut Vec<Step<'p>>,
 ) {
-    expression_targets(
-        p,
-        e,
-        lex,
-        &mut locals.to_vec(),
-        &|path| p.is_table_name(path, lex.theory),
-        |target, usage| {
-            out.push(Step {
-                expression: Some(e),
-                target,
-                usage,
-                counts,
-            })
-        },
-    );
+    Instances::selected(lex.theory).expr_steps(p, e, lex, locals, counts, out);
 }
 
 fn shift_steps<'p>(
@@ -933,12 +1031,7 @@ fn shift_steps<'p>(
     for shift in &arm.shared {
         expr_steps(p, &shift.along, Lexical::default(), &[], true, out);
         if let Some(target) = resolve_global(p, &shift.systematic.dotted()) {
-            out.push(Step {
-                expression: None,
-                target,
-                usage: NameUse::Value,
-                counts: true,
-            });
+            out.push(Step::direct(target));
         }
     }
 }
@@ -957,10 +1050,8 @@ fn prop_steps<'p>(
         &mut |path, usage| {
             if let Some(target) = resolve(p, lex, path, usage) {
                 out.push(Step {
-                    expression: None,
-                    target,
                     usage,
-                    counts: true,
+                    ..Step::direct(target)
                 });
             }
         },
@@ -1051,16 +1142,10 @@ fn model_steps<'p>(
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
-    let step = |target| Step {
-        expression: None,
-        target,
-        usage: NameUse::Value,
-        counts: true,
-    };
     model_expression_steps(p, cmp, out);
     let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
         out.extend(owners.into_iter().map(|owner| {
-            step(match owner {
+            Step::direct(match owner {
                 Owner::Bridge(b) => Target::Bridge(b),
                 Owner::Reduction(r) => Target::Reduction(r),
             })
@@ -1071,7 +1156,11 @@ fn model_steps<'p>(
         ModelReads::Planned(plan) if declaration_edges => add_owners(plan.owners(), out),
         ModelReads::Planned(plan) => {
             if let Some(t) = plan.theory {
-                out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
+                out.extend(
+                    t.grants
+                        .iter()
+                        .map(|g| Step::direct(Target::Premise(&t.name, g))),
+                );
             }
             for (_, lo, hi) in crate::ledger::default_boxes(p, cmp, &plan) {
                 for bound in [lo, hi] {
@@ -1079,13 +1168,17 @@ fn model_steps<'p>(
                 }
             }
             for (grant, by) in plan.grants() {
-                out.push(step(Target::Premise(by, grant)));
+                out.push(Step::direct(Target::Premise(by, grant)));
             }
             for owner in plan.owners() {
                 let theory = match owner {
                     Owner::Bridge(_) => plan.theory,
                     Owner::Reduction(r) => {
-                        out.extend(r.requires.iter().map(|g| step(Target::Premise(&r.name, g))));
+                        out.extend(
+                            r.requires
+                                .iter()
+                                .map(|g| Step::direct(Target::Premise(&r.name, g))),
+                        );
                         None
                     }
                 };
@@ -1100,7 +1193,7 @@ fn model_steps<'p>(
         } => {
             add_owners(owners, out);
             for (theory, def) in theory_defs {
-                out.push(step(Target::Node(Node::TheoryDef(
+                out.push(Step::direct(Target::Node(Node::TheoryDef(
                     theory.name.clone(),
                     def.to_string(),
                 ))));
@@ -1221,12 +1314,7 @@ fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut V
         let Some(target) = resolve_global(p, &path.dotted()) else {
             continue;
         };
-        out.push(Step {
-            expression: None,
-            target,
-            usage: NameUse::Value,
-            counts: true,
-        });
+        out.push(Step::direct(target));
     }
 }
 
@@ -1246,12 +1334,7 @@ fn fit_input_steps<'p>(
 ) {
     for path in fit.observations_with_pins() {
         if let Some(target) = resolve_global(p, &path.dotted()) {
-            out.push(Step {
-                expression: None,
-                target,
-                usage: NameUse::Value,
-                counts: true,
-            });
+            out.push(Step::direct(target));
         }
     }
     if !identity {
@@ -1296,8 +1379,8 @@ fn obligation_steps<'p>(
 }
 
 /// The visit key of a node with dependencies, or `None` for a leaf or a dangling reference.
-fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
-    Some(match target {
+fn node_key<'p>(p: &ResolvedProgram, step: &Step<'p>) -> Option<VisitKey<'p>> {
+    Some(step.instances.key(match &step.target {
         Target::Node(Node::Observable(o)) if p.observables.contains_key(o) => format!("obs:{o}"),
         Target::Node(Node::Def(d)) if p.defs.contains_key(d) => format!("def:{d}"),
         Target::Node(Node::Convention(c)) if p.conventions.contains_key(c) => {
@@ -1331,19 +1414,19 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
             format!("shared:{s}")
         }
         _ => return None,
-    })
+    }))
 }
 
 // An included systematic is a prerequisite. For data identity the artifact itself is a leaf.
-fn dependency_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
-    if let Target::Artifact(a) = target
+fn dependency_key<'p>(p: &ResolvedProgram, step: &Step<'p>) -> Option<VisitKey<'p>> {
+    if let Target::Artifact(a) = &step.target
         && p.artifacts
             .get(*a)
             .is_some_and(|art| !art.includes.is_empty())
     {
-        return Some(format!("artifact:{a}"));
+        return Some(step.instances.key(format!("artifact:{a}")));
     }
-    node_key(p, target)
+    node_key(p, step)
 }
 
 // These expressions affect the decision even when they supply no measured centre.
@@ -1353,10 +1436,8 @@ fn decision_stage_steps<'p>(p: &'p ResolvedProgram, stage: &'p Stage, out: &mut 
         Stage::Shared { nuisance, along } => {
             if let Some(target) = resolve_global(p, &nuisance.dotted()) {
                 out.push(Step {
-                    expression: None,
-                    target,
-                    usage: NameUse::Value,
                     counts: false,
+                    ..Step::direct(target)
                 });
             }
             expr_steps(p, along, none, &[], false, out);
@@ -1388,19 +1469,14 @@ fn decision_stage_steps<'p>(p: &'p ResolvedProgram, stage: &'p Stage, out: &mut 
 fn children<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
-    target: &Target<'p>,
+    step: &Step<'p>,
     identity: bool,
 ) -> Vec<Step<'p>> {
     let none = Lexical::default();
     let mut out = Vec::new();
-    match target {
+    match &step.target {
         Target::FitOutput(fit, member) => {
-            out.push(Step {
-                expression: None,
-                target: Target::Node(Node::Fit(fit.name.text.clone())),
-                usage: NameUse::Value,
-                counts: true,
-            });
+            out.push(Step::direct(Target::Node(Node::Fit(fit.name.text.clone()))));
             fit_output_steps(p, fit, *member, &mut out);
         }
         Target::Node(Node::Observable(o)) => {
@@ -1408,12 +1484,7 @@ fn children<'p>(
                 return out;
             };
             if let Some((_, fit, member)) = p.fit_target(o) {
-                out.push(Step {
-                    expression: None,
-                    target: Target::FitOutput(&fit.decl, member),
-                    usage: NameUse::Value,
-                    counts: true,
-                });
+                out.push(Step::direct(Target::FitOutput(&fit.decl, member)));
                 return out;
             }
             for stage in &obs.stages {
@@ -1435,10 +1506,8 @@ fn children<'p>(
                                     .then_some(Target::Opaque(path))
                             }) {
                                 out.push(Step {
-                                    expression: None,
-                                    target,
-                                    usage: NameUse::Value,
                                     counts: false,
+                                    ..Step::direct(target)
                                 });
                             }
                         }
@@ -1450,48 +1519,48 @@ fn children<'p>(
         }
         Target::InlineTable(name, column) => {
             for cell in p.tables[*name].cells(*column) {
-                expr_steps(p, cell, none, &[], true, &mut out);
+                step.instances
+                    .expr_steps(p, cell, none, &[], true, &mut out);
             }
         }
         Target::Node(Node::Def(d)) => {
             let def = &p.defs[d].def;
             if let Some(fixed) = &def.fixed {
+                out.push(Step::direct(Target::Node(Node::Observable(
+                    fixed.source.dotted(),
+                ))));
                 out.push(Step {
-                    expression: None,
-                    target: Target::Node(Node::Observable(fixed.source.dotted())),
-                    usage: NameUse::Value,
-                    counts: true,
-                });
-                out.push(Step {
-                    expression: None,
-                    target: Target::Premise(&def.name.text, &fixed.premise),
-                    usage: NameUse::Value,
                     counts: false,
+                    ..Step::direct(Target::Premise(&def.name.text, &fixed.premise))
                 });
             }
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             for expr in def.expressions() {
-                expr_steps(p, expr, none, &params, true, &mut out);
+                step.instances
+                    .expr_steps(p, expr, none, &params, true, &mut out);
             }
         }
         Target::Node(Node::Convention(c)) => {
-            expr_steps(p, &p.conventions[c].value, none, &[], true, &mut out);
+            step.instances
+                .expr_steps(p, &p.conventions[c].value, none, &[], true, &mut out);
         }
         Target::Node(Node::TheoryDef(t, d)) => {
             let theory = &p.theories[t];
             let def = &theory.defs[d];
+            let instances = step.instances.or_theory(theory);
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             let lex = Lexical {
                 theory: Some(theory),
                 owner: None,
             };
             if !identity {
+                let domain = instances.constraint_scope(theory);
                 for constraint in &theory.constraints {
-                    expr_steps(p, &constraint.predicate, lex, &[], false, &mut out);
+                    instances.expr_steps(p, &constraint.predicate, domain, &[], false, &mut out);
                 }
             }
             for expr in def.expressions() {
-                expr_steps(p, expr, lex, &params, true, &mut out);
+                instances.expr_steps(p, expr, lex, &params, true, &mut out);
             }
         }
         Target::Node(Node::BridgeArm(b, a)) => {
@@ -1533,42 +1602,34 @@ fn children<'p>(
                 expr_steps(p, &constraint.predicate, lex, &[], true, &mut out);
             }
             for d in t.defs.keys() {
-                out.push(Step {
-                    expression: None,
-                    target: Target::Node(Node::TheoryDef(t.name.clone(), d.clone())),
-                    usage: NameUse::Value,
-                    counts: true,
-                });
+                out.push(Step::direct(Target::Node(Node::TheoryDef(
+                    t.name.clone(),
+                    d.clone(),
+                ))));
             }
         }
         Target::Bridge(b) => {
             for arm in &b.arms {
-                out.push(Step {
-                    expression: None,
-                    target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.dotted())),
-                    usage: NameUse::Value,
-                    counts: true,
-                });
+                out.push(Step::direct(Target::Node(Node::BridgeArm(
+                    b.name.clone(),
+                    arm.label.dotted(),
+                ))));
             }
         }
         Target::Reduction(r) => {
             for arm in &r.arms {
-                out.push(Step {
-                    expression: None,
-                    target: Target::Node(Node::ReductionArm(r.name.clone(), arm.label.dotted())),
-                    usage: NameUse::Value,
-                    counts: true,
-                });
+                out.push(Step::direct(Target::Node(Node::ReductionArm(
+                    r.name.clone(),
+                    arm.label.dotted(),
+                ))));
             }
         }
         Target::Artifact(a) if !identity => {
             for included in &p.artifacts[*a].includes {
                 if let Some(target @ Target::Shared(_)) = resolve_global(p, &included.dotted()) {
                     out.push(Step {
-                        expression: None,
-                        target,
-                        usage: NameUse::Value,
                         counts: false,
+                        ..Step::direct(target)
                     });
                 }
             }
@@ -1620,10 +1681,10 @@ pub(crate) fn prediction_guard<'p>(
         if let Some(def) = def.filter(|def| def.guard.is_some()) {
             return Some(def);
         }
-        if let Some(key) = node_key(p, &step.target)
+        if let Some(key) = node_key(p, &step)
             && seen.insert(key)
         {
-            todo.extend(children(p, None, &step.target, false));
+            todo.extend(children(p, None, &step, false));
         }
     }
     None
@@ -1674,10 +1735,10 @@ pub fn upstreams(
             }
             continue;
         }
-        if let Some(key) = dependency_key(p, &step.target)
+        if let Some(key) = dependency_key(p, &step)
             && seen.insert(key)
         {
-            todo.extend(children(p, Some(program), &step.target, false));
+            todo.extend(children(p, Some(program), &step, false));
         }
     }
     out
@@ -1692,6 +1753,7 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
         .iter()
         .rev()
         .filter_map(|r| resolve_global(p, r))
+        .map(Step::direct)
         .collect();
     lineage_from(program, todo, false)
 }
@@ -1733,7 +1795,7 @@ pub(crate) fn decision_inputs<'p>(
             }
         }
     }
-    let todo = steps.into_iter().rev().map(|s| s.target).collect();
+    let todo = steps.into_iter().rev().collect();
     lineage_from(program, todo, false)
         .into_iter()
         .filter(|t| match t {
@@ -1748,31 +1810,31 @@ pub(crate) fn decision_inputs<'p>(
 
 fn lineage_from<'p>(
     program: &'p ElaboratedProgram,
-    mut todo: Vec<Target<'p>>,
+    mut todo: Vec<Step<'p>>,
     identity: bool,
 ) -> Vec<Target<'p>> {
     let p = &program.resolved;
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    while let Some(target) = todo.pop() {
+    while let Some(step) = todo.pop() {
+        let target = &step.target;
         if matches!(target, Target::Premise(..)) {
-            out.push(target);
+            out.push(step.target);
             continue;
         }
-        let Some(key) = dependency_key(p, &target) else {
+        let Some(key) = dependency_key(p, &step) else {
             continue;
         };
         if !seen.insert(key) {
             continue;
         }
-        let mut next: Vec<Target<'p>> = Vec::new();
-        match &target {
+        let mut next = Vec::new();
+        match target {
             Target::Node(Node::Obligation(name)) if p.compares.contains_key(name) => {
                 let compare = &p.compares[name];
-                let mut steps = Vec::new();
-                observed_steps(p, compare, &mut steps);
+                observed_steps(p, compare, &mut next);
                 if !identity {
-                    covariance_steps(p, &compare.observed, Some(compare.model_name()), &mut steps);
+                    covariance_steps(p, &compare.observed, Some(compare.model_name()), &mut next);
                 }
                 let reads = match compare_plan(p, Some(program), compare) {
                     Some(Ok(plan)) => ModelReads::Planned(plan),
@@ -1781,8 +1843,7 @@ fn lineage_from<'p>(
                         theory_defs: Vec::new(),
                     },
                 };
-                model_steps(p, reads, false, compare, &mut steps);
-                next.extend(steps.into_iter().map(|step| step.target));
+                model_steps(p, reads, false, compare, &mut next);
             }
             other => {
                 match other {
@@ -1790,31 +1851,29 @@ fn lineage_from<'p>(
                         p.theories[t]
                             .grants
                             .iter()
-                            .map(|g| Target::Premise(&p.theories[t].name, g)),
+                            .map(|g| Step::direct(Target::Premise(&p.theories[t].name, g))),
                     ),
-                    Target::Node(Node::BridgeArm(b, _)) => next.push(Target::Bridge(&p.bridges[b])),
+                    Target::Node(Node::BridgeArm(b, _)) => {
+                        next.push(Step::direct(Target::Bridge(&p.bridges[b])))
+                    }
                     Target::Node(Node::ReductionArm(r, _)) => {
-                        next.push(Target::Reduction(&p.reductions[r]));
+                        next.push(Step::direct(Target::Reduction(&p.reductions[r])));
                     }
                     Target::Bridge(b) => {
-                        next.extend(bridge_theory(p, b).map(Target::Theory));
+                        next.extend(bridge_theory(p, b).map(Target::Theory).map(Step::direct));
                         next.extend(
                             standalone_bridge_grants(program, b)
                                 .into_iter()
-                                .map(|grant| Target::Premise(&b.name, grant)),
+                                .map(|grant| Step::direct(Target::Premise(&b.name, grant))),
                         );
                     }
                     _ => {}
                 }
-                next.extend(
-                    children(p, Some(program), other, identity)
-                        .into_iter()
-                        .map(|s| s.target),
-                );
+                next.extend(children(p, Some(program), &step, identity));
             }
         }
         todo.extend(next.into_iter().rev());
-        out.push(target);
+        out.push(step.target);
     }
     out
 }
@@ -1826,7 +1885,7 @@ fn lineage_from<'p>(
 pub use plumb_syntax::ir::{DataLeaf, LiteralOriginKind};
 
 struct Frame<'p> {
-    key: Option<(String, bool)>,
+    key: Option<(VisitKey<'p>, bool)>,
     literal: Option<String>,
     steps: Vec<Step<'p>>,
     next: usize,
@@ -1840,7 +1899,7 @@ struct Leaves<'p> {
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
     matching: Option<&'p Identity>,
-    memo: BTreeMap<(String, bool), bool>,
+    memo: BTreeMap<(VisitKey<'p>, bool), bool>,
     out: Identity,
 }
 
@@ -2076,7 +2135,7 @@ impl<'p> Leaves<'p> {
                 return Entered::Done(false);
             }
         }
-        let Some(key) = node_key(self.p, &step.target) else {
+        let Some(key) = node_key(self.p, &step) else {
             return Entered::Done(self.terminal(&step.target, step.usage.column(), step.counts));
         };
         // A fixed input of a theoretical residual is not a measurement of that
@@ -2158,7 +2217,7 @@ impl<'p> Leaves<'p> {
         Entered::Frame(Frame {
             key: Some(key),
             literal,
-            steps: children(self.p, Some(self.prog), &step.target, true),
+            steps: children(self.p, Some(self.prog), &step, true),
             next: 0,
             reached: inline,
             counts: step.counts,
@@ -2218,13 +2277,9 @@ impl<'p> Leaves<'p> {
 
     fn observable(&mut self, name: &str, visit: impl FnMut(&str)) -> bool {
         self.run(
-            vec![Step {
-                expression: None,
-                target: resolve_global(self.p, name)
-                    .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
-                usage: NameUse::Value,
-                counts: true,
-            }],
+            vec![Step::direct(resolve_global(self.p, name).unwrap_or_else(
+                || Target::Node(Node::Observable(name.to_string())),
+            ))],
             visit,
         )
     }
@@ -2289,7 +2344,10 @@ pub fn cross_covariance_source<'p>(
     }
     let sources = |root: &str| {
         let mut ids = BTreeSet::from([symbol_id(p, root)]);
-        let todo = resolve_global(p, root).into_iter().collect();
+        let todo = resolve_global(p, root)
+            .into_iter()
+            .map(Step::direct)
+            .collect();
         for target in lineage_from(program, todo, true) {
             if let Target::Node(Node::Observable(name) | Node::Fit(name)) = target {
                 ids.insert(symbol_id(p, &name));

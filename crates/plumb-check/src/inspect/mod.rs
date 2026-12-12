@@ -71,6 +71,7 @@ struct Build<'a> {
     sources: BTreeMap<FileId, &'a SourceFile>,
     source_modules: BTreeMap<FileId, &'a str>,
     templates: BTreeMap<(Option<&'a str>, Span), Id>,
+    rebound: BTreeMap<Id, &'a ResolvedTheory>,
     active_scopes: BTreeSet<&'a str>,
     store: &'a dyn ArtifactStore,
     lake_sources: &'a [&'a str],
@@ -86,6 +87,8 @@ impl Index {
             audit,
             gaps,
         } = snapshot;
+        // Instance-specific helper edges from another case are already resolved.
+        let mut previous = std::mem::take(&mut self.edges);
         let mut build = Build {
             index: self,
             prepared: &prepared,
@@ -105,6 +108,7 @@ impl Index {
                 })
                 .collect(),
             templates: BTreeMap::new(),
+            rebound: BTreeMap::new(),
             active_scopes: prepared
                 .program
                 .resolved
@@ -120,6 +124,8 @@ impl Index {
         build.quantities();
         build.theories();
         build.obligations(parsed, audit, gaps.is_empty());
+        build.rebind_helpers();
+        build.index.edges.append(&mut previous);
         for gap in gaps {
             let location = build.location(gap.primary.span);
             build
@@ -660,23 +666,18 @@ impl Build<'_> {
     }
 
     fn expr(&mut self, from: &str, expr: &Expr, lex: Lexical<'_>, locals: &[&str], kind: Relation) {
-        let rebound = lex.theory.map(|t| {
-            let reads = plumb_evaluate::roles::rebound_parameters(self.p, t, expr, locals);
-            for (span, name) in &reads {
-                self.edge(from, &self.member(&t.name, name), kind, Some(*span));
-            }
-            reads
-        });
+        if let Some(t) = lex.theory
+            && plumb_evaluate::roles::rebinds_parameters(self.p, t, expr, locals)
+        {
+            self.rebound
+                .insert(from.to_owned(), &self.p.theories[&t.name]);
+        }
         ast::walk_expression_names(
             expr,
             &mut locals.to_vec(),
             false,
             Some(&|path| self.p.is_table_name(path, lex.theory)),
-            &mut |path, usage| {
-                if !rebound.as_ref().is_some_and(|r| r.contains_key(&path.span)) {
-                    self.reference(from, lex, path, usage, kind);
-                }
-            },
+            &mut |path, usage| self.reference(from, lex, path, usage, kind),
         );
         // The empirical walk omits shape-only reads such as len(table).
         let p = self.p;
@@ -686,6 +687,125 @@ impl Build<'_> {
             }
         });
         self.expression_units(from, expr);
+    }
+
+    // A helper's source is shared. Only a direct edit crosses the declaration
+    // link to a copy, whose parameter dependencies belong to its own call.
+    fn rebind_helpers(&mut self) {
+        if self.rebound.is_empty() {
+            return;
+        }
+        let mut members = BTreeMap::new();
+        let mut owners = BTreeMap::new();
+        for t in self.p.theories.values() {
+            owners.insert(self.id(&t.name), t);
+            for name in t.defs.keys().chain(t.params.iter().map(|p| &p.name.text)) {
+                members.insert(self.member(&t.name, name), (t, name));
+            }
+        }
+        let original = std::mem::take(&mut self.index.edges);
+        let mut outgoing = BTreeMap::<_, Vec<_>>::new();
+        for edge in &original {
+            outgoing.entry(&edge.from).or_default().push(edge);
+        }
+        let roots = std::mem::take(&mut self.rebound);
+        let mut pending = roots
+            .iter()
+            .map(|(id, &t)| (id.clone(), id.clone(), t, t))
+            .collect::<Vec<_>>();
+        while let Some((id, template, current, selected)) = pending.pop() {
+            for &edge in outgoing.get(&template).into_iter().flatten() {
+                let mut effective = edge.clone();
+                effective.from.clone_from(&id);
+                match edge.kind {
+                    Relation::Model
+                        if owners.get(&edge.to).is_some_and(|owner| {
+                            self.p
+                                .member_instance(Some(current), Some(selected), owner)
+                                .name
+                                != owner.name
+                        }) =>
+                    {
+                        continue;
+                    }
+                    Relation::Reads
+                    | Relation::Calls
+                    | Relation::Validity
+                    | Relation::Evidence
+                    | Relation::Column => {
+                        let mut instance = current;
+                        let mut local = false;
+                        if let Some(&(owner, name)) = members.get(&edge.to) {
+                            let (lexical, next) = graph::member_binding(
+                                self.p,
+                                Some(current),
+                                Some(selected),
+                                owner,
+                                name,
+                            );
+                            instance = next;
+                            effective.to = self.member(&lexical.name, name);
+                            local = lexical.name == selected.name && instance.name == selected.name;
+                        }
+                        if !local
+                            && let Some((copy, source)) =
+                                self.helper_copy(&mut effective.to, instance, selected)
+                        {
+                            pending.push((copy, source, instance, selected));
+                        }
+                    }
+                    _ => {}
+                }
+                self.index.edges.insert(effective);
+            }
+        }
+        self.index.edges.extend(
+            original
+                .into_iter()
+                .filter(|e| !roots.contains_key(&e.from)),
+        );
+    }
+
+    fn helper_copy(
+        &mut self,
+        target: &mut Id,
+        instance: &ResolvedTheory,
+        selected: &ResolvedTheory,
+    ) -> Option<(Id, Id)> {
+        let helper = self.index.nodes.get(target)?;
+        if !matches!(
+            helper.detail,
+            Detail::Definition { .. }
+                | Detail::Convention { .. }
+                | Detail::Table { .. }
+                | Detail::Column
+        ) {
+            return None;
+        }
+        let id = format!(
+            "{target}/on/{}/in/{}",
+            self.id(&instance.name),
+            self.id(&selected.name)
+        );
+        let template = std::mem::replace(target, id.clone());
+        if self.index.nodes.contains_key(&id) {
+            return None;
+        }
+        let mut copy = helper.clone();
+        copy.id.clone_from(&id);
+        let current = symbol_id(self.p, &instance.name).1;
+        let model = symbol_id(self.p, &selected.name).1;
+        copy.name = format!("{} on {current}", copy.name);
+        if current != model {
+            copy.name.push_str(&format!(" in {model}"));
+        }
+        copy.aliases.clear();
+        if let Some(q) = &mut copy.quantity {
+            q.coherent_value = None;
+        }
+        self.index.nodes.insert(id.clone(), copy);
+        self.edge(&id, &template, Relation::Inherits, None);
+        Some((id, template))
     }
 
     fn expression_units(&mut self, from: &str, expr: &Expr) {

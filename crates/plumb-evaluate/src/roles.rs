@@ -615,23 +615,20 @@ fn member_references<'p>(
     }
 }
 
-/// Ancestor parameter reads rebound to this instance, including through lexical helpers.
-pub fn rebound_parameters<'p>(
+/// Does the editor need an instance-specific view of any helper in this expression?
+pub fn rebinds_parameters<'p>(
     p: &'p ResolvedProgram,
     active: &'p ResolvedTheory,
     body: &'p Expr,
     locals: &[&'p str],
-) -> BTreeMap<Span, &'p str> {
-    let mut reads = BTreeMap::new();
-    if active.extends.is_some() {
-        let roots = vec![(Some(active), body, locals.to_vec())];
-        member_references(p, active, roots, |name, _, site| {
-            if let Some(span) = site {
-                reads.insert(span, name);
-            }
-        });
+) -> bool {
+    if active.extends.is_none() {
+        return false;
     }
-    reads
+    let mut rebound = false;
+    let roots = vec![(Some(active), body, locals.to_vec())];
+    member_references(p, active, roots, |_, _, site| rebound |= site.is_some());
+    rebound
 }
 
 /// A row supplies a binder only by name. Remaining binders can come from the comparison.

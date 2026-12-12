@@ -35,7 +35,7 @@ pub(super) fn member_origin(program: &ElaboratedProgram, receiver: &str, member:
                     continue;
                 };
                 let target = Target::Node(Node::TheoryDef(receiver.to_owned(), name));
-                for step in children(p, Some(program), &target, true) {
+                for step in children(p, Some(program), &Step::direct(target), true) {
                     let Target::Node(Node::TheoryDef(t, input) | Node::TheoryParam(t, input)) =
                         step.target
                     else {

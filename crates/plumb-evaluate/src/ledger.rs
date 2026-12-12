@@ -1,6 +1,6 @@
 use crate::graph::{
-    Lexical, Node, Target, VALIDITY_LOCALS, bridge_theory, correlations, fit_controls, resolve,
-    resolve_global, shared_expression,
+    Instances, Lexical, Node, Target, VALIDITY_LOCALS, VisitKey, bridge_theory, correlations,
+    fit_controls, resolve, resolve_global, shared_expression,
 };
 use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants};
 use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
@@ -17,15 +17,15 @@ use std::collections::{BTreeMap, BTreeSet};
 /// One pending step of the closure walk; effects stay in declaration order because children are
 /// pushed in reverse onto an explicit stack.
 enum Work<'p> {
-    Target(Target<'p>),
+    Target(Target<'p>, Instances<'p>),
     Expr(&'p Expr, Lexical<'p>, Vec<&'p str>),
     Prop(&'p Prop, Vec<&'p str>),
     Paths(&'p [Path], &'p str),
     Observable(&'p str),
     PredictionUncertainty(&'p str),
     Shared(&'p str),
-    Theory(&'p ResolvedTheory),
-    TheoryDef(&'p ResolvedTheory, &'p str),
+    Theory(&'p ResolvedTheory, Instances<'p>),
+    TheoryDef(&'p ResolvedTheory, &'p str, Instances<'p>),
     Bridge(&'p ResolvedBridge),
     Reduction(&'p ResolvedReduction),
     Judges(&'p [Spanned<Judge>], &'p str, Vec<String>),
@@ -62,7 +62,7 @@ struct Closure<'p> {
     program: &'p ElaboratedProgram,
     ledger: AssumptionLedger,
     candidate_grantors: BTreeMap<String, BTreeSet<String>>,
-    seen: BTreeSet<String>,
+    seen: BTreeSet<VisitKey<'p>>,
     declarations: Option<EmpiricalDeclarations<'p>>,
 }
 
@@ -130,7 +130,7 @@ impl<'p> Closure<'p> {
     }
 
     fn first(&mut self, key: String) -> bool {
-        self.seen.insert(key)
+        self.seen.insert(Instances::default().key(key))
     }
 
     fn record_length(&self, name: &str) {
@@ -161,6 +161,7 @@ impl<'p> Closure<'p> {
 
     fn expr_targets<'l>(
         &self,
+        instances: Instances<'p>,
         expr: &'p Expr,
         lex: Lexical<'p>,
         locals: &mut Vec<&'l str>,
@@ -168,13 +169,13 @@ impl<'p> Closure<'p> {
     ) where
         'p: 'l,
     {
-        crate::graph::expression_targets(
+        instances.expression_targets(
             self.p,
             expr,
             lex,
             locals,
             &|path| self.table_length(path, lex.theory),
-            |target, _| out.push(Work::Target(target)),
+            |target, next, _| out.push(Work::Target(target, next)),
         );
     }
 
@@ -234,9 +235,15 @@ impl<'p> Closure<'p> {
         let none = Lexical::default();
         let mut out = Vec::new();
         match work {
-            Work::Target(target) => return self.target(target),
+            Work::Target(target, instances) => return self.target(target, instances),
             Work::Expr(e, lex, mut locals) => {
-                self.expr_targets(e, lex, &mut locals, &mut out);
+                self.expr_targets(
+                    Instances::selected(lex.theory),
+                    e,
+                    lex,
+                    &mut locals,
+                    &mut out,
+                );
             }
             Work::Prop(prop, mut locals) => {
                 plumb_syntax::ast::proposition_names(
@@ -245,7 +252,7 @@ impl<'p> Closure<'p> {
                     Some(&|path| self.table_length(path, None)),
                     &mut |path, usage| {
                         if let Some(target) = resolve(p, none, path, usage) {
-                            out.push(Work::Target(target));
+                            out.push(Work::Target(target, Instances::default()));
                         }
                     },
                 );
@@ -265,7 +272,7 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 if let Some((_, fit, member)) = p.fit_target(name) {
-                    return self.target(Target::FitOutput(&fit.decl, member));
+                    return self.target(Target::FitOutput(&fit.decl, member), Instances::default());
                 }
                 let Some(obs) = p.observables.get(name) else {
                     return out;
@@ -333,7 +340,7 @@ impl<'p> Closure<'p> {
                         Stage::DerivedFrom(paths) => {
                             for path in paths {
                                 if let Some(target) = resolve_global(p, &path.dotted()) {
-                                    out.push(Work::Target(target));
+                                    out.push(Work::Target(target, Instances::default()));
                                 }
                             }
                         }
@@ -359,13 +366,13 @@ impl<'p> Closure<'p> {
                     out.push(Work::Expr(expr, none, locals));
                 }
             }
-            Work::Theory(t) => {
-                if self.first(format!("theory:{}", t.name)) {
+            Work::Theory(t, instances) => {
+                if self
+                    .seen
+                    .insert(instances.key(format!("theory:{}", t.name)))
+                {
                     out.push(Work::Paths(&t.grants, &t.name));
-                    let lex = Lexical {
-                        theory: Some(t),
-                        owner: None,
-                    };
+                    let lex = instances.constraint_scope(t);
                     for constraint in &t.constraints {
                         let predicate = &constraint.predicate;
                         self.ledger.insert(Assumption {
@@ -378,12 +385,15 @@ impl<'p> Closure<'p> {
                             discharged_by: None,
                             introduced_by: Some(constraint.origin.clone()),
                         });
-                        out.push(Work::Expr(predicate, lex, Vec::new()));
+                        self.expr_targets(instances, predicate, lex, &mut Vec::new(), &mut out);
                     }
                 }
             }
-            Work::TheoryDef(t, d) => {
-                if !self.first(format!("theory:{}.{d}", t.name)) {
+            Work::TheoryDef(t, d, instances) => {
+                if !self
+                    .seen
+                    .insert(instances.key(format!("theory:{}.{d}", t.name)))
+                {
                     return out;
                 }
                 if let Some(def) = t.defs.get(d) {
@@ -394,10 +404,10 @@ impl<'p> Closure<'p> {
                         theory: Some(t),
                         owner: None,
                     };
-                    out.extend(def.expressions().map(|expr| {
-                        let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
-                        Work::Expr(expr, lex, params)
-                    }));
+                    let mut params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                    for expr in def.expressions() {
+                        self.expr_targets(instances, expr, lex, &mut params, &mut out);
+                    }
                 }
             }
             Work::Bridge(b) => {
@@ -406,7 +416,7 @@ impl<'p> Closure<'p> {
                 }
                 let theory = bridge_theory(p, b);
                 if let Some(t) = theory {
-                    out.push(Work::Theory(t));
+                    out.push(Work::Theory(t, Instances::selected(Some(t))));
                 }
                 out.extend(
                     standalone_bridge_grants(self.program, b)
@@ -448,7 +458,7 @@ impl<'p> Closure<'p> {
                             }
                         }
                         Judge::Accept(e) => {
-                            self.expr_targets(e, none, &mut locals, &mut out);
+                            self.expr_targets(Instances::default(), e, none, &mut locals, &mut out);
                         }
                         Judge::Assuming(paths) => out.push(Work::Paths(paths, by)),
                         Judge::Expect { .. } => {}
@@ -469,7 +479,7 @@ impl<'p> Closure<'p> {
                     }
                     for path in fit.observations_with_pins() {
                         if let Some(target) = resolve_global(p, &path.dotted()) {
-                            out.push(Work::Target(target));
+                            out.push(Work::Target(target, Instances::default()));
                         }
                     }
                     for expr in fit_controls(fit) {
@@ -552,7 +562,7 @@ impl<'p> Closure<'p> {
                 }
             }
             Work::Claim(claim) => {
-                self.seen.insert(format!("obligation:{}", claim.name));
+                self.first(format!("obligation:{}", claim.name));
                 match &claim.goal {
                     Goal::Relation {
                         subject, condition, ..
@@ -579,7 +589,7 @@ impl<'p> Closure<'p> {
                 out.push(Work::Judges(&claim.judges, &claim.name, Vec::new()));
             }
             Work::Compare(compare, plan) => {
-                self.seen.insert(format!("obligation:{}", compare.name));
+                self.first(format!("obligation:{}", compare.name));
                 for (key, c) in correlations(p, &compare.observed, Some(compare.model_name())) {
                     out.push(Work::Paths(&c.assuming, key));
                     out.push(Work::Expr(&c.cov, none, Vec::new()));
@@ -639,7 +649,7 @@ impl<'p> Closure<'p> {
                             introduced_by: Some(theory.name.clone()),
                         });
                     }
-                    out.push(Work::Theory(theory));
+                    out.push(Work::Theory(theory, Instances::selected(Some(theory))));
                     // Every role dependency is already present in the plan.
                     for (grant, by) in plan.grants() {
                         out.push(Work::Paths(std::slice::from_ref(grant), by));
@@ -660,10 +670,12 @@ impl<'p> Closure<'p> {
                     }
                 } else {
                     match model_ref(p, compare) {
-                        Some(ModelRef::Theory(theory)) => out.push(Work::Theory(theory)),
+                        Some(ModelRef::Theory(theory)) => {
+                            out.push(Work::Theory(theory, Instances::selected(Some(theory))))
+                        }
                         Some(ModelRef::Bridge(bridge)) => {
                             if let Some(theory) = bridge_theory(p, bridge) {
-                                out.push(Work::Theory(theory));
+                                out.push(Work::Theory(theory, Instances::selected(Some(theory))));
                             }
                         }
                         None => out.push(Work::Expr(&compare.model, none, Vec::new())),
@@ -679,7 +691,7 @@ impl<'p> Closure<'p> {
         out
     }
 
-    fn target(&mut self, target: Target<'p>) -> Vec<Work<'p>> {
+    fn target(&mut self, target: Target<'p>, instances: Instances<'p>) -> Vec<Work<'p>> {
         let p = self.p;
         let none = Lexical::default();
         match target {
@@ -701,7 +713,7 @@ impl<'p> Closure<'p> {
                 .map(|(name, _)| vec![Work::Observable(name)])
                 .unwrap_or_default(),
             Target::Node(Node::Def(d)) => {
-                if !self.first(format!("def:{d}")) {
+                if !self.seen.insert(instances.key(format!("def:{d}"))) {
                     return Vec::new();
                 }
                 let (name, entry) = p.defs.get_key_value(&d).expect("resolved definition");
@@ -717,19 +729,27 @@ impl<'p> Closure<'p> {
                         &def.name.text,
                     ));
                 }
-                out.extend(def.expressions().map(|expr| {
-                    let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
-                    Work::Expr(expr, none, params)
-                }));
+                let mut params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                for expr in def.expressions() {
+                    self.expr_targets(instances, expr, none, &mut params, &mut out);
+                }
                 out
             }
             Target::Node(Node::Convention(c)) => {
-                if !self.first(format!("convention:{c}")) {
+                if !self.seen.insert(instances.key(format!("convention:{c}"))) {
                     return Vec::new();
                 }
                 let convention = &p.conventions[&c];
                 self.declaration(&convention.name, Helper::Convention(convention));
-                vec![Work::Expr(&convention.value, none, Vec::new())]
+                let mut out = Vec::new();
+                self.expr_targets(
+                    instances,
+                    &convention.value,
+                    none,
+                    &mut Vec::new(),
+                    &mut out,
+                );
+                out
             }
             Target::Node(Node::TheoryDef(t, d)) => {
                 let (theory, def) = match p.theories.get(&t).and_then(|th| {
@@ -740,7 +760,11 @@ impl<'p> Closure<'p> {
                     Some(found) => found,
                     None => return Vec::new(),
                 };
-                vec![Work::Theory(theory), Work::TheoryDef(theory, def)]
+                let instances = instances.or_theory(theory);
+                vec![
+                    Work::Theory(theory, instances),
+                    Work::TheoryDef(theory, def, instances),
+                ]
             }
             Target::Node(Node::BridgeArm(b, _)) => vec![Work::Bridge(&p.bridges[&b])],
             Target::Node(Node::ReductionArm(r, _)) => vec![Work::Reduction(&p.reductions[&r])],
@@ -756,7 +780,7 @@ impl<'p> Closure<'p> {
                     return Vec::new();
                 }
                 let theory = &p.theories[&t];
-                let mut work = vec![Work::Theory(theory)];
+                let mut work = vec![Work::Theory(theory, instances.or_theory(theory))];
                 if let Some((lo, hi)) = theory
                     .params
                     .iter()
@@ -770,7 +794,10 @@ impl<'p> Closure<'p> {
                 }
                 work
             }
-            Target::Node(Node::Theory(t)) => vec![Work::Theory(&p.theories[&t])],
+            Target::Node(Node::Theory(t)) => vec![Work::Theory(
+                &p.theories[&t],
+                Instances::selected(Some(&p.theories[&t])),
+            )],
             Target::Node(
                 Node::Module(_)
                 | Node::Bridge(_)
@@ -785,14 +812,18 @@ impl<'p> Closure<'p> {
                 Vec::new()
             }
             Target::InlineTable(name, column) => {
-                if !self.first(format!("table:{name}:{column:?}")) {
+                if !self
+                    .seen
+                    .insert(instances.key(format!("table:{name}:{column:?}")))
+                {
                     return Vec::new();
                 }
                 self.declaration(name, Helper::Table(&p.tables[name]));
-                p.tables[name]
-                    .cells(column)
-                    .map(|cell| Work::Expr(cell, none, Vec::new()))
-                    .collect()
+                let mut out = Vec::new();
+                for cell in p.tables[name].cells(column) {
+                    self.expr_targets(instances, cell, none, &mut Vec::new(), &mut out);
+                }
+                out
             }
             Target::Artifact(a) => {
                 if let Some(declarations) = &mut self.declarations {
@@ -807,8 +838,13 @@ impl<'p> Closure<'p> {
                     .collect()
             }
             Target::Theory(t) => {
-                let mut out = vec![Work::Theory(t)];
-                out.extend(t.defs.keys().map(|d| Work::TheoryDef(t, d.as_str())));
+                let instances = Instances::selected(Some(t));
+                let mut out = vec![Work::Theory(t, instances)];
+                out.extend(
+                    t.defs
+                        .keys()
+                        .map(|d| Work::TheoryDef(t, d.as_str(), instances)),
+                );
                 out
             }
             Target::Bridge(b) => vec![Work::Bridge(b)],
@@ -1009,7 +1045,10 @@ pub fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<Strin
 pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> AssumptionLedger {
     if let Some((_, fit, member)) = elaborated.resolved.fit_target(name) {
         let mut closure = Closure::new(elaborated);
-        closure.run(Work::Target(Target::FitOutput(&fit.decl, member)));
+        closure.run(Work::Target(
+            Target::FitOutput(&fit.decl, member),
+            Instances::default(),
+        ));
         for owner in
             crate::graph::empirical::fit_projections(elaborated, &fit.decl, member).into_keys()
         {
