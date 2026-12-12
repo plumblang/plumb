@@ -881,6 +881,9 @@ impl ParsedProgram {
 
         check_witness(&elaborated, audit, &witness, &fixed)?;
         let plan = obligation_plan(&elaborated);
+        if let Some(audit) = audit {
+            audit.check_required_domains(&elaborated, &plan.0)?;
+        }
         assign_fit_scopes(&mut elaborated.resolved, &plan);
         Ok(Prepared {
             def_dims,

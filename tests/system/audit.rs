@@ -2696,6 +2696,67 @@ scope frozen { check probe }
 }
 
 #[test]
+fn empty_control_domains_cannot_certify_agreement_or_a_baseline_conflict() {
+    let study = |bounds: &str, prediction: i32, method: &str, use_control: &str| {
+        audit_mem_raw(
+            &format!(
+                r#"
+role signal
+role reference
+measurement a: signal = 0 +- 1
+measurement b: reference = 6 +- 1
+theory control {{ z in {bounds} predict reference = {prediction} }}
+compare extra: b ~ control accept chi2 <= 1 by {method}
+scope auxiliary {{ check extra }}
+scope frozen {{
+  check left: a accept chi2 <= 1
+  {use_control}
+}}
+"#
+            ),
+            "theory proposal { predict signal = 0 predict reference = 6 }",
+        )
+    };
+    for method in ["consistency_graph", "bounded_gaussian", "gaussian_ldlt"] {
+        for extra in [
+            "check extra",
+            "share witness with auxiliary",
+            "baseline control",
+        ] {
+            for bounds in ["[1, 0]", "[0, 1/0]"] {
+                for prediction in [0, 6] {
+                    let r = study(bounds, prediction, method, extra);
+                    assert!(r.audit_summary.is_none(), "{bounds} {method} {extra}");
+                    assert!(
+                        r.diagnostics
+                            .iter()
+                            .any(|d| d.message.contains("bound") && d.message.contains("`z`")),
+                        "{:?}",
+                        r.diagnostics
+                    );
+                }
+            }
+        }
+        let result = study("[0,1]", 6, method, "check extra");
+        assert_eq!(
+            result.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        let conflict = study("[0,1]", 0, method, "check extra");
+        assert_eq!(
+            conflict.findings["extra"].disposition.class_key(),
+            "conflict"
+        );
+        // An unlinked reference is outside this audit.
+        let unrelated = study("[1,0]", 6, method, "");
+        assert_eq!(
+            unrelated.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+    }
+}
+
+#[test]
 fn a_named_point_or_subbox_cannot_stand_in_for_the_audited_domain() {
     let check = |binding: &str, method: &str| {
         Fixture::new(

@@ -1216,6 +1216,37 @@ fn reachable(
 }
 
 impl Audit<'_> {
+    // The full domain belongs to each theory, including independent controls
+    // and counterfactual baselines. Projecting out unused parameters is sound
+    // only after every declared interval has been checked.
+    pub(super) fn check_required_domains(
+        &self,
+        program: &ElaboratedProgram,
+        obligations: &[String],
+    ) -> Result<(), Vec<Diagnostic>> {
+        let p = &program.resolved;
+        let controls = obligations
+            .iter()
+            .filter_map(|id| p.compares.get(id))
+            .filter_map(|compare| comparison_theory(p, compare));
+        let baselines = p
+            .active_scopes()
+            .filter_map(|scope| super::audit_summary::scope_baseline(p, scope));
+        let mut checked = BTreeSet::from([symbol_id(p, self.theory)]);
+        for theory in controls.chain(baselines) {
+            if !checked.insert(symbol_id(p, &theory.name)) {
+                continue;
+            }
+            plumb_evaluate::consistency::check_parameter_bounds(
+                program,
+                &theory.name,
+                &BTreeMap::new(),
+            )
+            .map_err(|error| vec![*error])?;
+        }
+        Ok(())
+    }
+
     pub(super) fn selects(&self, p: &ResolvedProgram, compare: &ResolvedCompare) -> bool {
         comparison_theory(p, compare)
             .is_some_and(|t| symbol_id(p, &t.name) == symbol_id(p, self.theory))
