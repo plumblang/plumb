@@ -150,10 +150,10 @@ struct PieceBounds {
 
 type Cell = Vec<Interval>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 enum Split {
     Widest,
-    Prefer(usize),
+    Residual { axis: usize, state: usize, width: Q },
     Start,
 }
 
@@ -165,20 +165,37 @@ struct Along {
 impl Along {
     // When slope and rate must cancel, use the highest retained pure powers as a
     // proxy for truncation in each direction. Their coefficients include the cell radii.
-    fn residual_axis(&self, piece: &Piece, residuals: &[Interval]) -> Option<usize> {
-        self.models
-            .as_ref()?
+    fn residual_split(&self, piece: &Piece, residuals: &[Interval], previous: &Split) -> Split {
+        let Some((_, axis, state)) = self
+            .models
             .iter()
+            .flatten()
             .enumerate()
             .filter(|(i, _)| !piece.zero_rhs[*i] && upper_abs(&residuals[*i]) > piece.epsilon[*i])
             .flat_map(|(i, model)| {
                 model
                     .terms()
                     .filter(|(powers, _)| powers.last() == Some(&ORDER))
-                    .map(move |(powers, c)| (c.abs() / &piece.delta[i], powers.len() - 1))
+                    .map(move |(powers, c)| (c.abs() / &piece.delta[i], powers.len() - 1, i))
             })
             .max()
-            .map(|(_, axis)| axis)
+        else {
+            return Split::Widest;
+        };
+        let width = residuals[state].width();
+        // A large pure term can cancel exactly. Drop the preference for this
+        // split if bisecting that axis did not narrow this state's residual.
+        if let Split::Residual {
+            axis: a,
+            state: i,
+            width: before,
+        } = previous
+            && (*a, *i) == (axis, state)
+            && width >= *before
+        {
+            return Split::Widest;
+        }
+        Split::Residual { axis, state, width }
     }
 }
 
@@ -325,15 +342,15 @@ impl OdeCertificate {
         meet(tm, iv)
     }
 
-    fn split(&self, cell: &[Interval], domain: &[(Q, Q)], split: Split) -> (Cell, Cell) {
+    fn split(&self, cell: &[Interval], domain: &[(Q, Q)], split: Split) -> [(Cell, Split); 2] {
         let (mut widest, mut best) = (0, q_zero());
         for (i, (x, (lo, hi))) in cell.iter().zip(domain).enumerate() {
             // Time has no width on the initial or knot face.
-            if lo == hi || (i == 0 && split == Split::Start) {
+            if lo == hi || (i == 0 && matches!(split, Split::Start)) {
                 continue;
             }
             let mut width = x.width() / (hi - lo);
-            if split == Split::Prefer(i) {
+            if matches!(split, Split::Residual { axis, .. } if axis == i) {
                 // Give this axis four bisections' head start so other axes still shrink.
                 width *= q_int(16);
             }
@@ -346,7 +363,11 @@ impl OdeCertificate {
         let mut upper = cell.to_vec();
         lower[widest] = Interval::new(cell[widest].lo.clone(), mid.clone());
         upper[widest] = Interval::new(mid, cell[widest].hi.clone());
-        (lower, upper)
+        let previous = match split {
+            Split::Residual { axis, .. } if axis == widest => split,
+            _ => Split::Widest,
+        };
+        [(upper, previous.clone()), (lower, previous)]
     }
 
     /// The logarithmic norm in the norm max_i |e_i| / delta_i:
@@ -611,17 +632,18 @@ impl OdeCertificate {
         let domain: Vec<(Q, Q)> = std::iter::once(piece.span.clone())
             .chain(self.parameters.iter().cloned())
             .collect();
-        let mut stack: Vec<Cell> = vec![
+        let mut stack: Vec<(Cell, Split)> = vec![(
             domain
                 .iter()
                 .map(|(lo, hi)| Interval::new(lo.clone(), hi.clone()))
                 .collect(),
-        ];
+            Split::Widest,
+        )];
         let mut accepted: Vec<Accepted> = Vec::new();
         let mut cells = 0;
         let mut refining = false;
         loop {
-            while let Some(cell) = stack.pop() {
+            while let Some((cell, previous)) = stack.pop() {
                 cells += 1;
                 *used += 1;
                 if *used > budget {
@@ -658,8 +680,7 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let (a, b) = self.split(&cell, &domain, Split::Widest);
-                    stack.extend([b, a]);
+                    stack.extend(self.split(&cell, &domain, Split::Widest));
                     continue;
                 };
                 if !ranges
@@ -681,11 +702,8 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let split = along
-                        .residual_axis(piece, &ranges)
-                        .map_or(Split::Widest, Split::Prefer);
-                    let (a, b) = self.split(&cell, &domain, split);
-                    stack.extend([b, a]);
+                    let split = along.residual_split(piece, &ranges, &previous);
+                    stack.extend(self.split(&cell, &domain, split));
                     continue;
                 }
                 let Some(log_norm) = self.log_norm(piece, &cell, &along) else {
@@ -695,16 +713,14 @@ impl OdeCertificate {
                             self.describe(&point)
                         )));
                     }
-                    let (a, b) = self.split(&cell, &domain, Split::Widest);
-                    stack.extend([b, a]);
+                    stack.extend(self.split(&cell, &domain, Split::Widest));
                     continue;
                 };
                 let start = if cell[0].lo == piece.span.0 {
                     match self.start(k, &cell, carry)? {
                         Some(bounds) => Some(bounds),
                         None => {
-                            let (a, b) = self.split(&cell, &domain, Split::Start);
-                            stack.extend([b, a]);
+                            stack.extend(self.split(&cell, &domain, Split::Start));
                             continue;
                         }
                     }
@@ -757,8 +773,7 @@ impl OdeCertificate {
                 if !steep.is_empty() {
                     refining = true;
                     for a in steep {
-                        let (lower, upper) = self.split(&a.cell, &domain, Split::Widest);
-                        stack.extend([upper, lower]);
+                        stack.extend(self.split(&a.cell, &domain, Split::Widest));
                     }
                     continue;
                 }

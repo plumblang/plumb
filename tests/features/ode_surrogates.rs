@@ -340,6 +340,36 @@ claim off_centre: forall k in [1, 1.001],
 }
 
 #[test]
+fn a_cancelling_high_power_does_not_monopolize_residual_splits() {
+    let report = report(
+        r#"
+claim misleading: forall p in [0,1],
+  ode t in [0,1] { y' = 50000000*t^4 + p^6 from 0 approx 10000000*t^5 + t*p^6 }
+  residual <= 1/1073741824, error <= 1e-6 by ode_residual
+claim reversed: forall p in [0,1],
+  ode t in [0,1] { y' = 7*t^6 from 10000000*p^5 approx 10000000*p^5 + t^7 }
+  residual <= 7/1073741824, error <= 1e-6 by ode_residual
+claim wrong: forall p in [0,1],
+  ode t in [0,1] { y' = 50000000*t^4 + p^6 + 1e-6*(p-0.5) from 0 approx 10000000*t^5 + t*p^6 }
+  residual <= 1/1073741824, error <= 1e-6 by ode_residual
+claim pole: forall p in [0,1],
+  ode t in [0,1] { y' = 50000000*t^4 + p^6 + 0/(p-0.25) from 0 approx 10000000*t^5 + t*p^6 }
+  residual <= 1/1073741824, error <= 1e-6 by ode_residual
+"#,
+    );
+    for (name, epsilon) in [("misleading", "1/1073741824"), ("reversed", "7/1073741824")] {
+        expect(&report, name, "conditional_result");
+        let measures = &report.findings[name].measures;
+        assert!(q_from_str(&measures["residual.y.hi"]).unwrap() <= q_from_str(epsilon).unwrap());
+        assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("1e-6").unwrap());
+        assert!(measures["cells"].parse::<usize>().unwrap() <= 511);
+    }
+    expect(&report, "wrong", "conflict");
+    assert!(detail(&report, "wrong").contains("residual"));
+    refused(&report, "pole", RefusalReason::DomainViolation);
+}
+
+#[test]
 fn states_of_different_dimensions_carry_their_own_bounds() {
     let report = report(
         r#"
