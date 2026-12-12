@@ -1,4 +1,5 @@
 //! Effective parameters of observation rows on the audit and comparison domains.
+mod constraints;
 mod identity;
 
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
@@ -386,40 +387,7 @@ impl Slice {
             theory: Some(theory),
             ..ev
         };
-        let mut pending = theory
-            .constraints
-            .iter()
-            .rev()
-            .map(|c| &c.predicate)
-            .collect::<Vec<_>>();
-        let mut deferred = Vec::new();
-        while let Some(predicate) = pending.pop() {
-            if let ExprKind::Binary {
-                op: BinOp::And,
-                lhs,
-                rhs,
-            } = &predicate.kind
-            {
-                pending.extend([rhs.as_ref(), lhs.as_ref()]);
-            } else if domain.restrict(ev, predicate).is_none() {
-                deferred.push(predicate);
-            }
-        }
-        // A later equality can propagate a fixed coefficient into an earlier product.
-        while conditioned && !deferred.is_empty() {
-            let before = deferred.len();
-            deferred.retain(|predicate| domain.restrict(ev, predicate).is_none());
-            if deferred.len() == before {
-                break;
-            }
-        }
-        if !deferred.is_empty() {
-            domain.unresolved.extend(
-                domain_parameters_read(&program.resolved, theory)
-                    .into_iter()
-                    .map(str::to_owned),
-            );
-        }
+        domain.apply_constraints(ev, theory)?;
         let mut inner = domain.outer.clone();
         for (c, allowed) in domain.coordinates.iter().zip(&domain.params.inner) {
             inner[c.axis] = inner[c.axis].intersection(&c.inverse(allowed))?;
@@ -507,49 +475,6 @@ impl Slice {
             );
         }
         globals
-    }
-
-    fn restrict(&mut self, ev: Ev<'_>, predicate: &Expr) -> Option<()> {
-        let ExprKind::Chain { first, links } = &predicate.kind else {
-            return None;
-        };
-        let mut left = first.as_ref();
-        for (op, right) in links {
-            let globals = self.polynomials(ev.cx);
-            let graph = GraphEval::new(ev, ev.theory, &globals);
-            let diff = graph
-                .eval(left, &Env::new())
-                .ok()?
-                .sub(&graph.eval(right, &Env::new()).ok()?)?;
-            let (constant, terms) = affine(&diff)?;
-            match terms.as_slice() {
-                [] => {}
-                [(i, a)] => {
-                    let bound = -constant / a;
-                    let op = if a.is_negative() { reverse(*op) } else { *op };
-                    if self.outer[*i].compare(op, &Interval::point(bound.clone())) == Some(false) {
-                        return None;
-                    }
-                    self.outer[*i] = self.outer[*i].restrict(op, &bound, true);
-                }
-                [(i, a), (j, b)] if *op == CmpOp::Eq => {
-                    let link = Coordinate {
-                        axis: *i,
-                        offset: -constant / b,
-                        slope: -a / b,
-                    };
-                    self.outer[*i] = self.outer[*i].intersection(&link.inverse(&self.outer[*j]))?;
-                    for c in self.coordinates.iter_mut().filter(|c| c.axis == *j) {
-                        c.axis = *i;
-                        c.offset += &c.slope * &link.offset;
-                        c.slope *= &link.slope;
-                    }
-                }
-                _ => return None,
-            }
-            left = right;
-        }
-        Some(())
     }
 
     fn values(&self, axes: &[Interval]) -> Vec<Interval> {

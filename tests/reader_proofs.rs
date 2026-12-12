@@ -208,3 +208,70 @@ theory model {
         assert!(result.unverified_observations.is_empty());
     }
 }
+
+#[test]
+fn opposing_bounds_and_injective_powers_prove_the_same_tie() {
+    for relation in [
+        "where x <= y where x >= y",
+        "where x <= y <= x",
+        "where 2*y <= 2*x where x-y <= 0",
+        "where x^3 == y^3",
+        "where (x-4)^5 == (y-4)^5",
+        "where (x-y)^2 == 0",
+    ] {
+        for (term, live) in [("x - y", false), ("y/6", true)] {
+            let proposal = format!(
+                "theory model {{ param x in [0,8] param y in [0,8] {relation} predict r = {term} predict s = x }}"
+            );
+            let summary = audit(PAIR, &proposal, &[("x", "6"), ("y", "6")], &[]);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert!(
+                result.unverified_observations.is_empty(),
+                "{proposal} {result:?}"
+            );
+            for name in ["x", "y"] {
+                assert!(result.readers[name].contains("b"), "{proposal}");
+                assert_eq!(result.readers[name].contains("a"), live, "{proposal}");
+            }
+            assert_eq!(
+                result.status,
+                if live {
+                    SurplusStatus::OutsideCore
+                } else {
+                    SurplusStatus::Accommodation
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn a_unique_squared_zero_and_a_multi_branch_constraint_are_distinct() {
+    for restriction in ["x == 6", "(x - 6)^2 == 0", "0 == (6 - x)^4"] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] where {restriction} predict r = x-6 predict s = x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+        assert_eq!(summary.unused_parameters, ["x"], "{proposal}");
+        assert_eq!(
+            summary.predictive_surplus.status,
+            SurplusStatus::NoActiveReaders
+        );
+    }
+    for restriction in ["x^2 == y^2", "x*x == y*y", "x*y == 0", "x <= y"] {
+        let proposal = format!(
+            "theory model {{ param x in [-8,8] param y in [-8,8] where {restriction} predict r = y/8 predict s = x }}"
+        );
+        let y = if restriction == "x*y == 0" { "0" } else { "6" };
+        let summary = audit(PAIR, &proposal, &[("x", "6"), ("y", y)], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+        assert_eq!(
+            summary.predictive_surplus.status,
+            SurplusStatus::Inconclusive,
+            "{proposal}"
+        );
+        assert!(summary.unused_parameters.is_empty());
+    }
+}
