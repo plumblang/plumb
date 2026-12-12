@@ -32,6 +32,12 @@ fn run(source: &str, y: Option<&str>, fix_x: bool) -> Report {
     if !fix_x {
         seed.insert("x".to_owned(), "6".to_owned());
     }
+    run_at(source, seed, fixed)
+}
+
+type Point = BTreeMap<String, String>;
+
+fn run_at(source: &str, seed: Point, fixed: Option<Point>) -> Report {
     let report = audit_with_modules_and_fixed(
         &[SourceFile::new("proposal.plumb", "")],
         &BTreeMap::from([(
@@ -223,5 +229,36 @@ fn the_candidate_point_cannot_replace_a_control_exclusion_or_a_better_optimum() 
         assert!(summary.tested_domain.witness_obligation.is_none());
         let control = &report.findings["other"].measures;
         assert_ne!(control.get("witness.x").and_then(|v| v.as_str()), Some("6"));
+    }
+}
+
+#[test]
+fn a_product_projection_preserves_the_guard_domain() {
+    let study = STUDY
+        .replace(
+            "reference extends common {",
+            "reference extends common { param z in [0,8]",
+        )
+        .replace("param x in [0,8]", "param x in [0,8] where z == x*y")
+        .replace(
+            "override predict r=x*y/8",
+            "override predict r=if (x-4)^2==2 then y else 0",
+        );
+    // z is a derived coordinate. The guard becomes reachable as soon as the
+    // inherited control allows y > 0, even though its best fit still uses zero.
+    for (bound, live) in [("", true), ("where y==0", false), ("where y>=0", true)] {
+        let source = study.replace("RESTRICT", bound);
+        let seed = BTreeMap::from([
+            ("x".into(), "6".into()),
+            ("y".into(), "0".into()),
+            ("z".into(), "0".into()),
+        ]);
+        let report = run_at(&source, seed, None);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        readers(
+            summary.predictive_surplus.baselines["reference"].clone(),
+            live,
+        );
     }
 }

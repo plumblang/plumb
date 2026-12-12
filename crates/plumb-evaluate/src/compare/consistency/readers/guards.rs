@@ -179,12 +179,33 @@ impl Slice {
 
     fn admissible(&self, row: &Row<'_>, axes: &[Interval]) -> Option<Env<'static, V>> {
         let values = self.values(axes);
-        (values
+        let contained =
+            |value: &Interval, bound: &Interval| value.lo >= bound.lo && value.hi <= bound.hi;
+        if !values
             .iter()
             .zip(&self.params.inner)
-            .all(|(value, bound)| value.lo >= bound.lo && value.hi <= bound.hi)
-            && self.admitted(row.ev.cx, row.theory, &values) == Some(true))
-        .then(|| self.bindings(&values))
+            .all(|(v, b)| contained(v, b))
+        {
+            return None;
+        }
+        match self.admitted(row.ev.cx, row.theory, &values) {
+            Some(true) => {}
+            // Independent interval arithmetic can lose z = c + k*x*y.
+            // Every value here was constructed from that exact relation and
+            // the solved affine ties. Check the remaining bounds and exclusions.
+            None if self.product.is_some()
+                && self.unresolved.is_empty()
+                && self
+                    .coordinates
+                    .iter()
+                    .all(|c| contained(&values[c.axis], &self.inner[c.axis]))
+                && self
+                    .excluded
+                    .iter()
+                    .all(|(i, x)| x < &values[*i].lo || x > &values[*i].hi) => {}
+            _ => return None,
+        }
+        Some(self.bindings(&values))
     }
 
     pub(super) fn varies(&self, row: &Row<'_>, axis: usize, cuts: &[Cut]) -> bool {
@@ -215,9 +236,35 @@ impl Slice {
         cut: Option<&Q>,
         point: &mut [Interval],
     ) -> bool {
-        let bounds = &self.inner[axis];
+        let mut bounds = self.inner[axis].clone();
+        if let Some(p) = &self.product
+            && p.inputs.contains(&axis)
+        {
+            // With the other factor held fixed, the output bound is affine.
+            let other = if p.inputs[0] == axis {
+                p.inputs[1]
+            } else {
+                p.inputs[0]
+            };
+            let slope = &p.scale * &point[other].lo;
+            if !slope.is_zero() {
+                let relation = Coordinate {
+                    axis,
+                    offset: p.offset.clone(),
+                    slope,
+                };
+                let Some(clipped) = bounds.intersection(&relation.inverse(&self.inner[p.output]))
+                else {
+                    return false;
+                };
+                bounds = clipped;
+            }
+        }
         let mut previous: Option<Interval> = None;
-        let pivot = cut.cloned().unwrap_or_else(|| bounds.midpoint());
+        let pivot = cut
+            .filter(|v| *v >= &bounds.lo && *v <= &bounds.hi)
+            .cloned()
+            .unwrap_or_else(|| bounds.midpoint());
         for value in [
             pivot.clone(),
             bounds.lo.clone(),

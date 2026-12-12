@@ -102,8 +102,8 @@ impl Slice {
         Some(())
     }
 
-    // Eliminating z = c + k*x*y leaves x and y independent only if the
-    // entire image is admitted. Never choose a direction for probing z itself.
+    // A nonempty open patch of z = c + k*x*y suffices for polynomial
+    // variation. Never choose a direction for probing z itself.
     fn solve_product(
         &self,
         ev: Ev<'_>,
@@ -138,14 +138,12 @@ impl Slice {
             offset: -constant / &a,
             scale: -b / a,
         };
-        let image = product.range(&self.outer);
-        let mut allowed = self.outer[output].clone();
-        for (c, bound) in self.coordinates.iter().zip(&self.params.inner) {
-            if c.axis == output {
-                allowed = allowed.intersection(&c.inverse(bound))?;
-            }
-        }
-        (allowed.lo <= image.lo && image.hi <= allowed.hi).then_some(product)
+        let inner = self.inner_bounds()?;
+        // The image of the input rectangle is an interval by continuity.
+        // Overlap of positive width leaves an open set of input pairs even
+        // after removing boundaries or finitely many excluded levels.
+        let overlap = product.range(&inner).intersection(&inner[output])?;
+        (!overlap.is_point()).then_some(product)
     }
 
     fn restrict(&mut self, ev: Ev<'_>, relation: Relation<'_>, bounds: &mut Bounds) -> Option<()> {

@@ -444,10 +444,7 @@ impl Slice {
             ..ev
         };
         domain.apply_constraints(ev, theory, wanted)?;
-        let mut inner = domain.outer.clone();
-        for (c, allowed) in domain.coordinates.iter().zip(&domain.params.inner) {
-            inner[c.axis] = inner[c.axis].intersection(&c.inverse(allowed))?;
-        }
+        let inner = domain.inner_bounds()?;
         for (c, name) in domain.coordinates.iter().zip(&domain.params.names) {
             if inner[c.axis].is_point() && !domain.outer[c.axis].is_point() {
                 domain.unresolved.insert(name.clone());
@@ -455,6 +452,14 @@ impl Slice {
         }
         domain.inner = inner;
         Some(domain)
+    }
+
+    fn inner_bounds(&self) -> Option<Vec<Interval>> {
+        let mut inner = self.outer.clone();
+        for (c, allowed) in self.coordinates.iter().zip(&self.params.inner) {
+            inner[c.axis] = inner[c.axis].intersection(&c.inverse(allowed))?;
+        }
+        Some(inner)
     }
 
     fn symbolic_inputs(

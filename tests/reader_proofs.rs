@@ -661,6 +661,8 @@ fn a_product_projection_keeps_the_other_independent_input_fixed() {
         "where z == y*x",
         "where y == w where z == w*x",
         "where 2*w*x == 2*z where w == y",
+        "where z == y*x where z <= 1",
+        "where z < 1 where 2*z == 2*x*y",
     ] {
         for (outside, live) in [
             ("z/6", true),
@@ -682,8 +684,9 @@ fn a_product_projection_keeps_the_other_independent_input_fixed() {
             assert_eq!(result.readers["x"].contains("a"), live, "{proposal}");
         }
     }
-    let clipped = "theory model extends reference { param x in [0,8] where z == y*x where z <= 1 override predict r = z/6 override predict s = x }";
-    let summary = audit(&library, clipped, &seed, &[]);
+    // If the image meets the bound only at zero, no open patch remains.
+    let touching = "theory model extends reference { param x in [0,8] where z == y*x where z <= 0 override predict r = z/6 override predict s = x }";
+    let summary = audit(&library, touching, &seed, &[]);
     assert_eq!(summary.empirical, EmpiricalResult::Agreement);
     assert_eq!(
         summary.predictive_surplus.status,
