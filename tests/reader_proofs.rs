@@ -1,5 +1,5 @@
 use plumb::check::{MemoryStore, audit_with_modules_and_fixed};
-use plumb::domain::{AuditSummary, EmpiricalResult, SurplusStatus};
+use plumb::domain::{AuditStatus, AuditSummary, EmpiricalResult, SurplusStatus};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
@@ -134,6 +134,62 @@ fn each_addend_requires_its_own_parameter_evidence() {
 }
 
 #[test]
+fn probing_a_wide_sum_leaves_its_deferred_factor_unanswered() {
+    use plumb::evaluate::compare::ComparisonMemo;
+    use plumb::evaluate::consistency::readers::{ReaderDomain, ReaderGoal, Reads};
+    use plumb::evaluate::roles::compare_plan;
+
+    for (equation, live) in [("u", false), ("u-0.5", true)] {
+        let source = format!(
+            r#"
+role r
+measurement obs: r = 0 +- 1
+theory model {{
+    param x in [0,8]
+    param y in [0,8]
+    predict r = x/8 + y*certified_root(u in range(-1,1), {equation})
+}}
+compare probe: obs ~ model at x in [0,8], y in [0,8] accept chi2 <= 1 by consistency_graph
+"#
+        );
+        let prepared = plumb::check::prepare(
+            &[SourceFile::new("probe.plumb", source)],
+            &BTreeMap::new(),
+            &MemoryStore::default(),
+            None,
+        )
+        .unwrap();
+        let program = &prepared.program;
+        let compare = &program.resolved.compares["probe"];
+        let plan = compare_plan(&program.resolved, Some(program), compare)
+            .unwrap()
+            .unwrap();
+        let wanted = ["x", "y"].into();
+        let fixed = BTreeMap::new();
+        let domain = ReaderDomain::new(program, plan.theory.unwrap(), &fixed, &wanted).unwrap();
+        let certificates = Default::default();
+        let memo = ComparisonMemo::new(&certificates);
+        let read =
+            |goal| Reads::for_observation(program, &plan, compare, &memo, Some(&domain), goal);
+        let probe = read(ReaderGoal::Probe(&wanted));
+        assert!(probe.deferred);
+        assert!(probe.confirmed.is_empty());
+        assert!(!probe.uncertain.contains("y"));
+        let remaining = ["y"].into();
+        let retry = read(ReaderGoal::Activity(&remaining));
+        assert!(!retry.deferred);
+        assert_eq!(
+            retry.uncertain.contains("y") || retry.confirmed.contains("y"),
+            live
+        );
+        let full = read(ReaderGoal::Surplus(&wanted));
+        assert!(full.uncertain.is_empty());
+        assert!(full.confirmed.contains("x"));
+        assert_eq!(full.confirmed.contains("y"), live);
+    }
+}
+
+#[test]
 fn repeated_role_calls_cancel_only_with_the_same_arguments() {
     let library = format!("role t\n{PAIR}");
     for arm in [
@@ -159,6 +215,47 @@ fn repeated_role_calls_cancel_only_with_the_same_arguments() {
             assert!(result.readers["x"].contains("b"));
         }
     }
+}
+
+#[test]
+fn an_undefined_repeated_call_cannot_prove_cancellation() {
+    let library = format!("role t\n{PAIR}");
+    for arm in ["1/(x-z)", "ln(x-z)"] {
+        for (restriction, valid) in [("", false), ("where x >= 2", true)] {
+            let proposal = format!(
+                "theory model {{ param x in [0,8] {restriction} predict s = x
+                 predict response {{ t(z) = {arm}\n r = t(1) - t(1) }} }}"
+            );
+            let summary = audit(&library, &proposal, &[("x", "6")], &[]);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert_eq!(result.readers["x"], ["b".into()].into());
+            assert_eq!(result.unverified_observations.contains("a"), !valid);
+            assert_eq!(
+                result.status,
+                if valid {
+                    SurplusStatus::Accommodation
+                } else {
+                    SurplusStatus::Inconclusive
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn proving_a_reader_unused_preserves_an_independent_conflict() {
+    let proposal = r#"
+theory model {
+  param x in [0,8]
+  predict r = x*(integral(h in range(0,1), exp(h)) - integral(t in range(0,1), exp(t)))
+  predict s = 0
+}"#;
+    let summary = audit(PAIR, proposal, &[], &[]);
+    assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+    assert_eq!(summary.status, AuditStatus::Contradicted);
+    assert_eq!(summary.secondary_statuses, [AuditStatus::Unaffected]);
+    assert_eq!(summary.unused_parameters, ["x"]);
 }
 
 #[test]
@@ -314,6 +411,28 @@ fn a_product_projection_keeps_the_other_independent_input_fixed() {
     assert_eq!(
         summary.predictive_surplus.status,
         SurplusStatus::Inconclusive
+    );
+    assert!(summary.unused_parameters.is_empty());
+}
+
+#[test]
+fn a_product_constraint_cannot_choose_which_candidate_to_eliminate() {
+    let proposal = r#"
+theory model {
+  param x in [0,8]
+  param y in [0,1]
+  param z in [0,8]
+  where z == x*y
+  predict r = z/6
+  predict s = x
+}"#;
+    let summary = audit(PAIR, proposal, &[("x", "6"), ("y", "0"), ("z", "0")], &[]);
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    let result = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(result.status, SurplusStatus::Inconclusive);
+    assert_eq!(
+        result.unverified_observations,
+        ["a".into(), "b".into()].into()
     );
     assert!(summary.unused_parameters.is_empty());
 }
