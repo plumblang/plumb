@@ -14,8 +14,8 @@ use super::{
 use super::{CovSandwich, GuardScan, Matrix, ParameterSource};
 use crate::ledger::{collect_compare_ledger, default_boxes};
 use crate::num::{
-    Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, ldlt_factor, q_canonical,
-    q_cmp, q_dyadic, q_eq, q_int, q_one, q_zero,
+    Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, exact_sqrt, ldlt_factor,
+    q_canonical, q_cmp, q_dyadic, q_eq, q_int, q_one, q_zero,
 };
 use crate::roles::{Owner, Plan, PlanError, domain_parameters_read};
 use num_bigint::BigInt;
@@ -4141,6 +4141,30 @@ impl<'a> Problem<'a> {
             .map_or(lo.clone(), |outside| lo.min(outside.clone()))
     }
 
+    /// Intersect necessary cuts on a single shared coordinate. A rational point of
+    /// contact can be invisible to bisection. The original scores check all witnesses.
+    fn scalar_support(&self, mut span: Interval) -> Option<Interval> {
+        for metric in &self.metrics {
+            let (Some(budget), Some((form, slack))) = (metric.budget, metric.affine_lower.get())
+            else {
+                continue;
+            };
+            if !slack.is_empty() || form.gram[0][0].is_zero() {
+                continue;
+            }
+            let curvature = &form.gram[0][0];
+            let center = -&form.linear[0] / curvature;
+            let minimum = &form.constant + &form.linear[0] * &center;
+            for cut in &budget.0 {
+                let square = (&cut.value.hi - &minimum) / curvature;
+                let radius =
+                    exact_sqrt(&square).or_else(|| Interval::point(square).sqrt().map(|r| r.hi))?;
+                span = span.intersection(&Interval::new(&center - &radius, &center + radius))?;
+            }
+        }
+        Some(span)
+    }
+
     fn split(&self, at: &[Interval]) -> Option<[Vec<Interval>; 2]> {
         // Retain the whole inactive coordinate in every enclosure. Only the
         // scheduling of splits changes, so a missed dependency cannot exclude it.
@@ -4212,6 +4236,26 @@ impl<'a> Problem<'a> {
             if excluded {
                 frontier.exclude(lo);
                 continue;
+            }
+            if visited == 0
+                && at.len() == 1
+                && (self.metrics.len() > 1 || restricted(self.joint.theory))
+            {
+                let Some(span) = self.scalar_support(at[0].clone()) else {
+                    frontier.exclude(lo);
+                    continue;
+                };
+                if (span.is_point() || span != at[0]) && self.rejects(std::slice::from_ref(&span)) {
+                    frontier.exclude(lo);
+                    continue;
+                }
+                if span != at[0]
+                    && let Some(inner) = span.intersection(&self.inner[0])
+                    && let Some(fit) = self.scores(vec![inner.midpoint()])
+                {
+                    frontier.pending.push_back((at, lo));
+                    return (self.feasible(fit, frontier), nodes_used);
+                }
             }
             if visited != 0
                 && let Some(fit) = self.candidate(&at)

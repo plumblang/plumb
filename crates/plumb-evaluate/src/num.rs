@@ -209,6 +209,14 @@ pub fn q_canonical(q: &Q) -> String {
     }
 }
 
+pub(crate) fn exact_sqrt(value: &Q) -> Option<Q> {
+    if value.is_negative() {
+        return None;
+    }
+    let root = Q::new(value.numer().sqrt(), value.denom().sqrt());
+    (&root * &root == *value).then_some(root)
+}
+
 pub fn q_pow_i32(base: &Q, exp: i32) -> Option<Q> {
     if exp == 0 {
         return Some(q_one());

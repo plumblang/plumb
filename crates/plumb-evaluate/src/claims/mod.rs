@@ -1,6 +1,6 @@
 use crate::ledger::collect_claim_ledger;
 use crate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, Units, q_canonical, q_cmp,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, Units, exact_sqrt, q_canonical, q_cmp,
     q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature, type_arg_scale,
     unit_scale, unit_symbol_scale,
 };
@@ -2064,14 +2064,6 @@ fn chebyshev_coefficients(n: &Q) -> Option<Vec<Q>> {
 
 fn integer(value: &Q) -> Option<i32> {
     value.is_integer().then(|| value.numer().to_i32()).flatten()
-}
-
-fn exact_sqrt(value: &Q) -> Option<Q> {
-    if value.is_negative() {
-        return None;
-    }
-    let root = Q::new(value.numer().sqrt(), value.denom().sqrt());
-    (&root * &root == *value).then_some(root)
 }
 
 fn rational_bits(value: &Q) -> u64 {
