@@ -385,7 +385,19 @@ fn trace<'p>(
                 continue;
             };
             for reading in readings {
-                if usage.describes(p, reading) {
+                // A column may define the reported value and its fractional
+                // error. A whole image supplied again as a calibration array
+                // has no such column binding.
+                if usage.describes(p, reading)
+                    && !matches!(
+                        (usage, &table),
+                        (
+                            Usage::Decision(_),
+                            DataLeaf::TableWhole { .. }
+                                | DataLeaf::LiteralTable { column: None, .. }
+                        )
+                    )
+                {
                     continue;
                 }
                 if let Usage::Declaration(_, value) = usage
