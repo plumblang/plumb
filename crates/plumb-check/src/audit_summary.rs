@@ -728,7 +728,6 @@ fn record_q_dmap_cores(
     }
 }
 
-// Decide which comparisons test the candidate before replacing its model in any replay.
 // One named comparison can be required by more than one linked scope.
 struct SelectedComparisons<'a> {
     theory: &'a ResolvedTheory,
@@ -737,30 +736,24 @@ struct SelectedComparisons<'a> {
 }
 
 impl<'a> SelectedComparisons<'a> {
-    fn entry(
-        audit: &Audit<'_>,
-        p: &'a ResolvedProgram,
-        scope: &ResolvedScope,
-        entry: &ScopeEntry,
-    ) -> Option<&'a ResolvedCompare> {
-        let compare = p.compares.get(&scope.obligation_id(entry)?)?;
-        audit.selects(p, compare).then_some(compare)
-    }
-
     fn new(audit: &Audit<'_>, p: &'a ResolvedProgram, routed: &'a Routed) -> Self {
-        let mut effective = BTreeMap::new();
-        let mut by_scope = BTreeMap::new();
-        for scope in p.active_scopes() {
-            let mut ids = Vec::new();
-            for entry in &scope.entries {
-                if let Some(compare) = Self::entry(audit, p, scope, &entry.node) {
-                    let id = compare.name.as_str();
-                    ids.push(id);
-                    effective.insert(id, block(p, routed, id));
-                }
-            }
-            by_scope.insert(scope.name.as_str(), ids);
-        }
+        let effective = p
+            .audit_comparisons
+            .iter()
+            .map(|id| (id.as_str(), block(p, routed, id)))
+            .collect();
+        let by_scope = p
+            .active_scopes()
+            .map(|scope| {
+                let ids = scope
+                    .entries
+                    .iter()
+                    .filter_map(|entry| scope.obligation_id(&entry.node))
+                    .filter_map(|id| p.audit_comparisons.get(&id).map(String::as_str))
+                    .collect();
+                (scope.name.as_str(), ids)
+            })
+            .collect();
         Self {
             theory: &p.theories[audit.theory],
             by_scope,
@@ -785,7 +778,8 @@ impl<'a> SelectedComparisons<'a> {
             ..
         } = &entry.node
         else {
-            return Self::entry(audit, p, scope, &entry.node).cloned();
+            let compare = p.compares.get(&scope.obligation_id(&entry.node)?)?;
+            return audit.selects(p, compare).then(|| compare.clone());
         };
         // Direct blocks outside the active scopes have no instantiated comparison. Build
         // only the reader plan, without borrowing another check's model, bindings or rows.

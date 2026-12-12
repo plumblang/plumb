@@ -92,7 +92,7 @@ pub(crate) fn default_boxes_for<'p>(
     };
     let method = compare.method.name.text.as_str();
     if method != "consistency_graph"
-        && !(method == "exclusion_contour" && p.is_scope_block(&compare.name))
+        && !(method == "exclusion_contour" && p.audit_comparisons.contains(&compare.name))
     {
         return Vec::new();
     }

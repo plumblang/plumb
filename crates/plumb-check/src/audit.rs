@@ -7,11 +7,10 @@ use plumb_evaluate::compare::consistency::free_parameters;
 use plumb_evaluate::compare::{ComparisonMemo, Factors, combined_inputs, include_condition};
 use plumb_evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
 use plumb_evaluate::graph::{
-    audit_observation, bridge_theory, detect_aliased_data_leaves, observable_nuisance_sets,
-    pin_overlap,
+    audit_observation, detect_aliased_data_leaves, observable_nuisance_sets, pin_overlap,
 };
 use plumb_evaluate::num::{q_canonical, q_from_str};
-use plumb_evaluate::roles::{ModelRef, compare_plan, constraint_parameters, model_ref};
+use plumb_evaluate::roles::{compare_plan, comparison_theory, constraint_parameters};
 use plumb_stdlib::is_std_module;
 use plumb_syntax::ast::{
     Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Method, Module,
@@ -19,8 +18,7 @@ use plumb_syntax::ast::{
 };
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
-    ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, SymbolId,
-    symbol_id,
+    ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedScope, SymbolId, symbol_id,
 };
 use plumb_syntax::parser::{UnitSymbols, replacement_budget_text};
 use plumb_syntax::resolve::item_name;
@@ -157,16 +155,6 @@ impl CheckInputs {
                             .is_some()
                 })
             })
-    }
-}
-
-fn comparison_theory<'a>(
-    p: &'a ResolvedProgram,
-    compare: &ResolvedCompare,
-) -> Option<&'a ResolvedTheory> {
-    match model_ref(p, compare)? {
-        ModelRef::Theory(theory) => Some(theory),
-        ModelRef::Bridge(bridge) => bridge_theory(p, bridge),
     }
 }
 
@@ -1600,6 +1588,7 @@ impl Audit<'_> {
             .map(|name| p.scopes[name].clone())
             .collect();
         p.entry_obligations.clear();
+        p.audit_comparisons.clear();
         for scope in scopes {
             for entry in &scope.entries {
                 let Some(id) = scope_obligation(&scope, &entry.node) else {
@@ -1668,12 +1657,18 @@ impl Audit<'_> {
                             .insert(scope.name.clone());
                     }
                 }
+                if matches!(entry.node, ScopeEntry::AuditBlock { .. })
+                    || (self.mode == AuditMode::Search
+                        && p.compares.get(&id).is_some_and(|cmp| self.selects(p, cmp)))
+                {
+                    p.audit_comparisons.insert(id.clone());
+                }
                 p.entry_obligations.insert(id);
             }
         }
         if self.mode == AuditMode::Search && !judges.is_empty() {
             for id in p.audit_obligation_scopes.keys() {
-                if p.compares.get(id).is_some_and(|cmp| self.selects(p, cmp)) {
+                if p.audit_comparisons.contains(id) {
                     let compare = p.compares.get_mut(id).unwrap();
                     bind_named_check(compare, &judges, fixed);
                 }

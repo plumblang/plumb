@@ -127,7 +127,7 @@ impl<'a> ComparisonMemo<'a> {
         if kernel.p.audit_scope.is_none() {
             return;
         }
-        if kernel.p.is_scope_block(&kernel.cmp.name)
+        if kernel.p.audit_comparisons.contains(&kernel.cmp.name)
             && let Some(theory) = plan.theory
         {
             self.reader_rows

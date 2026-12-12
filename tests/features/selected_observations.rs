@@ -369,3 +369,194 @@ scope frozen { baseline reference check local: a accept chi2 <= 1 }
         assert_eq!(report.audit_summary.unwrap().unused_parameters, ["x"]);
     }
 }
+
+const ENDPOINT: &str = r#"
+role signal
+assumption stat.published: StatisticalModel
+inference endpt: signal {
+  noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+theory model { x in [-10,10] predict signal = x / 20 + 2 }
+compare epi: endpt ~ model by exclusion_contour
+scope frozen { check epi }
+"#;
+
+#[test]
+fn selected_endpoints_enclose_the_declared_box_and_respect_fixed_points() {
+    use plumb::domain::{Disposition, RefusalReason, ScopeCoverage};
+    let candidate = "import std.referee (model as proposal)";
+    for (check, id) in [
+        ("check epi", "epi"),
+        ("check edge: endpt by exclusion_contour", "frozen::edge"),
+    ] {
+        let library = ENDPOINT.replace("check epi", check);
+        for (formula, predicted, empirical) in [
+            ("x / 20 + 2", ("3/2", "5/2"), EmpiricalResult::Agreement),
+            ("x / 20 + 4", ("7/2", "9/2"), EmpiricalResult::Conflict),
+            ("x", ("-10", "10"), EmpiricalResult::Undetermined),
+        ] {
+            let source = library.replace("x / 20 + 2", formula);
+            let report = audit(&source, candidate, None);
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.empirical, empirical);
+            assert_eq!(summary.coverage, ScopeCoverage::Complete);
+            assert!(summary.tested_domain.unprobed.is_empty());
+            let bounds = &summary.tested_domain.whole_box["x"];
+            assert_eq!((bounds.lo.as_str(), bounds.hi.as_str()), ("-10", "10"));
+            let finding = &report.findings[id];
+            assert!(finding.assumptions.contains(&format!("{id}::box.x")));
+            let enclosure = finding.measures["predicted"].as_interval().unwrap();
+            assert_eq!((enclosure.lo.as_str(), enclosure.hi.as_str()), predicted);
+        }
+        let source = library.replace("x / 20 + 2", "x");
+        for (x, empirical) in [
+            ("2", EmpiricalResult::Agreement),
+            ("4", EmpiricalResult::Conflict),
+        ] {
+            let fixed = BTreeMap::from([("x".into(), x.into())]);
+            let summary = audit(&source, candidate, Some(&fixed))
+                .audit_summary
+                .unwrap();
+            assert_eq!(summary.empirical, empirical);
+            assert_eq!(summary.tested_domain.fixed, fixed);
+            assert!(summary.tested_domain.whole_box.is_empty());
+        }
+        let wrong = library.replace(
+            "inference endpt: signal {\n  noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published\n}",
+            "measurement endpt: signal = 2 +- 1",
+        );
+        let report = audit(&wrong, candidate, None);
+        assert!(matches!(
+            report.findings[id].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                ..
+            }
+        ));
+        assert_eq!(
+            report.audit_summary.unwrap().coverage,
+            ScopeCoverage::Incomplete
+        );
+    }
+}
+
+#[test]
+fn independent_and_standalone_contours_do_not_inherit_the_audited_domain() {
+    use plumb::domain::{Disposition, UnassessedReason};
+    let control = audit(ENDPOINT, "theory proposal { x in [-1,1] }", None);
+    let standalone = plumb::check::check_with_modules(
+        &[SourceFile::new("standalone.plumb", ENDPOINT)],
+        &BTreeMap::new(),
+        &MemoryStore::default(),
+    );
+    for report in [control, standalone] {
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let finding = &report.findings["epi"];
+        assert!(!finding.assumptions.contains("epi::box.x"));
+        assert!(matches!(
+            finding.disposition,
+            Disposition::Unassessed {
+                reason: UnassessedReason::NoApplicableChecker
+            }
+        ));
+    }
+}
+
+#[test]
+fn point_parity_does_not_evaluate_a_named_contour_over_the_search_box() {
+    let report = plumb::check::parity_point_with_modules(
+        &[SourceFile::new("candidate.plumb", "")],
+        &BTreeMap::from([(
+            "std.referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", ENDPOINT),
+        )]),
+        &MemoryStore::default(),
+        "model",
+        "frozen",
+        &BTreeMap::from([("x".into(), "2".into())]),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(!report.findings["epi"].assumptions.contains("epi::box.x"));
+}
+
+#[test]
+fn a_named_endpoint_refits_the_reference_over_its_own_box() {
+    let source = ENDPOINT.replace(
+        "scope frozen {",
+        "theory reference { y in [4,5] predict signal = y }\nscope frozen { baseline reference",
+    );
+    let candidate = "import std.referee (model as proposal)";
+    let summary = audit(&source, candidate, None).audit_summary.unwrap();
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(baseline.status, SurplusStatus::Accommodation);
+    assert_eq!(baseline.conflict_core, ["endpt".to_owned()].into());
+    let partial = audit(&source.replace("[4,5]", "[2,5]"), candidate, None)
+        .audit_summary
+        .unwrap();
+    let baseline = &partial.predictive_surplus.baselines["reference"];
+    assert_eq!(baseline.status, SurplusStatus::Inconclusive);
+    assert_eq!(baseline.possible_core, ["endpt".to_owned()].into());
+}
+
+#[test]
+fn a_linked_named_endpoint_resolves_its_bridge_and_explicit_domain() {
+    for model in ["model.signal", "joint(model)", "model at x in [-10,10]"] {
+        let source = ENDPOINT
+            .replace("~ model by", &format!("~ {model} by"))
+            .replace(
+                "scope frozen {",
+                "scope frozen { share witness with other } scope other {",
+            );
+        let report = audit(&source, "import std.referee (model as proposal)", None);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{source}");
+        let bounds = &summary.tested_domain.whole_box["x"];
+        assert_eq!((bounds.lo.as_str(), bounds.hi.as_str()), ("-10", "10"));
+        assert!(report.findings["epi"].assumptions.contains("epi::box.x"));
+    }
+}
+
+#[test]
+fn a_control_on_the_baseline_stays_independent_during_price_replay() {
+    let source = r#"
+assumption regime.base: RegimeApproximation
+assumption math.identity: MathematicalPremise states 1 == 1
+assumption stat.published: StatisticalModel
+role anchor
+role raw
+role summary
+inference endpt: anchor {
+  noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+measurement b: summary = 1 +- 1
+theory reference { y in [1,3] predict anchor = y predict raw = 1 }
+theory alt { y in [1,3] predict anchor = y predict raw = 1 }
+theory proposal extends reference { predict summary = 1 }
+rule conversion: (raw) -> summary requires math.identity grants regime.base = raw
+claim identity: 1 == 1 discharges math.identity by exact_rational
+compare probe: endpt ~ reference by exclusion_contour
+compare result: b ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen {
+  baseline reference
+  limit price <= 0
+  check probe
+  check identity after probe
+  check result
+}
+"#;
+    for (model, expected) in [("reference", 0), ("alt", 0), ("reference at y = 2", 1)] {
+        let source = source.replace("~ reference by", &format!("~ {model} by"));
+        let report = audit(&source, "", None);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.complexity.dropped_assumptions, expected, "{model}");
+        assert_eq!(summary.complexity.price, expected, "{model}");
+        assert_eq!(
+            report.findings["identity"].disposition.class_key(),
+            if expected == 1 {
+                "conditional_result"
+            } else {
+                "blocked"
+            }
+        );
+    }
+}

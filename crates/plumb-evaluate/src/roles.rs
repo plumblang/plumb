@@ -1806,6 +1806,17 @@ pub fn model_ref<'p>(p: &'p ResolvedProgram, compare: &ResolvedCompare) -> Optio
     p.theories.get(&name).map(ModelRef::Theory)
 }
 
+#[doc(hidden)]
+pub fn comparison_theory<'p>(
+    p: &'p ResolvedProgram,
+    compare: &ResolvedCompare,
+) -> Option<&'p ResolvedTheory> {
+    match model_ref(p, compare)? {
+        ModelRef::Theory(theory) => Some(theory),
+        ModelRef::Bridge(bridge) => bridge_theory(p, bridge),
+    }
+}
+
 fn observation_coordinates<'p>(
     p: &'p ResolvedProgram,
     program: Option<&'p ElaboratedProgram>,

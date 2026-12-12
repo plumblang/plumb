@@ -241,7 +241,7 @@ pub fn context_sha256(prepared: &Prepared, selection: &str) -> String {
         module_imports,
         &p.audit_scope,
         &p.audit_theory,
-        &p.audit_obligation_scopes,
+        (&p.audit_obligation_scopes, &p.audit_comparisons),
         &p.candidate_files,
         candidate_grants,
         p.entry_is_std(),
@@ -580,6 +580,8 @@ fn project(
         kept_keys.contains(key.as_str()) || p.referee_symbols.contains(origin)
     });
     q.entry_obligations = order.iter().cloned().collect();
+    q.audit_comparisons
+        .retain(|id| kept_keys.contains(id.as_str()));
     q.audit_obligation_scopes
         .retain(|id, _| kept_keys.contains(id.as_str()));
     q.candidate_files.clear();
@@ -666,7 +668,7 @@ fn project(
         routing_only,
         items,
         &q.symbol_origins,
-        &q.audit_obligation_scopes,
+        (&q.audit_obligation_scopes, &q.audit_comparisons),
         &q.referee_symbols,
         &projected.artifact_provenance,
         files,

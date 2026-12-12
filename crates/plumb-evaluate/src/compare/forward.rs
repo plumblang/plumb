@@ -1230,8 +1230,8 @@ impl<'a> Kernel<'a> {
         let mut cx = self.comparison_context();
         let one = UnitScale::one();
         let mut globals = BTreeMap::new();
-        let scoped_contour =
-            self.method() == "exclusion_contour" && self.p.is_scope_block(&self.cmp.name);
+        let scoped_contour = self.method() == "exclusion_contour"
+            && self.p.audit_comparisons.contains(&self.cmp.name);
         {
             let ev = Ev::root(&cx, None, &one);
             let enclose = |lo: Real, hi: Real| -> Run<Real> {

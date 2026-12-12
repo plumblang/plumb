@@ -1341,6 +1341,8 @@ pub struct ResolvedProgram {
     pub audit_scope: Option<String>,
     /// Also selects the grants for named fits, which have a design matrix as their model.
     pub audit_theory: Option<String>,
+    /// Blocks and named checks bound to the audit domain, frozen before baseline replay.
+    pub audit_comparisons: BTreeSet<String>,
     pub audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
     pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
@@ -1465,6 +1467,7 @@ impl ResolvedProgram {
             backend_point: _,
             audit_scope: _,
             audit_theory: _,
+            audit_comparisons: _,
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,
@@ -1544,6 +1547,7 @@ impl ResolvedProgram {
             backend_point: _,
             audit_scope: _,
             audit_theory: _,
+            audit_comparisons: _,
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,
