@@ -34,6 +34,8 @@ enum Id {
 enum Method {
     Check,
     Audit,
+    Requirements,
+    Why,
     Goals,
     Axioms,
     Show,
@@ -120,7 +122,7 @@ struct AuditParams {
 struct GoalsParams {
     #[serde(default)]
     case: Option<String>,
-    target: PathBuf,
+    target: Option<PathBuf>,
     #[serde(default)]
     theory: Option<String>,
     #[serde(default)]
@@ -282,7 +284,7 @@ impl Server {
                     cached,
                 )
             }
-            Method::Goals => {
+            Method::Goals | Method::Requirements => {
                 let p: GoalsParams = match params(raw) {
                     Ok(p) => p,
                     Err(message) => return invalid(Some(id), "invalid_params", message),
@@ -301,10 +303,24 @@ impl Server {
                     no_cache: p.no_cache,
                     offline: self.offline || p.offline,
                 };
-                let outcome = goals_command(true, p.target, inspection, &mut out, cache);
+                let outcome = if matches!(request.method, Method::Requirements) {
+                    let valid = match p.target.as_deref() {
+                        Some(path) => inspection.validate(path, false),
+                        None => inspection.scope_only().map(|_| ()),
+                    };
+                    if let Err(message) = valid {
+                        return invalid(Some(id), "invalid_params", message);
+                    }
+                    super::inspection::requirements(true, p.target, inspection, &mut out, cache)
+                } else {
+                    let Some(target) = p.target else {
+                        return invalid(Some(id), "invalid_params", "goals requires a target");
+                    };
+                    goals_command(true, target, inspection, &mut out, cache)
+                };
                 (outcome, !p.no_cache)
             }
-            Method::Axioms => {
+            Method::Axioms | Method::Why => {
                 let p: AxiomsParams = match params(raw) {
                     Ok(p) => p,
                     Err(message) => return invalid(Some(id), "invalid_params", message),
@@ -323,15 +339,40 @@ impl Server {
                 } else {
                     &mut self.cache
                 };
-                let outcome = super::axioms_command(
-                    true,
-                    p.target,
-                    inspection,
-                    p.obligation,
-                    &mut out,
-                    cache,
-                );
-                (outcome, !p.no_cache)
+                if matches!(request.method, Method::Why) {
+                    let Some(obligation) = p.obligation else {
+                        return invalid(
+                            Some(id),
+                            "invalid_params",
+                            "why requires an exact obligation ID",
+                        );
+                    };
+                    if let Err(message) = inspection.validate(&p.target, true) {
+                        return invalid(Some(id), "invalid_params", message);
+                    }
+                    let cached = !p.no_cache && super::inspection::is_module(&p.target);
+                    (
+                        super::inspection::why(
+                            true,
+                            p.target,
+                            &obligation,
+                            inspection,
+                            &mut out,
+                            cache,
+                        ),
+                        cached,
+                    )
+                } else {
+                    let outcome = super::axioms_command(
+                        true,
+                        p.target,
+                        inspection,
+                        p.obligation,
+                        &mut out,
+                        cache,
+                    );
+                    (outcome, !p.no_cache)
+                }
             }
             Method::Show => {
                 let p: ShowParams = match params(raw) {

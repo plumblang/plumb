@@ -1371,7 +1371,7 @@ pub fn load_program_with_lock_mode(
     locked: bool,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path,
+        Some(entry_path),
         workspace_root,
         std_root,
         false,
@@ -1394,7 +1394,7 @@ pub(crate) fn load_program_in(
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path,
+        Some(entry_path),
         None,
         std_root,
         false,
@@ -1425,12 +1425,32 @@ pub(crate) fn load_audit_program_in(
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path,
+        Some(entry_path),
         None,
         std_root,
         true,
         scope,
         case,
+        LoadMode::Run { locked, offline },
+        memo,
+    )
+}
+
+/// Load the referee without picking a candidate, using the same pins and data as an audit.
+pub(crate) fn load_scope_in(
+    scope: &str,
+    std_root: Option<&Path>,
+    locked: bool,
+    offline: bool,
+    memo: Option<&mut ArtifactMemo>,
+) -> Result<LoadedProgram, LoaderError> {
+    load_library(
+        None,
+        None,
+        std_root,
+        true,
+        Some(scope),
+        None,
         LoadMode::Run { locked, offline },
         memo,
     )
@@ -1443,7 +1463,7 @@ pub(crate) fn load_replay_program(
     case: Option<&str>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path,
+        Some(entry_path),
         None,
         std_root,
         scope.is_some(),
@@ -1461,7 +1481,7 @@ enum LoadMode {
 
 #[allow(clippy::too_many_arguments)]
 fn load_library(
-    entry_path: &Path,
+    entry: Option<&Path>,
     workspace_root: Option<&Path>,
     std_root: Option<&Path>,
     external_audit: bool,
@@ -1474,15 +1494,23 @@ fn load_library(
         LoadMode::Run { locked, offline } => (locked, offline),
         LoadMode::Replay => (true, true),
     };
+    let discovery = entry.is_none();
+    let entry_path = entry.unwrap_or(Path::new("."));
     let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
-    if locked {
+    if locked && !discovery {
         reject_redirected_locked_entry(entry_path, &entry_absolute)?;
     }
     let explicit_workspace = workspace_root.map(canonical_root).transpose()?;
-    let lock_root = find_workspace_lock_root(explicit_workspace.as_deref(), &entry_absolute)?;
+    let directory = discovery.then_some(entry_absolute.as_path());
+    let lock_root =
+        find_workspace_lock_root(explicit_workspace.as_deref().or(directory), &entry_absolute)?;
     let workspace_root = explicit_workspace
         .or_else(|| lock_root.clone())
-        .or_else(|| entry_absolute.parent().map(Path::to_path_buf))
+        .or_else(|| {
+            directory
+                .or_else(|| entry_absolute.parent())
+                .map(Path::to_path_buf)
+        })
         .ok_or_else(|| LoaderError::InvalidPath(entry_absolute.clone()))?;
     let std_root = std_root.map(canonical_root).transpose()?;
     let mut workspace_lock_sha256 = None;
@@ -1516,7 +1544,7 @@ fn load_library(
                     ParseCache::default(),
                     !matches!(mode, LoadMode::Replay),
                 )?;
-                let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
+                let entry = if !discovery && let Ok(relative) = entry_absolute.strip_prefix(root) {
                     let (name, pin) = library
                         .lockfile
                         .modules
@@ -1584,7 +1612,9 @@ fn load_library(
             return Err(LoaderError::UnpinnedModule(path.clone()));
         }
     }
-    let entry_file = if let Some(entry) = std_entry {
+    let entry_file = if discovery {
+        SourceFile::new("scope discovery", "")
+    } else if let Some(entry) = std_entry {
         entry
     } else {
         let relative = entry_absolute
@@ -1667,6 +1697,14 @@ fn load_library(
         && !std_has_scope
     {
         let root = &workspace_root;
+        // Never walk an arbitrary working directory looking for an unpinned referee.
+        if discovery && !root.join(WORKSPACE_LOCK).exists() {
+            return Err(if is_std_module(scope) {
+                LoaderError::UnknownStdScope(scope.to_owned())
+            } else {
+                LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK))
+            });
+        }
         let mut load = || -> Result<(), LoaderError> {
             let roots = find_local_referees(root, &entry_absolute, scope, parses.symbols())?;
             if roots.is_empty() {
@@ -1957,7 +1995,7 @@ pub fn suggestion<'a>(query: &str, candidates: impl IntoIterator<Item = &'a str>
     format!("\nhelp: did you mean {}?", matches.join(" or "))
 }
 
-fn declares_scope(module: &Module, scope: &str) -> bool {
+pub(crate) fn declares_scope(module: &Module, scope: &str) -> bool {
     module
         .items
         .iter()

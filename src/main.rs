@@ -20,6 +20,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod inspection;
 mod lineage;
 mod receipts;
 mod serve;
@@ -261,7 +262,7 @@ enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
     #[command(
-        about = "Answer check, audit, goals, axioms, show, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
+        about = "Answer check, audit, requirements, why, goals, axioms, show, diff and replay requests as JSON lines over stdio, keeping checked modules warm"
     )]
     Serve {
         #[arg(long, hide = true)]
@@ -308,6 +309,23 @@ enum Commands {
         fix: Option<PathBuf>,
         #[command(flatten)]
         options: CheckOptions,
+    },
+    /// Inspect a frozen scope's requirements or see what a candidate still owes.
+    Requirements {
+        /// A .plumb file. Omit with --scope to inspect the referee before writing a candidate.
+        target: Option<PathBuf>,
+        #[command(flatten)]
+        inspection: Inspection,
+    },
+    /// Explain one exact finding, its evidence, prerequisites and next check.
+    Why {
+        /// A receipt.json to inspect directly or a .plumb file to check now.
+        target: PathBuf,
+        /// Exact finding ID, including any scope prefix (e.g. std.gravity.cassini::cassini).
+        #[arg(long)]
+        obligation: String,
+        #[command(flatten)]
+        inspection: Inspection,
     },
     #[command(about = "List what a module or audit still needs: its typed open goals")]
     Goals {
@@ -639,6 +657,34 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     camb: camb.map(|path| (path, camb_sha256)),
                     camb_template_sha256,
                 }),
+                &mut Out::Stdout,
+                &mut CheckCache::default(),
+            )
+        }
+        Commands::Requirements {
+            target,
+            mut inspection,
+        } => {
+            inspection.offline = cli.offline;
+            inspection::requirements(
+                cli.json,
+                target,
+                inspection,
+                &mut Out::Stdout,
+                &mut CheckCache::default(),
+            )
+        }
+        Commands::Why {
+            target,
+            obligation,
+            mut inspection,
+        } => {
+            inspection.offline = cli.offline;
+            inspection::why(
+                cli.json,
+                target,
+                &obligation,
+                inspection,
                 &mut Out::Stdout,
                 &mut CheckCache::default(),
             )
@@ -1791,45 +1837,60 @@ fn check_command(
 }
 
 /// Which check or audit an inspection command runs before reporting on it.
+#[derive(Args)]
 struct Inspection {
+    /// Run the named audit declared in the file.
+    #[arg(long)]
     case: Option<String>,
+    /// Audit this candidate theory (defaults to the only theory in the file).
+    #[arg(long)]
     theory: Option<String>,
+    /// Name of the frozen referee scope.
+    #[arg(long)]
     scope: Option<String>,
+    /// Path to a local standard library overriding embedded std.
+    #[arg(long)]
     std: Option<PathBuf>,
+    /// Require workspace inputs to match plumb.lock.
+    #[arg(long)]
     locked: bool,
+    /// Disable the private evaluation cache for this run.
+    #[arg(long)]
     no_cache: bool,
+    #[arg(skip)]
     offline: bool,
 }
 
 impl Inspection {
     /// Runs the audit when a theory or scope is named, and the module's checks otherwise.
     fn run(&self, target: &Path, cache: &mut CheckCache) -> Result<CheckRun, RunnerError> {
-        require_plumb_file(target)?;
-        let std = self.std.clone().or_else(default_std_root);
-        let options = RunOptions {
-            std_root: std.as_deref(),
+        self.run_with(target, cache, None)
+    }
+
+    fn options<'a>(&self, std_root: Option<&'a Path>) -> RunOptions<'a> {
+        RunOptions {
+            std_root,
             cache: !self.no_cache,
             locked: self.locked,
             offline: self.offline,
             ..RunOptions::default()
-        };
-        if let Some(case) = &self.case {
-            if self.theory.is_some() || self.scope.is_some() {
-                return Err(RunnerError::Validation(
-                    "a named audit supplies its own theory and scope".into(),
-                ));
-            }
-            plumb::runner::run_experiment_in(target, case, options, cache)
-        } else if self.theory.is_some() || self.scope.is_some() {
-            let selection = AuditSelection {
-                theory: self.theory.as_deref(),
-                scope: self.scope.as_deref(),
-                witness: None,
-            };
-            run_audit_in(target, selection, options, cache)
-        } else {
-            run_check_in(target, options, cache)
         }
+    }
+
+    fn run_with(
+        &self,
+        target: &Path,
+        cache: &mut CheckCache,
+        requirements: Option<&mut plumb::runner::inspection::Requirements>,
+    ) -> Result<CheckRun, RunnerError> {
+        require_plumb_file(target)?;
+        let std = self.std.clone().or_else(default_std_root);
+        plumb::runner::inspection::Selection {
+            case: self.case.as_deref(),
+            theory: self.theory.as_deref(),
+            scope: self.scope.as_deref(),
+        }
+        .run_in(target, self.options(std.as_deref()), cache, requirements)
     }
 }
 

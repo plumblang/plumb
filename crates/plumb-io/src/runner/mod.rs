@@ -6,6 +6,7 @@ pub mod class;
 pub mod doc;
 mod experiments;
 pub use experiments::{ExperimentPlan, experiments};
+pub mod inspection;
 pub mod lean;
 pub mod lineage;
 #[doc(hidden)]
@@ -310,6 +311,15 @@ pub fn run_check_in(
     options: RunOptions,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
+    check_in(target, options, cache, None)
+}
+
+fn check_in(
+    target: &Path,
+    options: RunOptions,
+    cache: &mut modules::CheckCache,
+    inspect: Option<&mut inspection::Requirements>,
+) -> Result<CheckRun, RunnerError> {
     let RunOptions {
         std_root,
         locked,
@@ -341,7 +351,7 @@ pub fn run_check_in(
     }) {
         experiments::check_parse(target, &loaded.entry_file, &entry)?;
         if let Some(plan) = experiments::select(&entry, None, false)? {
-            return run_experiment_in(target, &plan.name, options, cache);
+            return experiment_in(target, &plan.name, options, cache, inspect);
         }
     }
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
@@ -361,14 +371,22 @@ pub fn run_check_in(
         Ok(parsed) => match parsed.prepare(&loaded.store, None) {
             Ok(mut prepared) => {
                 cache.seed(&mut prepared, &mut loaded, "", disk.as_ref(), &session);
-                lean::check_prepared(
+                let report = lean::check_prepared(
                     &prepared,
                     &loaded.store,
                     &loaded.workspace_root,
                     None,
                     &session,
                     &ReplaySession::default(),
-                )
+                );
+                if let Some(inspect) = inspect {
+                    let theory = entry.module.items.iter().find_map(|item| match &item.kind {
+                        ItemKind::Audit { theory, .. } => Some(theory.dotted()),
+                        _ => None,
+                    });
+                    inspect.record(&prepared.program, theory.as_deref(), &report);
+                }
+                report
             }
             Err(d) => plumb_check::empty_report(d),
         },
@@ -401,7 +419,7 @@ pub fn run_audit_in(
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     let before = cache.stats;
-    let mut run = audit_in(target, selection, None, options, cache)?;
+    let mut run = audit_in(target, selection, None, options, cache, None)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
@@ -412,13 +430,23 @@ pub fn run_experiment_in(
     options: RunOptions,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
+    experiment_in(target, name, options, cache, None)
+}
+
+fn experiment_in(
+    target: &Path,
+    name: &str,
+    options: RunOptions,
+    cache: &mut modules::CheckCache,
+    inspect: Option<&mut inspection::Requirements>,
+) -> Result<CheckRun, RunnerError> {
     let before = cache.stats;
     let selection = AuditSelection {
         theory: None,
         scope: None,
         witness: None,
     };
-    let mut run = audit_in(target, selection, Some(name), options, cache)?;
+    let mut run = audit_in(target, selection, Some(name), options, cache, inspect)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
@@ -546,6 +574,7 @@ fn audit_in(
     case: Option<&str>,
     options: RunOptions,
     cache: &mut modules::CheckCache,
+    inspect: Option<&mut inspection::Requirements>,
 ) -> Result<CheckRun, RunnerError> {
     let RunOptions {
         std_root,
@@ -624,7 +653,9 @@ fn audit_in(
         backend_tag: "native",
     };
 
-    if let Some(disk) = disk.as_ref()
+    // Requirements need the resolved declarations even on an authenticated report hit.
+    if inspect.is_none()
+        && let Some(disk) = disk.as_ref()
         && let Some(pack) = disk.scope_pack(&cache_input)
         && !pack.has_lean_claims
         && let Some(report) = disk.audit_report(&cache_input, &pack.ir_sha256)
@@ -660,6 +691,9 @@ fn audit_in(
         && let Some(disk) = disk.as_ref()
         && let Some(report) = disk.audit_report(&cache_input, &prepared.program.ir_sha256)
     {
+        if let Some(inspect) = inspect {
+            inspect.record(&prepared.program, Some(theory), &report);
+        }
         if report.scope_id.is_some() {
             disk.save_scope_pack(
                 &cache_input,
@@ -704,6 +738,9 @@ fn audit_in(
     );
     if let Some(summary) = &mut report.audit_summary {
         summary.experiment = record;
+    }
+    if let Some(inspect) = inspect {
+        inspect.record(&prepared.program, Some(theory), &report);
     }
     replays.persist(&replay_session);
     cache.stats.baseline_replays_reused += replay_session.reused();

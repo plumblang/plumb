@@ -1,3 +1,5 @@
+mod inspection;
+
 use crate::write_tower;
 use plumb::runner::lock_dir;
 use serde_json::{Value, json};

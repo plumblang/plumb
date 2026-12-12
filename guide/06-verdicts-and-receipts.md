@@ -323,6 +323,46 @@ cost one literal more than calling a trusted helper that computes the
 same expression. Both can give χ² = 0 and the same scientific result
 while only one meets a study's price limit.
 
+### Inspect requirements and explain a finding
+
+Start with `plumb requirements --scope std.gravity.cassini`. The referee
+asks for a dimensionless `gravity.ppn_gamma_minus_one` prediction. The
+`cassini_gamma` inference requires `regime.ppn_metric` and assumes
+`stat.ppn_marginal`. A scope's `allow` list gives permission to use a
+premise. It does not establish that premise.
+
+With just `--scope`, Plumb resolves the standard library or a pinned local
+referee in your workspace. It lists linked scopes, obligations, prerequisites,
+observations, roles, units, axes and cuts. No candidate has run, so `status`,
+`coverage`, `axioms` and each `disposition` are null in JSON.
+
+Try the [named experiment](03-language.md#run-a-named-experiment) in
+`test.plumb`. Use `--case` for its fixed coordinates or select a theory and
+scope explicitly for a separate search.
+
+```sh
+plumb requirements test.plumb --case null --json
+plumb requirements test.plumb --theory light_time --scope std.gravity.cassini
+plumb why test.plumb --case null --obligation std.gravity.cassini::cassini
+plumb audit test.plumb --case null --out runs/null
+plumb why runs/null/receipt.json --obligation std.gravity.cassini::cassini --json
+```
+
+In `requirements` JSON, use the keys of `obligations` as exact IDs. Compare
+`declared` with `observed` to see which observations the checker recorded
+after routing. A blocked check can have no recorded observations.
+`required_roles` lists prediction targets. Look them up under
+`observations[observation].roles` and inspect `bridge_id`, `open_goals`
+and `axioms` to see how far the candidate gets.
+
+`why` reads a saved receipt directly, verifies its integrity and needs no
+source files. Give it a `.plumb` file for a live run. The JSON includes
+the exact `finding`, its `provenance`, the audit's `coverage` and a
+`next_check`. A blocked finding marks a gap in coverage even if an upstream
+comparison found a conflict. Follow `upstream` from the immediate blocker
+to its cause. `missing_upstream` names a prerequisite whose finding the
+receipt did not retain. Neither command changes assumptions or source files.
+
 ### Open goals
 
 An `incomplete` result says that something is missing. The receipt's
@@ -574,6 +614,8 @@ again, whatever its modification time.
 | --- | --- | --- |
 | `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
 | `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix`, `class`, `class_sha256`, `camb`, `camb_sha256`, `camb_template_sha256` | `plumb --json audit` |
+| `requirements` | `scope` alone or `target` with optional `case` or `theory` and `scope`. Both forms accept `std`, `locked`, `offline`, `no_cache`. | `plumb --json requirements` |
+| `why` | `target`, `obligation`. For a live run, the optional `requirements` parameters also apply. | `plumb --json why` |
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
@@ -588,7 +630,8 @@ be combined with the other backend, `witness` or `fix`. `no_cache` evaluates tha
 in memory or in the private cache, as `--no-cache` does; the server also
 verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
-string and is echoed back unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
+string and is echoed back unchanged. For `check`, `audit`, `requirements`,
+live `why`, `goals` and `axioms`, `modules` counts the
 imported modules whose checked results were `reused` or freshly `checked`,
 the upstream claims and fits whose results were reused from them
 (`obligations_reused`), and the audit-summary baseline replays reused across
@@ -615,13 +658,15 @@ running:
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb audit --json`, `plumb goals --json` and `plumb axioms --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements`, `why`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
 | `plumb init [dir] [--template basic \| data \| audit \| lean]` | Create a starter project. |
 | `plumb check <file.plumb> [--locked] [--out <dir>] [--force]` | Run a module's checks. Use `--locked` to verify pinned inputs and `--force` to replace an existing output attempt. |
 | `plumb audit <file.plumb> --scope <name> [--theory <name>] [--locked] [--out <dir>] [--force]` | Test a theory against a frozen scope and emit `audit_summary`. |
+| `plumb requirements [file.plumb] [--case <name> \| --theory <name> --scope <name>]` | Inspect a frozen scope with `--scope` alone or list a candidate's obligations, bridges and open goals. |
+| `plumb why <receipt.json \| file.plumb> --obligation <id>` | Explain an exact finding and trace its blockers. A live run also accepts `--case` or `--theory` and `--scope`. |
 | `plumb goals <file.plumb> [--scope <name>] [--theory <name>] [--locked]` | List the open goals of a check or audit, grouped by kind. With `--json`, print `{"status": ..., "open_goals": [...]}`. |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--locked] [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check] [--std <dir>]` | Format one or more `.plumb` modules into canonical layout. |
@@ -645,7 +690,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
-| `plumb serve` | Answer `check`, `audit`, `goals`, `axioms`, `show`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
+| `plumb serve` | Answer `check`, `audit`, `requirements`, `why`, `goals`, `axioms`, `show`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
 
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.
