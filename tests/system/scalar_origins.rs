@@ -393,6 +393,45 @@ b,10,0
     assert!(selection.tables[source].as_ref().unwrap().contains("mask"));
 
     let referee = root.join("referee.plumb");
+    let rows = fs::read_to_string(&referee).unwrap();
+    let input = rows.split_once("scope frozen").unwrap().0;
+    let named = input
+        .replace("CSV[Dimensionless,Dimensionless]", "CSV")
+        .replace(
+            "def cut = 0",
+            "def cut = 0\ndef reading = series[\"reading\"]",
+        )
+        .replace("value series[\"reading\"]", "value reading");
+    let views = format!(
+        r#"{named}
+measurement remaining: Vector[rows_axis, Dimensionless] {{
+  value reading
+  select mask covariate series["mask"] == cut
+  noise gaussian(sigma = 1)
+}}
+theory zero {{ predict lab.signal = 0 }}
+compare small: selected ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare large: remaining ~ zero accept chi2 <= 9 by gaussian_ldlt
+"#
+    );
+    let probe = root.join("views.plumb");
+    fs::write(&probe, views).unwrap();
+    let views = run_check(
+        &probe,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
+    assert!(views.diagnostics.is_empty(), "{:?}", views.diagnostics);
+    for (id, verdict, score) in [("small", "compared", "1"), ("large", "conflict", "100")] {
+        let f = &views.findings[id];
+        assert_eq!(f.disposition.class_key(), verdict, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+    }
+    fs::remove_file(probe).unwrap();
     let with_sensor = fs::read_to_string(&referee)
         .unwrap()
         .replace(

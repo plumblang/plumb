@@ -141,19 +141,42 @@ pub(crate) fn fit_projections<'p>(
     )
 }
 
+// In a vector, a formula with an unbound table row is evaluated separately
+// for each row. Two masks of that column do not project one scalar centre.
+// A reduction over a bound row, by contrast, supplies a single statistic.
+fn row_formula(p: &ResolvedProgram, obs: &ResolvedObservable, value: &Expr) -> bool {
+    let ExprKind::Name(path) = &value.kind else {
+        return false;
+    };
+    if !matches!(&obs.ty, plumb_syntax::ast::Type::Named { name, .. } if name.text == "Vector") {
+        return false;
+    }
+    let Some(def) = p.defs.get(&path.dotted()) else {
+        return false;
+    };
+    let mut row = false;
+    plumb_syntax::ast::expression_names(
+        &def.def.body,
+        &mut Vec::new(),
+        false,
+        &mut |path, usage| {
+            row |= matches!(usage, NameUse::TableColumn(_)) && p.is_table_name(path, None);
+        },
+    );
+    row
+}
+
 // A second noise clause cannot remove conditioning from a named centre or
 // endpoint. Do not treat every calculation that uses it as a new owner.
 fn supplies_statistic(p: &ResolvedProgram, reading: &str, id: &SymbolId) -> bool {
     let supplies =
         |e: &Expr| matches!(&e.kind, ExprKind::Name(v) if symbol_id(p, &v.dotted()) == *id);
-    p.observables[reading]
-        .stages
-        .iter()
-        .any(|stage| match &stage.node {
-            Stage::Value(v) => supplies(v),
-            Stage::Noise { model, .. } => interval_endpoints(model).any(supplies),
-            _ => false,
-        })
+    let obs = &p.observables[reading];
+    obs.stages.iter().any(|stage| match &stage.node {
+        Stage::Value(v) => supplies(v) && !row_formula(p, obs, v),
+        Stage::Noise { model, .. } => interval_endpoints(model).any(supplies),
+        _ => false,
+    })
 }
 
 fn trace<'p>(
