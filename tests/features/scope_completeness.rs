@@ -214,6 +214,53 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
     assert!(refused.diagnostics[0].message.contains("nonnegative"));
 }
 
+#[test]
+fn q_dmap_uses_the_likelihood_partition_even_when_an_unrelated_proof_is_open() {
+    let data = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: r = 6 +- 1
+measurement c: s = 0 +- 1
+claim identity: exp(1) > 2 by exact_rational
+scope frozen {
+    check left: a accept chi2 <= 100
+    check right: b accept chi2 <= 100
+    accept q_dmap <= 10
+    check identity
+}
+"#;
+    for (gap, gap_status) in [
+        ("check identity", AuditStatus::Unresolved),
+        ("open unseen \"No data\"", AuditStatus::Incomplete),
+    ] {
+        let scope = data.replace("check identity", gap);
+        let conflict = run(&scope, THEORY);
+        assert_eq!(status(&conflict), AuditStatus::Contradicted);
+        assert_eq!(bounds(&conflict, "frozen::q_dmap", "q_dmap").lo, q_int(18));
+        let summary = conflict.audit_summary.as_ref().unwrap();
+        assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Conflict);
+        assert!(summary.secondary_statuses.contains(&gap_status));
+        let ok = run(&scope.replace("<= 10\n", "<= 18\n"), THEORY);
+        assert_eq!(status(&ok), gap_status);
+        assert_eq!(
+            ok.findings["frozen::q_dmap"].measures["q_dmap.result"],
+            "passed"
+        );
+    }
+    for gap in [
+        "check third: c accept chi2 <= 100",
+        "check third: c accept chi2 <= 100 after identity",
+    ] {
+        let scope = data.replace("check identity", &format!("check identity\n    {gap}"));
+        let missing = run(&scope, THEORY);
+        assert_eq!(status(&missing), AuditStatus::Incomplete);
+        let gate = &missing.findings["frozen::q_dmap"];
+        assert_eq!(gate.disposition.class_key(), "unresolved");
+        assert!(!gate.measures.contains_key("q_dmap"));
+    }
+}
+
 const NAMED_CONTROL: &str = r#"
 assumption stat.control: StatisticalModel
 measurement c: r {

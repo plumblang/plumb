@@ -1601,7 +1601,8 @@ impl Audit<'_> {
             let mut covered = Vec::new();
             let mut endpoints = Vec::new();
             let mut scope_premises = AssumptionLedger::default();
-            let mut complete = true;
+            let mut partition_complete = true;
+            let mut other_obligations_complete = true;
             let mut has_route = false;
             let mut coupled_check = false;
             for entry in &scope.entries {
@@ -1626,7 +1627,13 @@ impl Audit<'_> {
                         } => !coupled && named_inputs.contains_key(&id),
                         _ => false,
                     };
-                    complete &= certified;
+                    // A missing proof or an open phenomenon is a coverage gap.
+                    // It affects the partition only if a likelihood depends on it.
+                    if named_inputs.contains_key(&id) {
+                        partition_complete &= certified;
+                    } else {
+                        other_obligations_complete &= certified;
+                    }
                     if certified {
                         scope_premises.extend_from(&finding.assumptions);
                     }
@@ -1638,7 +1645,7 @@ impl Audit<'_> {
                 if cmp.method.name.text == "exclusion_contour" {
                     // Only a pass encloses the whole admitted box.
                     let certified = finding.disposition.class_key() == "compared";
-                    complete &= certified;
+                    partition_complete &= certified;
                     if certified {
                         scope_premises.extend_from(&finding.assumptions);
                     }
@@ -1649,7 +1656,7 @@ impl Audit<'_> {
                     if matches!(finding.disposition, Disposition::Evaluated { .. }) {
                         covered.push(cmp);
                     } else {
-                        complete = false;
+                        partition_complete = false;
                     }
                     if jointly_eligible(finding) {
                         shared.push(cmp);
@@ -1659,6 +1666,7 @@ impl Audit<'_> {
                 }
             }
             shared_premises.extend_from(&scope_premises);
+            let complete = partition_complete && other_obligations_complete;
             incomplete_shared |= !complete;
             let joint_id = scope.block_id("global_joint");
             let mut joint = None;
@@ -1675,7 +1683,7 @@ impl Audit<'_> {
                 if coupled_check || (has_route && (!complete || !skipped.is_empty())) {
                     withhold_partial_witness(&mut finding);
                 }
-                complete &= skipped.is_empty();
+                partition_complete &= skipped.is_empty();
                 excluded.extend(skipped);
                 joint = Some(finding);
             } else if self.mode == AuditMode::Search && !endpoints.is_empty() {
@@ -1725,7 +1733,7 @@ impl Audit<'_> {
                 let finding = q_dmap_gate(
                     scope.block_id("q_dmap"),
                     limit,
-                    findings.get(&joint_id).filter(|_| complete),
+                    findings.get(&joint_id).filter(|_| partition_complete),
                 );
                 incomplete_shared |= finding.measures["q_dmap.result"] != "passed";
                 findings.insert(finding.obligation_id.clone(), finding);
