@@ -998,8 +998,6 @@ pub(super) fn summarize(
     let domain = (!added.is_empty())
         .then(|| ReaderDomain::new(program, theory))
         .flatten();
-    let readers = surplus::Readers::collect(program, routed, domain.as_ref(), memo, &added);
-    let mentioned = &readers.mentioned;
     let withdrawals: BTreeSet<_> = p
         .theory_chain(theory)
         .into_iter()
@@ -1262,17 +1260,12 @@ pub(super) fn summarize(
             }
         }
     }
-    for id in candidate
+    let named = candidate
         .iter()
         .filter(|id| p.audit_obligation_scopes.contains_key(*id))
-    {
-        if !added.is_empty()
-            && let Some(Ok(plan)) = compare_plan(p, Some(program), &p.compares[id])
-        {
-            mentioned.extend(plan.parameters_read());
-            read.extend(plan_effective_parameters(program, theory, &plan));
-        }
-    }
+        .filter_map(|id| p.compares.get(id));
+    let readers = surplus::Readers::collect(program, routed, named, domain.as_ref(), memo, &added);
+    let mentioned = &readers.mentioned;
     let mut unused: BTreeSet<_> = added
         .iter()
         .copied()

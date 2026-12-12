@@ -23,6 +23,7 @@ impl<'a> Readers<'a> {
     pub(super) fn collect(
         program: &'a ElaboratedProgram,
         routed: &'a Routed,
+        named: impl Iterator<Item = &'a ResolvedCompare>,
         domain: Option<&ReaderDomain>,
         memo: &ComparisonMemo<'_>,
         added: &BTreeSet<&str>,
@@ -32,8 +33,11 @@ impl<'a> Readers<'a> {
         if added.is_empty() {
             return readers;
         }
-        for id in p.active_scopes().flat_map(scope_blocks) {
-            let block = block(p, routed, &id);
+        let blocks = p
+            .active_scopes()
+            .flat_map(scope_blocks)
+            .map(|id| block(p, routed, &id));
+        for block in blocks.chain(named) {
             readers.template.get_or_insert(block);
             for observed in &block.observed {
                 let name = observed.dotted();

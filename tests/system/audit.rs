@@ -2627,6 +2627,24 @@ theory proposal {
 }
 
 #[test]
+fn named_audit_checks_distinguish_an_effective_reader_from_an_exact_cancellation() {
+    let active = r#"
+role signal
+measurement a: signal = 0 +- 1
+theory proposal { x in [-10,10] predict signal = x }
+compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
+scope frozen { check probe }
+"#;
+    for (expression, unused) in [("x", false), ("x - x", true)] {
+        let source = active.replace("signal = x }", &format!("signal = {expression} }}"));
+        let run = Fixture::new(&source, "").report(&[]);
+        let summary = run.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert_eq!(summary.unused_parameters.contains(&"x".to_string()), unused);
+    }
+}
+
+#[test]
 fn named_checks_use_the_selected_fixed_point_and_search_seed() {
     let library = r#"
 role signal
