@@ -969,6 +969,114 @@ compare raw_test: raw ~ trial accept chi2 <= 9 by gaussian_ldlt
 }
 
 #[test]
+fn a_refold_cannot_replace_the_uncertainty_of_a_published_statistic() {
+    let rows = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[{"id":"a","role":"lab.signal","unit":"1","coordinate":""},{"id":"b","role":"lab.signal","unit":"1","coordinate":""}]}"#.to_vec();
+    let data = serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.table/v1", "id": "sample",
+        "axis_manifest_sha256": crate::support::fixtures::sha256_hex(&rows),
+        "columns": ["v", "z"],
+        "rows": [
+            {"label": "a", "values": {"v": "1", "z": "2"}},
+            {"label": "b", "values": {"v": "3", "z": "2"}}
+        ]
+    }))
+    .unwrap();
+    let checked = crate::support::Case::inline(
+        "referee.plumb",
+        r#"
+role lab.signal: Dimensionless
+artifact rows_axis: Axes from "rows.json"
+artifact samples: Table[Dimensionless,Dimensionless] from "values.json" axes rows_axis
+artifact mirror: Table[Dimensionless,Dimensionless] from "mirror.json" axes rows_axis
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.fit: StatisticalModel "Original noise."
+assumption stat.other: StatisticalModel "Claimed interval coverage."
+def reading = sum(row in samples, row["v"])
+def relay(x) = (x + x) / 2
+def copied = sum(sample in mirror, relay(sample["v"]))
+inference anchor: lab.signal = reading +- 10 {
+  assuming stat.fit
+  conditioned on physical_model requires ontology.instrument
+}
+inference repeated: lab.signal = 0 + sum(s in samples, s["v"]) +- 1
+inference duplicate: lab.signal = relay(copied) +- 1
+inference limits: lab.signal {
+  noise published_interval(lower = copied, upper = 6, level = 0.9) assuming stat.other
+}
+inference separate: lab.signal = sum(s in samples, s["z"]) +- 1
+inference moment: lab.signal = sum(s in samples, s["v"]^2) * 2/5 +- 1
+inference product: lab.signal = prod(s in mirror, s["v"]) + 1 +- 1
+theory zero { predict lab.signal = 0 }
+theory four { predict lab.signal = 4 }
+compare reused: repeated ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare copied_test: duplicate ~ four accept chi2 <= 9 by gaussian_ldlt
+compare endpoint: limits ~ four by exclusion_contour
+compare independent: separate ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare different: moment ~ four accept chi2 <= 9 by gaussian_ldlt
+compare other_op: product ~ zero accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .with_artifact("rows_axis", rows)
+    .with_artifact("samples", data.clone())
+    .with_artifact("mirror", data)
+    .check();
+    checked.assert_clean();
+    for (name, reason) in [
+        ("reused", RefusalReason::CircularCalibration),
+        ("copied_test", RefusalReason::CircularCalibration),
+        ("endpoint", RefusalReason::UnspecifiedUncertainty),
+    ] {
+        let f = checked.assert_blocked_by(name, reason, "anchor");
+        assert!(f.assumptions.contains("stat.fit"));
+        assert!(f.assumptions.contains("ontology.instrument"));
+        assert!(!f.measures.contains_key("chi2"));
+    }
+    for (name, verdict, score) in [
+        ("independent", "conflict", "16"),
+        ("different", "compared", "0"),
+        ("other_op", "conflict", "16"),
+    ] {
+        let f = checked.assert_class(name, verdict);
+        assert_eq!(f.measures["chi2"], score);
+        assert!(!f.assumptions.contains("stat.fit"));
+        assert!(!f.assumptions.contains("ontology.instrument"));
+    }
+}
+
+#[test]
+fn a_downstream_refold_does_not_change_the_original_score() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+table cells(v)
+  | first => 1
+  | second => 3
+assumption stat.other: StatisticalModel "Only for the reanalysis."
+measurement original: lab.signal = sum(row in cells, row["v"]) +- 10
+inference reanalysis: lab.signal = sum(r in cells, r["v"] + 0) +- 1 {
+  derived from original
+  assuming stat.other
+}
+theory near { predict lab.signal = 0 }
+theory far { predict lab.signal = 40 }
+compare within: original ~ near accept chi2 <= 9 by gaussian_ldlt
+compare outside: original ~ far accept chi2 <= 9 by gaussian_ldlt
+compare duplicate: reanalysis ~ near accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["duplicate"]);
+    for (name, verdict, score) in [
+        ("within", "compared", "4/25"),
+        ("outside", "conflict", "324/25"),
+    ] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), verdict, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+        assert!(!f.assumptions.contains("stat.other"));
+    }
+}
+
+#[test]
 fn a_new_noise_clause_does_not_replace_a_named_calibrations_uncertainty() {
     let report = evaluate(
         r#"

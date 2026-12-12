@@ -98,19 +98,17 @@ fn expression_expander<'p>(
     }
 }
 
-pub(super) type StatisticBinding<'a> = dyn Fn(Option<&str>, &str, &Def) -> Option<Scalar> + 'a;
+#[derive(Clone, Copy)]
+pub(super) struct Statistic<'a> {
+    program: &'a ElaboratedProgram,
+    is_reading: &'a dyn Fn(Option<&str>, &str) -> bool,
+    level: u32,
+}
 
-// Prove identity in a formal input, independently of its measured value.
-// As for argument independence, the original evaluation still checks the domain.
-pub(crate) fn returns_reading(
-    p: &ResolvedProgram,
-    expr: &Expr,
-    is_reading: impl Fn(Option<&str>, &str) -> bool,
-) -> bool {
-    let input = Scalar::Variable("@reading".into());
-    let bind = |receiver: Option<&str>, name: &str, def: &Def| {
-        if is_reading(receiver, name) {
-            return Some(input.clone());
+impl<'a> Statistic<'a> {
+    pub(super) fn bind(self, receiver: Option<&str>, name: &str, def: &Def) -> Option<Scalar> {
+        if (self.is_reading)(receiver, name) {
+            return Some(Scalar::Variable("@reading".into()));
         }
         let mut dependent = false;
         plumb_syntax::ast::visit_names(&def.body, &mut |_| dependent = true);
@@ -118,18 +116,98 @@ pub(crate) fn returns_reading(
             let span = def.name.span;
             Scalar::Variable(format!("@input:{}:{}", span.file.0, span.start))
         })
+    }
+
+    // A fold is a function of a formal row, never of the observed cell values.
+    // The lexical level distinguishes two rows of the same table in nested folds.
+    pub(super) fn row(self, over: &Expr) -> Option<(String, BoundRow<'a>)> {
+        let ExprKind::Name(path) = &over.kind else {
+            return None;
+        };
+        let name = path.dotted();
+        let table = self.program.typed_tables.get(&name);
+        let source =
+            if let Some(LoadedArtifact::Table(_, source) | LoadedArtifact::Dense(_, source, _)) =
+                self.program.artifacts.get(&name)
+            {
+                table?;
+                source.dataset_sha256().into_owned()
+            } else {
+                let p = &self.program.resolved;
+                p.tables.get(&name)?;
+                format!("inline:{:?}", plumb_syntax::ir::symbol_id(p, &name))
+            };
+        Some((
+            source,
+            BoundRow::Formal {
+                level: self.level,
+                table,
+            },
+        ))
+    }
+
+    pub(super) fn nested(self) -> Self {
+        Self {
+            level: self.level + 1,
+            ..self
+        }
+    }
+
+    fn expand(self, expr: &Expr) -> Option<Scalar> {
+        let scope = Scope {
+            statistic: Some(self),
+            ..Scope::default()
+        };
+        let value = expand_expr(
+            &self.program.resolved,
+            None,
+            None,
+            &scope,
+            expr,
+            Expansion::Reading,
+        )
+        .ok()?;
+        deep(&value, Reduction::Reading, &mut CallArguments::new())
+    }
+}
+
+fn identical(a: &Scalar, b: &Scalar) -> bool {
+    a == b || Ratio::difference(a, b).is_some_and(|r| r.num.is_zero())
+}
+
+// As for argument independence, the original evaluation still checks the domain.
+pub(crate) fn returns_reading(
+    program: &ElaboratedProgram,
+    expr: &Expr,
+    is_reading: impl Fn(Option<&str>, &str) -> bool,
+) -> bool {
+    let statistic = Statistic {
+        program,
+        is_reading: &is_reading,
+        level: 0,
     };
-    let scope = Scope {
-        statistic: Some(&bind),
-        ..Scope::default()
+    statistic
+        .expand(expr)
+        .is_some_and(|value| identical(&value, &Scalar::Variable("@reading".into())))
+}
+
+pub(crate) fn same_reduction(program: &ElaboratedProgram, a: &Expr, b: &Expr) -> bool {
+    let statistic = Statistic {
+        program,
+        is_reading: &|_, _| false,
+        level: 0,
     };
-    let Ok(value) = expand_expr(p, None, None, &scope, expr, Expansion::Reading) else {
+    let Some(left) = statistic.expand(a) else {
         return false;
     };
-    let Some(value) = deep(&value, Reduction::Reading, &mut CallArguments::new()) else {
-        return false;
-    };
-    value == input || Ratio::difference(&value, &input).is_some_and(|r| r.num.is_zero())
+    let mut reads_row = false;
+    left.visit(&mut |node| {
+        reads_row |= matches!(node, Scalar::Variable(name) if name.starts_with("@row:"));
+    });
+    reads_row
+        && statistic
+            .expand(b)
+            .is_some_and(|right| identical(&left, &right))
 }
 
 /// A first-order expansion f(c) + f'(c)(x-c) has zero partial derivative

@@ -146,7 +146,7 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 struct Scope<'a> {
     locals: Symbols,
     formal_readings: Option<&'a Symbols>,
-    statistic: Option<&'a derivative::StatisticBinding<'a>>,
+    statistic: Option<derivative::Statistic<'a>>,
     certified: Option<&'a certified::Inputs<'a>>,
     captured_lets: CapturedLets,
     let_checks: BTreeMap<String, Rc<LetChecks<'a>>>,
@@ -291,6 +291,10 @@ type ScaledColumns<'a> = BTreeMap<&'a str, (&'a [Q], UnitScale)>;
 
 #[derive(Clone)]
 enum BoundRow<'a> {
+    Formal {
+        level: u32,
+        table: Option<&'a TypedTable>,
+    },
     Inline {
         table: &'a ResolvedTable,
         index: usize,
@@ -305,6 +309,19 @@ enum BoundRow<'a> {
 impl<'a> BoundRow<'a> {
     fn cell(&self, name: &str, expand: &Expand<'a>, caller: &Scope<'a>) -> Option<Scalar> {
         match self {
+            Self::Formal { level, table } => {
+                let cell = Scalar::Variable(format!("@row:{level}:{name}"));
+                let Some(table) = table else {
+                    return Some(cell);
+                };
+                let (unit, _) = table.columns.get(name)?;
+                let scale = type_arg_scale(&expand.program.units, unit)?;
+                Some(Scalar::binary(
+                    BinOp::Mul,
+                    cell,
+                    Scalar::quantity(q_one(), scale),
+                ))
+            }
             Self::Inline {
                 table,
                 index,
@@ -821,6 +838,19 @@ impl<'a> Expand<'a> {
         if matches!(op.as_str(), "sum" | "prod") && over.positional_range().is_some() {
             return self.integer_fold(op == "prod", var, over, body, scope, depth);
         }
+        if matches!(op.as_str(), "sum" | "prod")
+            && let Some(statistic) = scope.statistic
+        {
+            let (source, row) = statistic.row(over)?;
+            let mut inner = scope.clone();
+            inner.statistic = Some(statistic.nested());
+            inner.rows.insert(var.text.clone(), row);
+            let body = self.expr(body, &inner, depth)?;
+            return Some(Scalar::call(
+                Function::Opaque(format!("@{op}:{source}")),
+                vec![body],
+            ));
+        }
         Some(if matches!(op.as_str(), "integral" | "certified_root") {
             let ExprKind::Call { callee, args } = &over.kind else {
                 return None;
@@ -1171,8 +1201,8 @@ impl<'a> Expand<'a> {
     ) -> Option<Scalar> {
         self.definition_guard(def, scope, depth)?;
         if def.params.is_empty()
-            && let Some(bind) = scope.statistic
-            && let Some(symbol) = bind(scope.theory.map(|t| t.name.as_str()), name, def)
+            && let Some(statistic) = scope.statistic
+            && let Some(symbol) = statistic.bind(scope.theory.map(|t| t.name.as_str()), name, def)
         {
             return Some(symbol);
         }

@@ -248,37 +248,46 @@ fn row_formula(p: &ResolvedProgram, obs: &ResolvedObservable, value: &Expr) -> b
     row
 }
 
+fn returns_reading<'p>(program: &'p ElaboratedProgram, mut e: &'p Expr, id: &SymbolId) -> bool {
+    let p = &program.resolved;
+    let mut seen = BTreeSet::new();
+    while let ExprKind::Name(v) = &e.kind {
+        let name = v.dotted();
+        let Some(def) = p.defs.get(&name) else {
+            break;
+        };
+        if symbol_id(p, &name) == *id {
+            return true;
+        }
+        if def.def.fixed.is_some() || !seen.insert(name) {
+            return false;
+        }
+        e = &def.def.body;
+    }
+    crate::claims::derivative::returns_reading(program, e, |receiver, name| {
+        let node = match receiver {
+            Some(t) => Node::TheoryDef(t.into(), name.into()),
+            None => Node::Def(name.into()),
+        };
+        fixed_origin(program, &Target::Node(node), |origin| origin == id).is_some()
+    })
+}
+
 // A second noise clause cannot remove conditioning from a named centre or
 // endpoint. Do not treat every calculation that uses it as a new owner.
-fn supplies_statistic<'p>(program: &'p ElaboratedProgram, reading: &str, id: &SymbolId) -> bool {
-    let p = &program.resolved;
-    let supplies = |mut e: &'p Expr| {
-        let mut seen = BTreeSet::new();
-        while let ExprKind::Name(v) = &e.kind {
-            let name = v.dotted();
-            let Some(def) = p.defs.get(&name) else {
-                break;
-            };
-            if symbol_id(p, &name) == *id {
-                return true;
-            }
-            if def.def.fixed.is_some() || !seen.insert(name) {
-                return false;
-            }
-            e = &def.def.body;
-        }
-        crate::claims::derivative::returns_reading(p, e, |receiver, name| {
-            let node = match receiver {
-                Some(t) => Node::TheoryDef(t.into(), name.into()),
-                None => Node::Def(name.into()),
-            };
-            fixed_origin(program, &Target::Node(node), |origin| origin == id).is_some()
-        })
-    };
+fn supplies_statistic<'p>(
+    p: &'p ResolvedProgram,
+    reading: &str,
+    usage: Usage,
+    supplies: impl Fn(&'p Expr) -> bool,
+) -> bool {
+    if usage.describes(p, reading) {
+        return false;
+    }
     let obs = &p.observables[reading];
     obs.stages.iter().any(|stage| match &stage.node {
         Stage::Value(v) => !row_formula(p, obs, v) && supplies(v),
-        Stage::Noise { model, .. } => interval_endpoints(model).any(supplies),
+        Stage::Noise { model, .. } => interval_endpoints(model).any(&supplies),
         _ => false,
     })
 }
@@ -289,14 +298,14 @@ fn supplies_statistic<'p>(program: &'p ElaboratedProgram, reading: &str, id: &Sy
 #[derive(Clone, Copy)]
 enum Usage<'a> {
     Projection,
-    Declaration(&'a str),
+    Declaration(&'a str, &'a Expr),
     Decision(Option<&'a str>),
 }
 
 impl Usage<'_> {
     fn describes(self, p: &ResolvedProgram, reading: &str) -> bool {
         match self {
-            Self::Declaration(name) | Self::Decision(Some(name)) => {
+            Self::Declaration(name, _) | Self::Decision(Some(name)) => {
                 reading == name || symbol_id(p, reading) == symbol_id(p, name)
             }
             _ => false,
@@ -322,9 +331,10 @@ fn trace<'p>(
         for (id, scalar) in inputs.scalars {
             if let Some(readings) = source.definitions.get(&id) {
                 for reading in readings {
-                    if usage.describes(p, reading)
-                        || (!matches!(usage, Usage::Projection)
-                            && !supplies_statistic(program, reading, &id))
+                    if !matches!(usage, Usage::Projection)
+                        && !supplies_statistic(p, reading, usage, |e| {
+                            returns_reading(program, e, &id)
+                        })
                     {
                         continue;
                     }
@@ -334,29 +344,35 @@ fn trace<'p>(
                 }
             }
         }
-        // A raw channel can have multiple reviewed reductions. Reading it
-        // again as a deterministic calibration is a projection even when
-        // the expression refers to a different copy of the same bytes.
-        if !matches!(usage, Usage::Declaration(_)) {
-            for table in inputs.tables {
-                let Some(readings) = source.columns.get(&table) else {
+        // A deterministic calibration projects the raw channel. Two empirical
+        // declarations may instead be different reductions of that channel.
+        let mut checked = BTreeSet::new();
+        for table in inputs.tables {
+            let Some(readings) = source.columns.get(&table) else {
+                continue;
+            };
+            for reading in readings {
+                if usage.describes(p, reading) {
                     continue;
-                };
-                for reading in readings {
-                    if usage.describes(p, reading) {
-                        continue;
-                    }
-                    result
-                        .entry(reading.as_str())
-                        .or_insert_with(|| match &table {
-                            DataLeaf::TableColumn { column, .. }
-                            | DataLeaf::LiteralTable {
-                                column: Some(column),
-                                ..
-                            } => format!("column {column}"),
-                            _ => format!("data of {reading}"),
-                        });
                 }
+                if let Usage::Declaration(_, value) = usage
+                    && (!checked.insert(reading)
+                        || !supplies_statistic(p, reading, usage, |e| {
+                            crate::claims::derivative::same_reduction(program, value, e)
+                        }))
+                {
+                    continue;
+                }
+                result
+                    .entry(reading.as_str())
+                    .or_insert_with(|| match &table {
+                        DataLeaf::TableColumn { column, .. }
+                        | DataLeaf::LiteralTable {
+                            column: Some(column),
+                            ..
+                        } => format!("column {column}"),
+                        _ => format!("data of {reading}"),
+                    });
             }
         }
     };
@@ -386,7 +402,7 @@ fn trace<'p>(
                 Stage::Value(expr) => {
                     let inputs = Inputs::value(program, expr, &[], project);
                     let usage = if inputs.operands.is_empty() && obs.layer != Layer::Prediction {
-                        Usage::Declaration(&name)
+                        Usage::Declaration(&name, expr)
                     } else {
                         Usage::Projection
                     };
@@ -398,7 +414,7 @@ fn trace<'p>(
                             Inputs::value(program, input, &[], project),
                             &mut todo,
                             if endpoint {
-                                Usage::Declaration(&name)
+                                Usage::Declaration(&name, input)
                             } else {
                                 Usage::Decision(Some(&name))
                             },
