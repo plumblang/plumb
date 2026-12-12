@@ -53,6 +53,7 @@ pub struct CheckCache {
     certificates: Option<Rc<CertificateMemory>>,
     replays: Option<Rc<ReplayMemory>>,
     artifacts: Option<ArtifactMemo>,
+    pub(super) inspection: Option<Box<super::inspect::Cached>>,
     pub stats: ModuleStats,
 }
 
@@ -336,8 +337,13 @@ impl CheckCache {
             certificates: Some(Rc::default()),
             replays: Some(Rc::default()),
             artifacts: Some(ArtifactMemo::new(bytes)),
+            inspection: None,
             stats: ModuleStats::default(),
         }
+    }
+
+    pub(super) fn is_in_memory(&self) -> bool {
+        self.memory.is_some()
     }
 
     /// Artifact loading activity since the cache was made; zero without an in-memory cache.
@@ -390,6 +396,7 @@ impl CheckCache {
 
     /// Drops everything held in memory; the private cache is untouched.
     pub fn clear_memory(&mut self) {
+        self.inspection = None;
         if let Some(memory) = &mut self.memory {
             memory.clear();
         }

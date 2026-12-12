@@ -686,6 +686,11 @@ request, and each verdict is identical to a fresh command-line run. A data
 file whose bytes are identical to the last read is not hashed or decoded
 again, whatever its modification time.
 
+`expand` and `impact` can reuse the most recent inspection in memory after
+the server verifies the same sources, data and witness pins. Files with
+named audits spanning different scopes are inspected afresh. Set
+`no_cache` to true to bypass reuse.
+
 | `method` | `params` | Matches |
 | --- | --- | --- |
 | `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
@@ -700,7 +705,7 @@ again, whatever its modification time.
 | `compare` | `left`, `right` | `plumb --json compare` |
 | `diff` | `old`, `new` | `plumb --json diff` |
 | `replay` | `receipt`, optional `target`, `std`, `witness`, `fix` | `plumb --json replay` |
-| `invalidate` | none | Drops the checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
+| `invalidate` | none | Drops the inspection graph, checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` filters, and `force`
 requires `out`. As on the command line, `class_sha256` requires `class`,

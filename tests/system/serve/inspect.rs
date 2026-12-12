@@ -355,6 +355,54 @@ fn cli_and_service_match_including_diagnostics_and_live_edits() {
 }
 
 #[test]
+fn warm_inspections_recheck_locations_imports_and_proof_files() {
+    let text = r#"import source (calibration as origin)
+def adjusted = origin * 2
+claim sidecar: 1 == 1 by lean "sidecar.lean"
+"#;
+    let tmp = workspace(text);
+    let root = tmp.path();
+    let cache = root.join("cache");
+    fs::write(root.join("copy.plumb"), text).unwrap();
+    fs::write(root.join("source.plumb"), "def calibration = 1").unwrap();
+    fs::write(root.join("sidecar.lean"), "first").unwrap();
+    let mut session = Session::start(root, &cache);
+    for (i, path) in ["input.plumb", "copy.plumb"].into_iter().enumerate() {
+        let response = session.call(i as u64, "expand", json!({"target":path}));
+        assert_eq!(response["exit_code"], 0);
+        let adjusted = node(&response["result"], "<entry>::adjusted");
+        assert_eq!(adjusted["location"]["file"], path);
+        assert_eq!(adjusted["quantity"]["coherent_value"]["coefficient"], "2");
+    }
+    let locked = session.call(3, "expand", json!({"target":"copy.plumb","locked":true}));
+    assert_ne!(
+        locked["exit_code"], 0,
+        "a warm entry must not bypass lock verification"
+    );
+    fs::write(root.join("source.plumb"), "def calibration = 3").unwrap();
+    let edited = session.call(
+        4,
+        "impact",
+        json!({"target":"copy.plumb","symbol":"origin"}),
+    );
+    let adjusted = node(&edited["result"], "<entry>::adjusted");
+    assert_eq!(adjusted["quantity"]["coherent_value"]["coefficient"], "6");
+    fs::write(root.join("sidecar.lean"), "other").unwrap();
+    let after_proof = session.call(5, "expand", json!({"target":"copy.plumb"}));
+    assert_eq!(
+        node(&after_proof["result"], "data:sidecar.lean")["sha256"],
+        plumb::syntax::elab::sha256_hex(b"other")
+    );
+    let fresh = session.call(6, "expand", json!({"target":"copy.plumb","no_cache":true}));
+    assert!(fresh.get("modules").is_none());
+    assert!(fresh["result"] == after_proof["result"]);
+    assert_eq!(session.call(7, "invalidate", json!({}))["exit_code"], 0);
+    let reset = session.call(8, "expand", json!({"target":"copy.plumb"}));
+    assert!(reset["result"] == fresh["result"]);
+    session.finish();
+}
+
+#[test]
 fn fit_data_axes_and_emitted_factors_are_navigable() {
     let tmp = workspace(
         r#"
@@ -422,6 +470,19 @@ fit ladder: magnitudes ~ linear(design) as q
         result["impact"]["currently_evaluated"],
         json!(["<entry>::ladder"])
     );
+    let mut session = Session::start(root, &root.join("cache"));
+    let request = json!({"target":"input.plumb","symbol":"design.csv"});
+    let first = session.call(1, "impact", request.clone());
+    assert!(first["result"] == result);
+    fs::write(root.join("design.csv"), "1,1,1\n0,1,3\n").unwrap();
+    let revised = session.call(2, "impact", request);
+    assert!(revised["result"] == impact(root, "design.csv"));
+    let revised_summary = node(&revised["result"], "<entry>::ladder/output/summary");
+    assert_ne!(
+        summary["factor"]["cov_stat"],
+        revised_summary["factor"]["cov_stat"]
+    );
+    session.finish();
 }
 
 #[test]
@@ -847,8 +908,18 @@ audit suggested: light_time against std.gravity.cassini {{
     assert_eq!(node(&result, "data:seed.json")["sha256"], sha);
     edge(&result, block, "witness", "data:seed.json");
     edge(&result, "audit:suggested", "checks", block);
+    let mut session = Session::start(root, &root.join("cache"));
+    let warm = session.call(1, "expand", json!({"target":"input.plumb"}));
+    assert_eq!(warm["exit_code"], 0);
     fs::write(root.join("seed.json"), "{}").unwrap();
     let error = cli(root, &root.join("cache"), &["expand", "input.plumb"]);
     assert_eq!(error["exit_code"], 2);
     assert!(error["message"].as_str().unwrap().contains("SHA-256"));
+    let tampered = session.call(
+        2,
+        "impact",
+        json!({"target":"input.plumb","symbol":"seed.json"}),
+    );
+    assert_eq!(tampered["result"], error);
+    session.finish();
 }

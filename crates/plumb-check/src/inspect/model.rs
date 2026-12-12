@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = String;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Inspection {
     pub entry: String,
     pub theories: Vec<Theory>,
@@ -16,20 +16,20 @@ pub struct Inspection {
     pub impact: Option<Impact>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct BackendRequirement {
     pub case: Option<String>,
     pub message: String,
     pub location: Option<Location>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Impact {
     pub symbol: Id,
     pub possible: Vec<Dependent>,
@@ -38,7 +38,7 @@ pub struct Impact {
     pub change_evaluated: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Dependent {
     pub id: Id,
     pub distance: usize,
@@ -56,7 +56,7 @@ pub struct Location {
     pub end_column: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Theory {
     pub id: Id,
     pub name: String,
@@ -73,7 +73,7 @@ pub struct Theory {
     pub unresolved: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Member {
     pub name: String,
     pub node: Id,
@@ -93,7 +93,7 @@ pub enum Inheritance {
     Overridden,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Node {
     pub id: Id,
     pub name: String,
@@ -111,7 +111,7 @@ pub struct Node {
     pub factor: Option<Box<Factor>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Detail {
     Module,
@@ -259,7 +259,7 @@ pub enum Detail {
     Joint,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExternalProof {
     Sidecar {
@@ -288,25 +288,25 @@ impl Detail {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Fixed {
     pub source: Id,
     pub premise: Id,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Bounds {
     pub lo: String,
     pub hi: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Argument {
     pub name: String,
     pub ty: String,
 }
 
-#[derive(Debug, Serialize, Default)]
+#[derive(Clone, Debug, Serialize, Default)]
 pub struct Quantity {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
@@ -326,14 +326,14 @@ pub struct Quantity {
     pub coherent_value: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Value {
     Exact { coefficient: String, pi_power: i32 },
     Enclosure { lo: String, hi: String },
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Axis {
     pub id: String,
     pub role: Option<Id>,
@@ -346,26 +346,26 @@ pub struct Axis {
     pub coordinate_error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Coordinate {
     pub name: String,
     pub dimension: Dim,
     pub coherent_value: Value,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Shift {
     pub systematic: Id,
     pub along: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct NoiseArgument {
     pub name: Option<String>,
     pub quantity: Quantity,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Layer {
     Measurement,
@@ -373,7 +373,7 @@ pub enum Layer {
     Prediction,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Stage {
     Value {
@@ -419,7 +419,7 @@ pub enum Stage {
     },
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FitClause {
     Pin {
@@ -450,7 +450,7 @@ pub enum FitClause {
     },
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Judge {
     At {
@@ -474,14 +474,14 @@ pub enum Judge {
     },
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Binding {
     Point { expression: String },
     Interval(Bounds),
 }
 
-#[derive(Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Edge {
     pub from: Id,
     pub to: Id,

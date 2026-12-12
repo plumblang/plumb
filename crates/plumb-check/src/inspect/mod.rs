@@ -17,7 +17,7 @@ use plumb_syntax::resolve::ENTRY;
 use plumb_syntax::span::{FileId, SourceFile, Span};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Index {
     nodes: BTreeMap<Id, Node>,
     edges: BTreeSet<Edge>,
