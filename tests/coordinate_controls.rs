@@ -344,3 +344,54 @@ fn a_local_coordinate_does_not_decouple_a_second_shared_parameter() {
         );
     }
 }
+
+#[test]
+fn contour_conflicts_record_each_likelihood_once_in_observation_order() {
+    let source = r#"
+role distance: m
+role duration: s
+measurement tight: distance = 6 +- 1 m
+assumption stat.pub: statistical
+inference endpt: duration {
+    noise published_interval(lower = 1 s, upper = 3 s, level = 0.9) assuming stat.pub
+}
+theory model { param x in [-10,10] predict distance = x * 1 m predict duration = x * 1 s }
+compare band: endpt ~ model by exclusion_contour
+compare reading: tight ~ model accept chi2 <= 1 by consistency_graph
+scope frozen { check BAND LINK check DATA }
+"#;
+    for (link, gate, observations, units) in [
+        ("", "frozen::global_joint", ["endpt", "tight"], ["s", "m"]),
+        (
+            "share witness with aux } scope aux {",
+            "frozen::shared_witness",
+            ["tight", "endpt"],
+            ["m", "s"],
+        ),
+    ] {
+        for band in ["band", "edge: endpt by exclusion_contour"] {
+            for data in ["reading", "signal: tight accept chi2 <= 1"] {
+                let study = source
+                    .replace("LINK", link)
+                    .replace("BAND", band)
+                    .replace("DATA", data);
+                let report = audit(&study);
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+                assert!(summary.tested_domain.witness_obligation.is_none());
+                let joint = &report.findings[gate];
+                assert_eq!(joint.disposition.class_key(), "conflict");
+                assert_eq!(
+                    joint
+                        .observed
+                        .iter()
+                        .map(|o| o.name.as_str())
+                        .collect::<Vec<_>>(),
+                    observations
+                );
+                assert_eq!(joint.comparison_inputs.as_ref().unwrap().units, units);
+                assert!(joint.assumptions.contains("stat.pub"));
+            }
+        }
+    }
+}

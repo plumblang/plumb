@@ -131,12 +131,16 @@ pub(super) fn check_shared_support(
                 "joint.disjoint_checks".into(),
                 format!("{},{}", endpoint.name, block.name).into(),
             );
-            joint.comparison_inputs = if joint.comparison_inputs.is_some() {
-                combined_inputs([&*joint, edge, scored].into_iter())
-            } else {
-                combined_inputs([edge, scored].into_iter())
-            };
-            for input in [edge, scored] {
+            let included = joint
+                .measures
+                .get("joint.blocks")
+                .and_then(|ids| ids.as_str())
+                .is_some_and(|ids| ids.split(',').any(|id| id == block.name));
+            let additions = std::iter::once(edge).chain((!included).then_some(scored));
+            let existing = (!joint.observed.is_empty()).then_some(&*joint);
+            joint.comparison_inputs =
+                combined_inputs(existing.into_iter().chain(additions.clone()));
+            for input in additions {
                 joint.assumptions.extend_from(&input.assumptions);
                 for obs in &input.observed {
                     if !joint.observed.contains(obs) {
