@@ -19,8 +19,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-mod inspection;
 mod inspect;
+mod inspection;
 mod lineage;
 mod receipts;
 mod serve;

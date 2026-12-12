@@ -427,8 +427,13 @@ fit ladder: magnitudes ~ linear(design) as q
             .iter()
             .enumerate()
             .map(|(i, id)| {
+                let location = if file == "rows.json" {
+                    format!("z={i}")
+                } else {
+                    String::new()
+                };
                 json!({
-                    "id":id,"role":"phot.magnitude","unit":"mag","coordinate":format!("z={i}")
+                    "id":id,"role":"phot.magnitude","unit":"mag","coordinate":location
                 })
             })
             .collect();
@@ -483,6 +488,20 @@ fit ladder: magnitudes ~ linear(design) as q
         revised_summary["factor"]["cov_stat"]
     );
     session.finish();
+
+    // The global intercept and slope cannot be reinterpreted as measurements
+    // at two different redshifts while keeping the same scalar projection.
+    let params = root.join("params.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&params).unwrap()).unwrap();
+    manifest["items"][0]["coordinate"] = json!("z=0");
+    manifest["items"][1]["coordinate"] = json!("z=1");
+    fs::write(params, manifest.to_string()).unwrap();
+    let refused = cli(root, &root.join("cache"), &["expand", "input.plumb"]);
+    assert!(
+        refused["message"].as_str().unwrap().contains("P0302"),
+        "{refused}"
+    );
+    assert!(refused.get("graph").is_none());
 }
 
 #[test]
