@@ -297,12 +297,26 @@ claim knot: forall p in [0,0.5],
     expect(&report, "initial_width", "conditional_result");
     let measures = &report.findings["initial_width"].measures;
     assert_eq!(measures["residual.y.hi"], "729/16");
-    assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("1e-6").unwrap());
-    assert!(measures["cells"].parse::<usize>().unwrap() > 1);
+    assert!(measures["error.y.hi"].as_rational().unwrap() < q_from_str("1e-6").unwrap());
+    assert!(
+        measures["cells"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap()
+            > 1
+    );
     expect(&report, "knot", "conditional_result");
     let pieces = &report.findings["knot"].measures;
     assert_eq!(pieces["piece.0.cells"], "1");
-    assert!(pieces["piece.1.cells"].parse::<usize>().unwrap() > 1);
+    assert!(
+        pieces["piece.1.cells"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap()
+            > 1
+    );
     expect(&report, "wrong_start", "conflict");
     assert!(detail(&report, "wrong_start").contains("initial value"));
     refused(&report, "pole", RefusalReason::DomainViolation);
@@ -360,9 +374,16 @@ claim pole: forall p in [0,1],
     for (name, epsilon) in [("misleading", "1/1073741824"), ("reversed", "7/1073741824")] {
         expect(&report, name, "conditional_result");
         let measures = &report.findings[name].measures;
-        assert!(q_from_str(&measures["residual.y.hi"]).unwrap() <= q_from_str(epsilon).unwrap());
-        assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("1e-6").unwrap());
-        assert!(measures["cells"].parse::<usize>().unwrap() <= 511);
+        assert!(measures["residual.y.hi"].as_rational().unwrap() <= q_from_str(epsilon).unwrap());
+        assert!(measures["error.y.hi"].as_rational().unwrap() < q_from_str("1e-6").unwrap());
+        assert!(
+            measures["cells"]
+                .as_str()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+                <= 511
+        );
     }
     expect(&report, "wrong", "conflict");
     assert!(detail(&report, "wrong").contains("residual"));
