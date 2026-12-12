@@ -2701,13 +2701,13 @@ pub fn detect_circular_calibration<'p>(
         }
         let mut prediction = Leaves::stochastic(program);
         prediction.model(compare);
-        let lhs = ObservationIdentity {
-            full: observed.out,
-            stochastic: Some(data.out),
-        };
         let rhs = ObservationIdentity {
             full: model.out,
             stochastic: Some(prediction.out),
+        };
+        let lhs = ObservationIdentity {
+            full: observed.out,
+            stochastic: Some(data.out),
         };
         lhs.overlap(program, &rhs)
     } else {

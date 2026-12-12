@@ -385,7 +385,11 @@ fn trace<'p>(
             }
         }
         if !decisions.is_empty() {
-            record(Inputs::collect(program, decisions, project), &mut todo, None);
+            record(
+                Inputs::collect(program, decisions, project),
+                &mut todo,
+                None,
+            );
         }
     }
     result
