@@ -1293,6 +1293,44 @@ fn dependency_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
     node_key(p, target)
 }
 
+// These expressions affect the decision even when they supply no measured centre.
+fn decision_stage_steps<'p>(p: &'p ResolvedProgram, stage: &'p Stage, out: &mut Vec<Step<'p>>) {
+    let none = Lexical::default();
+    match stage {
+        Stage::Shared { nuisance, along } => {
+            if let Some(target) = resolve_global(p, &nuisance.dotted()) {
+                out.push(Step {
+                    target,
+                    usage: NameUse::Value,
+                    counts: false,
+                });
+            }
+            expr_steps(p, along, none, &[], false, out);
+        }
+        Stage::Bounded { name, bound, along } => {
+            expr_steps(p, bound, none, &["delta", &name.text], false, out);
+            expr_steps(p, along, none, &[], false, out);
+        }
+        Stage::Noise { model, .. } => expr_steps(p, model, none, &[], false, out),
+        Stage::Select { predicate, mode } => {
+            expr_steps(p, predicate, none, mode.predicate_locals(), false, out);
+        }
+        Stage::Conditioned {
+            valid_when: Some(predicate),
+            ..
+        } => {
+            expr_steps(p, predicate, none, &VALIDITY_LOCALS, false, out);
+        }
+        Stage::Conditioned { .. }
+        | Stage::Value(_)
+        | Stage::Transform { .. }
+        | Stage::DerivedFrom(_)
+        | Stage::Assuming(_)
+        | Stage::NoNoise(_)
+        | Stage::Supersedes { .. } => {}
+    }
+}
+
 fn children<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
@@ -1323,40 +1361,16 @@ fn children<'p>(
                 return out;
             }
             for stage in &obs.stages {
-                if identity
-                    && matches!(
-                        &stage.node,
-                        Stage::Select { .. } | Stage::Shared { .. } | Stage::Bounded { .. }
-                    )
-                {
-                    continue;
-                }
                 match &stage.node {
                     Stage::Value(e) => expr_steps(p, e, none, &[], true, &mut out),
                     Stage::Transform { var, body } => {
                         expr_steps(p, body, none, &[&var.text], true, &mut out);
                     }
-                    Stage::Shared { nuisance, along } => {
-                        if let Some(target) = resolve_global(p, &nuisance.dotted()) {
-                            out.push(Step {
-                                target,
-                                usage: NameUse::Value,
-                                counts: false,
-                            });
-                        }
-                        expr_steps(p, along, none, &[], false, &mut out);
-                    }
-                    Stage::Bounded { name, bound, along } => {
-                        expr_steps(p, bound, none, &["delta", &name.text], false, &mut out);
-                        expr_steps(p, along, none, &[], false, &mut out);
-                    }
                     Stage::Noise { model, .. } if identity => {
-                        // Published endpoints are the data. A coverage level or an error scale is not.
                         for endpoint in interval_endpoints(model) {
                             expr_steps(p, endpoint, none, &[], true, &mut out);
                         }
                     }
-                    Stage::Noise { model, .. } => expr_steps(p, model, none, &[], false, &mut out),
                     Stage::DerivedFrom(paths) => {
                         for path in paths {
                             let name = path.dotted();
@@ -1372,19 +1386,8 @@ fn children<'p>(
                             }
                         }
                     }
-                    Stage::Select { predicate, mode } => {
-                        expr_steps(p, predicate, none, mode.predicate_locals(), false, &mut out);
-                    }
-                    Stage::Conditioned {
-                        valid_when: Some(predicate),
-                        ..
-                    } if !identity => {
-                        expr_steps(p, predicate, none, &VALIDITY_LOCALS, false, &mut out);
-                    }
-                    Stage::Conditioned { .. }
-                    | Stage::Assuming(_)
-                    | Stage::NoNoise(_)
-                    | Stage::Supersedes { .. } => {}
+                    _ if !identity => decision_stage_steps(p, &stage.node, &mut out),
+                    _ => {}
                 }
             }
         }

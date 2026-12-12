@@ -671,3 +671,74 @@ compare independent: second ~ trial accept chi2 <= 25 by gaussian_ldlt
         }
     }
 }
+
+#[test]
+fn an_unqualified_scalar_cannot_set_the_noise_or_the_decision_threshold() {
+    let checked = lab(&format!(r#"
+{CALIBRATION}
+def bare = reading
+nuisance gain: Dimensionless ~ gaussian(sigma = bare)
+nuisance unit_gain: Dimensionless ~ gaussian(sigma = 1)
+bounded shift: abs(delta) <= bare
+measurement second: lab.signal = 5 +- 1
+correlated pair: raw, second cov (bare/8)
+inference noisy: lab.signal {{ value 6 noise gaussian(sigma = bare) }}
+inference scaled: lab.signal {{ value 6 shared gain along 1 noise gaussian(sigma = 1) }}
+inference response: lab.signal {{ value 6 shared unit_gain along bare noise gaussian(sigma = 1) }}
+inference boxed: lab.signal {{ value 6 shared shift along 1 noise gaussian(sigma = 1) }}
+inference local_box: lab.signal {{ value 6 bounded drift: abs(delta) <= bare along 1 noise gaussian(sigma = 1) }}
+inference within: lab.signal = 4 +- 1 {{
+  conditioned on local_fit requires stat.local valid when predicted <= bare
+}}
+theory trial {{ predict lab.signal = 0 }}
+compare covariance_case: raw ~ second accept chi2 <= 15 by gaussian_ldlt
+compare test_noise: noisy ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare test_shared: scaled ~ trial accept chi2 <= 9 by bounded_gaussian
+compare test_response: response ~ trial accept chi2 <= 9 by bounded_gaussian
+compare test_box: boxed ~ trial accept chi2 <= 9 by bounded_gaussian
+compare test_local_box: local_box ~ trial accept chi2 <= 9 by bounded_gaussian
+compare test_guard: within ~ trial assuming stat.local accept chi2 <= 9 by gaussian_ldlt
+compare test_threshold: second ~ trial accept chi2 <= bare by gaussian_ldlt
+fit accepted: raw ~ linear(design)
+  emit (value_out: lab.signal = q["p"])
+  accept q["p"] <= bare by validated_gls
+fit rejected: raw ~ linear(design)
+  accept q["p"] > bare by validated_gls
+fit valid_range: raw ~ linear(design)
+  valid p in [-1, bare] by validated_gls
+compare independent: raw ~ trial accept chi2 <= 4 by gaussian_ldlt
+compare conflict: second ~ trial accept chi2 <= 4 by gaussian_ldlt
+"#)).check();
+    checked.assert_clean();
+    for name in [
+        "covariance_case",
+        "test_noise",
+        "test_shared",
+        "test_response",
+        "test_box",
+        "test_local_box",
+        "test_guard",
+        "test_threshold",
+        "accepted",
+        "rejected",
+        "valid_range",
+    ] {
+        let f = &checked.report.findings[name];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::UnspecifiedUncertainty
+                        | RefusalReason::IncompatibleConditioning,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+        assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+        assert!(!f.measures.keys().any(|key| key.starts_with("chi2")));
+    }
+    assert!(checked.report.emitted.is_empty());
+    checked.assert_class("independent", "compared");
+    checked.assert_class("conflict", "conflict");
+}

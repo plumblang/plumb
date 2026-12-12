@@ -1534,20 +1534,30 @@ pub struct RuleInputBound<'a> {
     pub limit: &'a Expr,
 }
 
-/// The published endpoints are observations. Confidence levels and Gaussian scales are not.
-pub fn interval_endpoints(model: &Expr) -> impl Iterator<Item = &Expr> {
+/// Mark the observations in a noise declaration. Error scales and confidence levels
+/// are decision inputs. The endpoints of a published interval are observations.
+pub fn noise_inputs(model: &Expr) -> impl Iterator<Item = (&Expr, bool)> {
     let args = match &model.kind {
         ExprKind::Call { callee, args }
             if callee.builtin_ref() == Some("published_interval")
                 || callee.dotted() == "published_interval" =>
         {
-            args.as_slice()
+            Some(args.as_slice())
         }
-        _ => &[],
+        _ => None,
     };
-    args.iter().filter_map(|arg| {
-        matches!(arg.name.as_ref()?.text.as_str(), "lower" | "upper").then_some(&arg.value)
-    })
+    let terms = args.into_iter().flatten().map(|arg| {
+        let endpoint = arg
+            .name
+            .as_ref()
+            .is_some_and(|name| matches!(name.text.as_str(), "lower" | "upper"));
+        (&arg.value, endpoint)
+    });
+    terms.chain(args.is_none().then_some((model, false)))
+}
+
+pub fn interval_endpoints(model: &Expr) -> impl Iterator<Item = &Expr> {
+    noise_inputs(model).filter_map(|(input, endpoint)| endpoint.then_some(input))
 }
 
 impl Stage {

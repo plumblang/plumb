@@ -42,6 +42,9 @@ impl Inputs {
                     let mut data = Leaves::new(program);
                     data.terminal(target, step.usage.column(), step.counts);
                     inputs.tables.extend(data.out.leaves.into_keys());
+                    if !declaring {
+                        todo.extend(children(p, Some(program), target, false));
+                    }
                     continue;
                 }
                 Target::InlineTable(name, column) if !grid => {
@@ -181,6 +184,7 @@ pub(crate) fn projections<'p>(
         cmp,
         &mut model,
     );
+    covariance_steps(p, &cmp.observed, Some(cmp.model_name()), &mut model);
     trace(program, model, cmp.observed.iter().map(Path::dotted))
 }
 
@@ -191,6 +195,7 @@ pub(crate) fn fit_projections<'p>(
 ) -> BTreeMap<&'p str, String> {
     let mut calibration = Vec::new();
     fit_output_steps(&program.resolved, fit, member, &mut calibration);
+    fit_decision_steps(&program.resolved, fit, &mut calibration);
     trace(
         program,
         calibration,
@@ -338,6 +343,7 @@ fn trace<'p>(
         let Some(obs) = p.observables.get(&name) else {
             continue;
         };
+        let mut decisions = Vec::new();
         for stage in &obs.stages {
             match &stage.node {
                 Stage::Value(expr) => {
@@ -347,11 +353,11 @@ fn trace<'p>(
                     record(inputs, &mut todo, declaring);
                 }
                 Stage::Noise { model, .. } => {
-                    for endpoint in interval_endpoints(model) {
+                    for (input, endpoint) in plumb_syntax::ast::noise_inputs(model) {
                         record(
-                            Inputs::value(program, endpoint, &[], false),
+                            Inputs::value(program, input, &[], false),
                             &mut todo,
-                            Some(&name),
+                            endpoint.then_some(name.as_str()),
                         );
                     }
                 }
@@ -362,15 +368,11 @@ fn trace<'p>(
                         None,
                     );
                 }
-                Stage::Select { mode, predicate } => {
-                    record(
-                        Inputs::value(program, predicate, mode.predicate_locals(), false),
-                        &mut todo,
-                        None,
-                    );
-                }
-                _ => {}
+                _ => decision_stage_steps(p, &stage.node, &mut decisions),
             }
+        }
+        if !decisions.is_empty() {
+            record(Inputs::collect(program, decisions, false), &mut todo, None);
         }
     }
     result
