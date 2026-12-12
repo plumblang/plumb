@@ -373,21 +373,29 @@ scope frozen {
             );
         }
     }
-    for (gap, prediction) in [
-        (
-            "check endpoint: endpt by exclusion_contour",
-            "predict t = x",
-        ),
-        ("check missing: c accept chi2 <= 100", ""),
-    ] {
-        let report = run(
-            &study.replace("GAP", gap),
-            &model.replace("predict t = z", prediction),
+    let contour = study.replace("GAP", "check endpoint: endpt by exclusion_contour");
+    for prediction in ["predict t = x", "predict t = 1/x", ""] {
+        let candidate = model.replace("predict t = z", prediction);
+        let report = run(&contour, &candidate);
+        assert_eq!(status(&report), AuditStatus::Contradicted);
+        assert_eq!(bounds(&report, "frozen::q_dmap", "q_dmap").lo, q_int(18));
+        assert_eq!(bounds(&report, "frozen::q_dmap", "q_dmap").hi, q_int(18));
+        let open = run(&contour.replace("q_dmap <= 10", "q_dmap <= 18"), &candidate);
+        assert_eq!(
+            open.findings["frozen::q_dmap"].measures["q_dmap.result"],
+            "passed"
         );
-        let q = &report.findings["frozen::q_dmap"];
-        assert_eq!(q.disposition.class_key(), "unresolved");
-        assert!(!q.measures.contains_key("q_dmap"));
+        let summary = open.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+        assert!(summary.tested_domain.witness_obligation.is_none());
     }
+    let report = run(
+        &study.replace("GAP", "check missing: c accept chi2 <= 100"),
+        &model.replace("predict t = z", ""),
+    );
+    let q = &report.findings["frozen::q_dmap"];
+    assert_eq!(q.disposition.class_key(), "unresolved");
+    assert!(!q.measures.contains_key("q_dmap"));
 }
 
 #[test]
@@ -2833,7 +2841,7 @@ scope frozen {
 }
 
 #[test]
-fn independent_blocked_contours_do_not_erase_a_certified_likelihood_conflict() {
+fn blocked_contours_do_not_erase_a_certified_likelihood_conflict_even_on_the_same_axis() {
     let study = r#"
 role r
 role s
@@ -2869,21 +2877,15 @@ scope frozen {
             let study = study
                 .replace("CHECK", &format!("{prefix}{check}{after}"))
                 .replace("GAP", condition);
-            for (expr, expected) in [
-                ("z", "conflict"),
-                ("z + (x-x)", "conflict"),
-                ("x", "unresolved"),
-            ] {
+            for expr in ["z", "z + (x-x)", "x"] {
                 let report = run_on_slice(&study.replace("FORMULA", expr), None, None);
                 let gate = &report.findings["frozen::q_dmap"];
-                assert_eq!(gate.measures["q_dmap.result"], expected, "{expr}");
-                if expected == "conflict" {
-                    assert_eq!(bounds(&report, "frozen::q_dmap", "q_dmap").lo, q_int(18));
-                    assert_eq!(
-                        report.audit_summary.unwrap().empirical,
-                        EmpiricalResult::Conflict
-                    );
-                }
+                assert_eq!(gate.measures["q_dmap.result"], "conflict", "{expr}");
+                assert_eq!(bounds(&report, "frozen::q_dmap", "q_dmap").lo, q_int(18));
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+                assert_eq!(summary.coverage, plumb::domain::ScopeCoverage::Incomplete);
+                assert!(summary.tested_domain.witness_obligation.is_none());
             }
         }
     }

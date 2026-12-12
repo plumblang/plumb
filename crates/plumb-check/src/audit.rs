@@ -2079,14 +2079,10 @@ impl Audit<'_> {
                 has_route |= routed.contains_key(&id)
                     || finding.measures.contains_key("supersession.refused");
                 if cmp.method.name.text == "exclusion_contour" {
-                    // Only a pass encloses the whole admitted box.
+                    // This is a separate whole-domain obligation. Sharing a parameter
+                    // does not insert a likelihood or restrict either q_dmap minimum.
                     let certified = finding.disposition.class_key() == "compared";
                     other_obligations_complete &= certified;
-                    if !certified && partition_complete && scope.q_dmap_limit().is_some() {
-                        let mut endpoint = CheckInputs::default();
-                        add_inputs(&mut endpoint, cmp);
-                        partition_complete &= !affects_score(&endpoint);
-                    }
                     if certified {
                         scope_premises.extend_from(&finding.assumptions);
                     }
