@@ -21,6 +21,9 @@ irm https://plumb-lang.sh/install.ps1 | iex
 ```
 
 Prebuilt binaries and Windows installers are available on [GitHub Releases](https://github.com/plumblang/plumb/releases).
+Run `plumb doc quickstart` for the guide that matches your installation. The
+[guide in this repository](guide/SUMMARY.md) can include language changes
+that have yet to ship.
 
 ## Run your first check
 
@@ -32,13 +35,16 @@ plumb check main.plumb
 
 ## Check a prediction
 
-Save this as `demo.plumb`.
+Save this as `demo.plumb`. The reading has a Gaussian error with a standard
+deviation of 10 km/s.
 
 ```plumb
-assumption stat.gaussian_demo: statistical "Independent Gaussian error."
 role demo.speed: km/s "Carrier speed."
 
-measurement reading: demo.speed = 300 +- 10 km/s assuming stat.gaussian_demo
+measurement reading: demo.speed {
+  value 300 km/s
+  noise gaussian(sigma = 10 km/s)
+}
 
 theory constant_speed {
   predict demo.speed = 305 km/s
