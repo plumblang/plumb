@@ -42,7 +42,7 @@ pub(super) fn block<'a>(
     routed.get(id).unwrap_or(&p.compares[id])
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CheckInputs {
     paths: BTreeSet<String>,
     observations: BTreeSet<String>,
@@ -2018,10 +2018,41 @@ impl Audit<'_> {
         self.reconcile_fixes(program, findings, &mut named_inputs);
         let mut block_inputs = CheckInputs::default();
         if !named_inputs.is_empty() {
-            for compare in blocks {
+            for compare in &blocks {
                 add_inputs(&mut block_inputs, compare);
             }
         }
+        let mut control_joint = if scopes
+            .iter()
+            .all(|name| p.scopes[*name].q_dmap_limit().is_none())
+        {
+            self.reconcile_control(
+                program,
+                &blocks,
+                &block_inputs,
+                &mut named_inputs,
+                findings,
+                |proposal| {
+                    let gate = if scopes.len() > 1 {
+                        "shared_witness"
+                    } else {
+                        "global_joint"
+                    };
+                    global_joint(
+                        program,
+                        &p.scopes[self.scope].block_id(gate),
+                        &[proposal],
+                        findings,
+                        false,
+                        memo,
+                        factors,
+                    )
+                    .0
+                },
+            )
+        } else {
+            None
+        };
         let mut shared = Vec::new();
         let mut shared_ids = BTreeSet::new();
         let mut shared_endpoints = Vec::new();
@@ -2171,6 +2202,8 @@ impl Audit<'_> {
                 partition_complete &= skipped.is_empty();
                 excluded.extend(skipped);
                 joint = Some(finding);
+            } else if scopes.len() == 1 && control_joint.is_some() {
+                joint = control_joint.take();
             } else if self.mode == AuditMode::Search && !endpoints.is_empty() {
                 joint = Some(conditional_gate(
                     joint_id.clone(),
@@ -2225,15 +2258,19 @@ impl Audit<'_> {
                 .map(|id| &findings[id])
                 .collect();
             let mut joint = if !shared.is_empty() {
-                let (mut joint, skipped) = global_joint(
-                    program,
-                    &id,
-                    &shared,
-                    findings,
-                    self.mode != AuditMode::Search,
-                    memo,
-                    factors,
-                );
+                let (mut joint, skipped) = if let Some(certified) = control_joint {
+                    (certified, Vec::new())
+                } else {
+                    global_joint(
+                        program,
+                        &id,
+                        &shared,
+                        findings,
+                        self.mode != AuditMode::Search,
+                        memo,
+                        factors,
+                    )
+                };
                 if incomplete_shared || !skipped.is_empty() {
                     withhold_partial_witness(&mut joint);
                 } else if named.iter().any(|other| !records_assignment(&joint, other))

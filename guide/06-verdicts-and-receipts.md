@@ -514,6 +514,14 @@ Read `audit_summary.tested_domain` to see what the audit actually tested.
   contours, an entire box may be certified without selecting a point.
   Partial and conflicting results never advertise a verified common point.
 
+A control and a candidate can inherit a parameter from the same theory.
+When each has one eligible Gaussian comparison, Plumb can try the control’s
+fitted point against the candidate’s original box, constraints and cut.
+The separate findings retain their individual fits. In the joint finding,
+`measures["joint.control"]` names the control that supplied the verified
+point. Matching parameter names in unrelated theories do not link their
+coordinates. Shared data and calibration errors still need a joint model.
+
 ## External MCMC & Fitter Parity (`plumb parity`)
 
 Before launching an external MCMC sampler (Cobaya, emcee, NumPyro, Stan) or numerical optimizer, export Plumb's exact per-block $\chi^2$ and Gaussian log-likelihood (`-0.5 * chi2`, excluding the normalization constant) at a few fixed parameter points (including an off-optimum point with nonzero shared nuisance response):

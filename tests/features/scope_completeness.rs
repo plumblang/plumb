@@ -2966,3 +2966,66 @@ scope frozen { check trial: a accept chi2 <= 1
         );
     }
 }
+
+#[test]
+fn an_inherited_control_can_supply_a_verified_joint_point_without_changing_the_seed() {
+    let study = r#"
+role first
+role second
+measurement a: first = 0 +- 1
+measurement b: second = 6 +- 1
+theory common { param z in [-10,10] }
+theory model extends common { predict first = z/20 }
+theory control extends common { predict second = z }
+compare extra: b ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { check trial: a accept chi2 <= 1
+    check extra }
+"#;
+    let linked = study.replace(
+        "check extra",
+        "share witness with other } scope other { check extra",
+    );
+    let zero = BTreeMap::from([("z".to_owned(), "0".to_owned())]);
+    for (study, gate) in [
+        (study, "frozen::global_joint"),
+        (linked.as_str(), "frozen::shared_witness"),
+    ] {
+        for seed in [Some(&zero), None] {
+            let report = run_on_slice(study, seed, None);
+            let summary = report.audit_summary.as_ref().unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+            assert_eq!(summary.tested_domain.proposed_witness.as_ref(), seed);
+            assert_eq!(
+                summary.tested_domain.witness_obligation.as_deref(),
+                Some(gate)
+            );
+            assert_eq!(number(&report, "extra", "witness.z"), q_int(6));
+            assert_eq!(number(&report, "frozen::trial", "witness.z"), q_int(0));
+            assert_eq!(number(&report, gate, "witness.z"), q_int(6));
+            assert_eq!(q_canonical(&number(&report, gate, "chi2")), "9/100");
+            assert_eq!(report.findings[gate].measures["joint.control"], "extra");
+        }
+        let fixed = run_on_slice(study, None, Some(&zero));
+        assert_eq!(
+            fixed.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+        for incompatible in [
+            study.replace("z/20", "z"),
+            study.replace("predict first", "where z <= 1 predict first"),
+            study
+                .replace("extra: b", "extra: a")
+                .replace("predict second = z", "predict first = z - 6"),
+        ] {
+            let report = run_on_slice(&incompatible, Some(&zero), None);
+            let summary = report.audit_summary.unwrap();
+            assert_ne!(summary.empirical, EmpiricalResult::Agreement);
+            assert!(summary.tested_domain.witness_obligation.is_none());
+        }
+        let failed = run_on_slice(&study.replace("z/20", "z + 20"), Some(&zero), None);
+        assert_eq!(
+            failed.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+    }
+}
