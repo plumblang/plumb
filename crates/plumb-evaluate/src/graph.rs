@@ -1552,66 +1552,7 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
 // Primitive data leaves
 // ---------------------------------------------------------------------------
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LiteralOriginKind {
-    Value,
-    Lineage,
-    Definition,
-}
-
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum DataLeaf {
-    Opaque {
-        tag: String,
-    },
-    TableColumn {
-        artifact_sha256: String,
-        column: String,
-    },
-    TableWhole {
-        artifact_sha256: String,
-    },
-    LiteralTable {
-        table: SymbolId,
-        column: Option<String>,
-    },
-    LiteralOrigin {
-        kind: LiteralOriginKind,
-        module: String,
-        name: String,
-    },
-}
-
-impl DataLeaf {
-    #[doc(hidden)]
-    pub fn overlaps(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                DataLeaf::TableWhole { artifact_sha256: a },
-                DataLeaf::TableColumn {
-                    artifact_sha256: b, ..
-                },
-            )
-            | (
-                DataLeaf::TableColumn {
-                    artifact_sha256: b, ..
-                },
-                DataLeaf::TableWhole { artifact_sha256: a },
-            ) => a == b,
-            (
-                DataLeaf::LiteralTable {
-                    table: a,
-                    column: x,
-                },
-                DataLeaf::LiteralTable {
-                    table: b,
-                    column: y,
-                },
-            ) => a == b && (x.is_none() || y.is_none() || x == y),
-            _ => self == other,
-        }
-    }
-}
+pub use plumb_syntax::ir::{DataLeaf, LiteralOriginKind};
 
 struct Frame<'p> {
     key: Option<(String, bool)>,

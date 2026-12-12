@@ -2100,10 +2100,77 @@ pub struct AxesIdentity {
     pub rows: Vec<u32>,
 }
 
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LiteralOriginKind {
+    Value,
+    Lineage,
+    Definition,
+}
+
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DataLeaf {
+    Opaque {
+        tag: String,
+    },
+    TableColumn {
+        artifact_sha256: String,
+        column: String,
+    },
+    TableWhole {
+        artifact_sha256: String,
+    },
+    LiteralTable {
+        table: SymbolId,
+        column: Option<String>,
+    },
+    LiteralOrigin {
+        kind: LiteralOriginKind,
+        module: String,
+        name: String,
+    },
+}
+
+impl DataLeaf {
+    #[doc(hidden)]
+    pub fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                DataLeaf::TableWhole { artifact_sha256: a },
+                DataLeaf::TableColumn {
+                    artifact_sha256: b, ..
+                },
+            )
+            | (
+                DataLeaf::TableColumn {
+                    artifact_sha256: b, ..
+                },
+                DataLeaf::TableWhole { artifact_sha256: a },
+            ) => a == b,
+            (
+                DataLeaf::LiteralTable {
+                    table: a,
+                    column: x,
+                },
+                DataLeaf::LiteralTable {
+                    table: b,
+                    column: y,
+                },
+            ) => a == b && (x.is_none() || y.is_none() || x == y),
+            _ => self == other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EmpiricalSources {
+    pub definitions: BTreeMap<SymbolId, BTreeSet<String>>,
+    pub columns: BTreeMap<DataLeaf, BTreeSet<String>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
-    /// Index of primitive readings by the canonical symbol of each named scalar input.
-    pub scalar_sources: std::sync::OnceLock<BTreeMap<SymbolId, BTreeSet<String>>>,
+    /// Empirical statistics indexed by their named inputs and raw data.
+    pub empirical_sources: std::sync::OnceLock<EmpiricalSources>,
     pub subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     pub typed_tables: BTreeMap<String, TypedTable>,
     pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,

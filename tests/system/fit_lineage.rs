@@ -587,3 +587,69 @@ compare pinned: clean.result ~ trial accept chi2 <= 9 by gaussian_ldlt
     assert_eq!(inputs.interval("pinned", "chi2").lo, rat(1, 2));
     assert_eq!(inputs.interval("pinned", "chi2").hi, rat(1, 2));
 }
+
+#[test]
+fn recomputing_a_published_column_does_not_make_an_uncertain_fit_view_exact() {
+    let samples = serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.table/v1", "id": "samples",
+        "axis_manifest_sha256": crate::support::fixtures::sha256_hex(&axis("raw")),
+        "columns": ["v", "z"],
+        "rows": [{"label": "raw", "values": {"v": "4", "z": "4"}}]
+    }))
+    .unwrap();
+    let result = case(
+        r#"
+artifact samples: Table[Dimensionless, Dimensionless] from "samples.json" axes rows_axis
+artifact mirror: Table[Dimensionless, Dimensionless] from "mirror.json" axes rows_axis
+assumption stat.instrument: StatisticalModel "Independent calibration at unit gain."
+def reading = sum(row in samples, row["v"])
+measurement calibration: lab.signal = reading +- 10 assuming stat.instrument
+def duplicate = sum(s in samples, s["v"])
+def copied = sum(t in mirror, t["v"])
+def separate = sum(u in samples, u["z"])
+fit multiple: raw ~ linear(design)
+  emit (named: lab.signal = q["p"] - reading,
+        recomputed: lab.signal = q["p"] - duplicate,
+        mirrored: lab.signal = q["p"] - copied,
+        distinct: lab.signal = q["p"] - separate,
+        plain: lab.signal = q["p"])
+  view alias(mirrored)
+  view clean(plain)
+  by validated_gls
+fit adjusted: raw ~ linear(design) + copied
+  emit (out: lab.signal = q["p"]) by validated_gls
+theory zero { predict lab.signal = 0 }
+theory same { predict lab.signal = duplicate }
+inference shifted: lab.signal { value raw transform x => x - copied }
+compare translated: shifted ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare model_use: raw ~ same accept chi2 <= 9 by gaussian_ldlt
+compare held_out: multiple.distinct ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare unadjusted: multiple.plain ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare propagated: raw ~ calibration accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .with_artifact("samples", samples.clone())
+    .with_artifact("mirror", samples)
+    .check();
+    result.assert_clean();
+    for key in ["multiple", "adjusted", "translated", "model_use"] {
+        let f = result.assert_blocked(key, RefusalReason::UnspecifiedUncertainty);
+        assert!(f.assumptions.contains("stat.instrument"), "{f:?}");
+    }
+    for key in [
+        "multiple.named",
+        "multiple.recomputed",
+        "multiple.mirrored",
+        "multiple.alias",
+        "adjusted.out",
+    ] {
+        assert!(!result.report.emitted.contains_key(key), "{key}");
+    }
+    for key in ["multiple.distinct", "multiple.plain", "multiple.clean"] {
+        assert!(result.report.emitted.contains_key(key), "{key}");
+    }
+    result.assert_class("held_out", "compared");
+    result.assert_measure("held_out", "chi2", rat(0, 1));
+    result.assert_conflict("unadjusted", ConflictKind::CertifiedEnclosure);
+    result.assert_measure("propagated", "chi2", rat(0, 1));
+}

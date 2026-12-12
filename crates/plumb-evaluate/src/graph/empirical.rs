@@ -1,5 +1,6 @@
 use super::*;
 use plumb_syntax::ast::Layer;
+use plumb_syntax::ir::EmpiricalSources;
 
 /// Stop at a stochastic operand. Crossing its boundary would treat the named
 /// inputs of a correctly propagated measurement as extra, exact scalar reads.
@@ -81,9 +82,9 @@ impl Inputs {
 /// A centre (or interval endpoint) names a reading only at a primitive
 /// empirical boundary. Do not assign theoretical settings, noise scales,
 /// mask thresholds or transformed residuals to the measured quantity.
-fn owners(program: &ElaboratedProgram) -> &BTreeMap<SymbolId, BTreeSet<String>> {
-    program.scalar_sources.get_or_init(|| {
-        let mut result = BTreeMap::<SymbolId, BTreeSet<String>>::new();
+fn owners(program: &ElaboratedProgram) -> &EmpiricalSources {
+    program.empirical_sources.get_or_init(|| {
+        let mut result = EmpiricalSources::default();
         for (name, obs) in &program.resolved.observables {
             if obs.layer == Layer::Prediction {
                 continue;
@@ -92,7 +93,18 @@ fn owners(program: &ElaboratedProgram) -> &BTreeMap<SymbolId, BTreeSet<String>> 
                 let inputs = Inputs::value(program, value, &[], true);
                 if inputs.operands.is_empty() {
                     for id in inputs.scalars.into_keys() {
-                        result.entry(id).or_default().insert(name.clone());
+                        result
+                            .definitions
+                            .entry(id)
+                            .or_default()
+                            .insert(name.clone());
+                    }
+                    for column in inputs.tables {
+                        result
+                            .columns
+                            .entry(column)
+                            .or_default()
+                            .insert(name.clone());
                     }
                 }
             };
@@ -106,7 +118,12 @@ fn owners(program: &ElaboratedProgram) -> &BTreeMap<SymbolId, BTreeSet<String>> 
         }
         // A reanalysis inherits an existing input. Registering it must not
         // push its own conditions back into the original measurement.
-        for readings in result.values_mut().filter(|v| v.len() > 1) {
+        for readings in result
+            .definitions
+            .values_mut()
+            .chain(result.columns.values_mut())
+            .filter(|v| v.len() > 1)
+        {
             let ids: BTreeSet<_> = readings
                 .iter()
                 .map(|name| symbol_id(&program.resolved, name))
@@ -261,7 +278,7 @@ fn trace<'p>(
 ) -> BTreeMap<&'p str, String> {
     let source = owners(program);
     let mut result = BTreeMap::new();
-    if source.is_empty() {
+    if source.definitions.is_empty() && source.columns.is_empty() {
         return result;
     }
     let p = &program.resolved;
@@ -269,7 +286,7 @@ fn trace<'p>(
     let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>, declaring: Option<&str>| {
         observed.extend(inputs.operands);
         for (id, scalar) in inputs.scalars {
-            if let Some(readings) = source.get(&id) {
+            if let Some(readings) = source.definitions.get(&id) {
                 for reading in readings {
                     if let Some(name) = declaring
                         && (reading == name
@@ -281,6 +298,28 @@ fn trace<'p>(
                     result
                         .entry(reading.as_str())
                         .or_insert_with(|| scalar.clone());
+                }
+            }
+        }
+        // A raw channel can have multiple reviewed reductions. Reading it
+        // again as a deterministic calibration is a projection even when
+        // the expression refers to a different copy of the same bytes.
+        if declaring.is_none() {
+            for table in inputs.tables {
+                let Some(readings) = source.columns.get(&table) else {
+                    continue;
+                };
+                for reading in readings {
+                    result
+                        .entry(reading.as_str())
+                        .or_insert_with(|| match &table {
+                            DataLeaf::TableColumn { column, .. }
+                            | DataLeaf::LiteralTable {
+                                column: Some(column),
+                                ..
+                            } => format!("column {column}"),
+                            _ => format!("data of {reading}"),
+                        });
                 }
             }
         }

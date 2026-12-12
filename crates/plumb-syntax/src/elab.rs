@@ -162,7 +162,7 @@ pub fn elaborate_with_dims(
     crate::specialize::specialize(&mut resolved);
     sort_diagnostics(&mut diags);
     let program = ElaboratedProgram {
-        scalar_sources: Default::default(),
+        empirical_sources: Default::default(),
         subscript_lengths,
         typed_tables,
         decimal_covariances,
