@@ -481,12 +481,18 @@ impl NextAction {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ParameterBounds {
     /// Declared Plumb expressions, which may contain units or reference constants.
     pub lo: String,
     pub hi: String,
+}
+
+impl<'de> Deserialize<'de> for ParameterBounds {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (lo, hi) = crate::measure::endpoint_pair(deserializer)?;
+        Ok(Self { lo, hi })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

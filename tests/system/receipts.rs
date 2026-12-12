@@ -291,6 +291,26 @@ compare scalar: obs ~ point accept chi2 <= 1 by gaussian_ldlt
 "#;
 
 #[test]
+fn declared_parameter_bounds_are_objects_with_two_explicit_plumb_expressions() {
+    use plumb::domain::verdict::ParameterBounds;
+    let bounds = r#"{"lo":"-10 m","hi":"limit"}"#;
+    let parsed: ParameterBounds = serde_json::from_str(bounds).unwrap();
+    assert_eq!(serde_json::to_string(&parsed).unwrap(), bounds);
+    for malformed in [
+        r#"["-10 m","limit"]"#,
+        r#"{"lo":"-10","lo":"0","hi":"10"}"#,
+        r#"{"lo":"0","hi":"10","unit":"m"}"#,
+        r#"{"hi":"10"}"#,
+        r#"{"lo":-10,"hi":"10"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<ParameterBounds>(malformed).is_err(),
+            "{malformed}"
+        );
+    }
+}
+
+#[test]
 fn interval_receipts_and_reports_keep_exact_bounds_and_verdicts() {
     use plumb::domain::ComparisonVerdict;
     use plumb::runner::run_compare;

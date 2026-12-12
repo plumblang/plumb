@@ -112,38 +112,45 @@ pub fn canonical_rational(text: &str) -> Option<BigRational> {
         .filter(|q| q.to_string() == text)
 }
 
-impl<'de> Deserialize<'de> for IntervalBound {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Object;
+pub(crate) fn endpoint_pair<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(String, String), D::Error> {
+    struct Object;
 
-        impl<'de> Visitor<'de> for Object {
-            type Value = IntervalBound;
+    impl<'de> Visitor<'de> for Object {
+        type Value = (String, String);
 
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an object with exact rational lo and hi endpoints")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Endpoints {
-                    lo: String,
-                    hi: String,
-                }
-
-                let Endpoints { lo, hi } = Endpoints::deserialize(MapAccessDeserializer::new(map))?;
-                let interval = IntervalBound { lo, hi };
-                if interval.rationals().is_none() {
-                    return Err(de::Error::custom(
-                        "expected canonical rational endpoints with lo <= hi",
-                    ));
-                }
-                Ok(interval)
-            }
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an object with lo and hi endpoints")
         }
 
-        // A derived struct deserializer would also accept a positional array.
-        deserializer.deserialize_map(Object)
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Endpoints {
+                lo: String,
+                hi: String,
+            }
+
+            let Endpoints { lo, hi } = Endpoints::deserialize(MapAccessDeserializer::new(map))?;
+            Ok((lo, hi))
+        }
+    }
+
+    // A derived struct deserializer would also accept a positional array.
+    deserializer.deserialize_map(Object)
+}
+
+impl<'de> Deserialize<'de> for IntervalBound {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (lo, hi) = endpoint_pair(deserializer)?;
+        let interval = IntervalBound { lo, hi };
+        if interval.rationals().is_none() {
+            return Err(de::Error::custom(
+                "expected canonical rational endpoints with lo <= hi",
+            ));
+        }
+        Ok(interval)
     }
 }
 
