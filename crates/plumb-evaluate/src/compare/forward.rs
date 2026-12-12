@@ -1303,8 +1303,8 @@ impl<'a> Kernel<'a> {
         if ko == "Scalar"
             && !same_physical_coordinates(
                 &self.p.units,
-                self.prog.fit_emission_axis(&obs.name),
-                self.prog.fit_emission_axis(&model.name),
+                self.prog.scalar_axis(&obs.name),
+                self.prog.scalar_axis(&model.name),
             )
         {
             return refuse("has different physical coordinates from");
@@ -1618,7 +1618,7 @@ impl<'a> Kernel<'a> {
         let Some(axes) = vector_axes(obs) else {
             let coords = self
                 .prog
-                .fit_emission_axis(&obs.name)
+                .scalar_axis(&obs.name)
                 .and_then(|row| row.typed_coordinates())
                 .map(|values| scale_coordinates(&self.p.units, values.to_vec()))
                 .transpose()
@@ -1774,6 +1774,7 @@ impl<'a> Kernel<'a> {
     ) -> Run<ObsRun> {
         let mut done: BTreeMap<String, ObsRun> = BTreeMap::new();
         for u in self.stack_order(obs)? {
+            self.gate_observation_axes(u)?;
             if let Some(factor) = self.factors.get(&u.name)
                 && (!factors::gate_defect(&u.name, factor)?.is_zero()
                     || !factor.validity_domain.is_empty())
@@ -2204,6 +2205,37 @@ impl<'a> Kernel<'a> {
         )]))
     }
 
+    fn stacked_coordinates_match(
+        &self,
+        source: &ResolvedObservable,
+        input: &ObsRun,
+        target: &ResolvedObservable,
+        rows: &[RowCtx],
+    ) -> Run<bool> {
+        let from = self.axes_of(source)?;
+        let to = self.axes_of(target)?;
+        if let (Some((a, left)), Some((b, right))) = (from, to)
+            && left == right
+        {
+            return Ok(a.same_coordinate_bindings(b));
+        }
+        let [row] = input.rows.as_slice() else {
+            return Ok(true);
+        };
+        let actual = from
+            .and_then(|(axis, _)| axis.items.first())
+            .or_else(|| self.prog.scalar_axis(&source.name));
+        Ok(rows.iter().enumerate().all(|(index, other)| {
+            row.role != other.role
+                || same_physical_coordinates(
+                    &self.p.units,
+                    actual,
+                    to.and_then(|(axis, _)| axis.items.get(index))
+                        .or_else(|| self.prog.scalar_axis(&target.name)),
+                )
+        }))
+    }
+
     /// `x = c + sum_k L_k x_k`: pushes the noise loadings, shared nuisance responses and bounded
     /// responses of every upstream observable through the exact affine weights, so a symbol shared
     /// by two inputs cancels or adds coherently by its canonical key.
@@ -2243,12 +2275,12 @@ impl<'a> Kernel<'a> {
             }
             let m = ur.vals.len();
             let aligned = m == 1 || (m == n && (n == 1 || ur.axis_sha == run.axis_sha));
-            if !aligned {
+            if !aligned || !self.stacked_coordinates_match(u, ur, obs, rows)? {
                 return Err(Halt::Blocked(
                     RefusalReason::AxisMismatch,
                     Some(u.name.clone()),
                     format!(
-                        "`{}` is not on the rows of `{}` and cannot be stacked into it",
+                        "`{}` is not on the rows of `{}` and cannot be stacked into it. Check the row order and physical coordinates",
                         u.name, obs.name
                     ),
                 ));

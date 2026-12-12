@@ -510,6 +510,44 @@ compare joint: summary ~ model accept chi2 <= 1 by consistency_graph
     );
     let mix = source.replace(r#"q["release/A"]"#, r#"q["release/A"] + q["release/B"]"#);
     diagnostic(&check(&mix), Code::RoleMismatch, "no verified coordinates");
+
+    let proxy = format!(
+        r#"{source}
+measurement alias: demo.length {{ value summary.near }}
+measurement forwarded: demo.length {{ value alias }}
+compare fixed: forwarded ~ model at z = 3 accept chi2 <= 1 by gaussian_ldlt
+compare graph: forwarded ~ model at z = 3 accept chi2 <= 1 by consistency_graph
+"#
+    );
+    let pass = check(&proxy);
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    for id in ["fixed", "graph"] {
+        let f = &pass.findings[id];
+        assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+        let upper = f.measures.get("chi2").or_else(|| f.measures.get("chi2.hi"));
+        assert_eq!(upper.map(String::as_str), Some("0"), "{f:?}");
+    }
+    let mixed = check(&format!(
+        "{}\nmeasurement independent: demo.length = 1 +- 0.1 m",
+        proxy.replace(
+            "value summary.near",
+            "value (summary.near + independent) / 2"
+        ),
+    ));
+    assert!(mixed.diagnostics.is_empty(), "{:?}", mixed.diagnostics);
+    for id in ["fixed", "graph"] {
+        let f = &mixed.findings[id];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+    }
 }
 
 #[test]
@@ -645,16 +683,24 @@ artifact samples: Axes from "axis.json" rows 1
 }
 
 #[test]
-fn identical_matrix_bytes_cannot_conflate_different_axis_roles() {
+fn aligned_matrices_and_stacked_values_cannot_conflate_different_axis_roles() {
     let source = format!("{DATA}{MODEL}{CHECK}")
         .replace("role demo.length(z: epoch.redshift)", "role epoch.scale_factor\nrole demo.length")
         .replace("rows 2\nartifact readings", "rows 2 coordinates (z: epoch.redshift)\nartifact readings")
         .replace("artifact cov:", "artifact same_bytes: Axes from \"axis.json\" coordinates (z: epoch.redshift)\nartifact cov:")
         .replace("\"cov.json\" axes samples", "\"cov.json\" axes same_bytes");
     let rows = ["z=0.5", "z=3"];
+    let proxy = source
+        .replace("axes same_bytes rows", "axes samples rows")
+        .replace(
+            "compare point:",
+            "measurement forwarded: Vector[same_bytes, m] { value observed }\ncompare point:",
+        )
+        .replace(": observed ~ model", ": forwarded ~ model");
     for src in [
         source.clone(),
         source.replace("gaussian(cov =", "gaussian(precision ="),
+        proxy,
     ] {
         let pass = run(&src, rows);
         assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
@@ -718,7 +764,7 @@ theory model {{
 }
 
 #[test]
-fn pinned_axes_cannot_move_a_factor_to_another_coordinate_of_the_same_role() {
+fn downstream_fits_cannot_move_an_export_to_another_coordinate_of_the_same_role() {
     let source = format!(
         r#"{DATA}
 artifact design: CSV layout matrix from "design.csv" axes samples, samples
@@ -740,7 +786,7 @@ fit stacked: later ~ linear(later_design)
         .replace("role epoch.redshift", "role epoch.redshift: m")
         .replace("epoch.redshift", "lab.radius")
         .replace("z: lab.radius", "R: lab.radius");
-    let check = |z: &str| {
+    let check = |z: &str, pin: bool| {
         let mut store = data(["R=0.5 m", "R=3 m"]);
         let axis = |id: &str, role: &str, coordinate: &str| {
             serde_json::to_vec(&json!({
@@ -749,20 +795,51 @@ fit stacked: later ~ linear(later_design)
             }))
             .unwrap()
         };
+        let (src, row, param) = if pin {
+            (source.clone(), axis("later", "lab.scalar", ""), z)
+        } else {
+            (
+                source
+                    .replace("stacked: later ~", "stacked: summary.near ~")
+                    .replace("  pin p from summary.near\n", ""),
+                axis("near", "demo.length", z),
+                "R=0.5 m",
+            )
+        };
         for (path, bytes) in [
             ("design.csv", b"1,0\n0,1\n".to_vec()),
             ("later.csv", b"1\n".to_vec()),
-            ("later.json", axis("later", "lab.scalar", "")),
-            ("params.json", axis("p", "demo.length", z)),
+            ("later.json", row),
+            ("params.json", axis("p", "demo.length", param)),
         ] {
             store.insert_path(path, format!("{:x}", Sha256::digest(&bytes)), bytes);
         }
-        plumb::check::check(&[SourceFile::new("pins.plumb", &source)], &store)
+        plumb::check::check(&[SourceFile::new("pins.plumb", &src)], &store)
     };
-    let pass = check("R=0.0005 km");
-    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
-    assert_eq!(pass.findings["stacked"].disposition.class_key(), "compared");
-    diagnostic(&check("R=3 m"), Code::RoleMismatch, "exported coordinates");
+    for pin in [true, false] {
+        let pass = check("R=0.0005 km", pin);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        let f = &pass.findings["stacked"];
+        assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+    }
+    diagnostic(
+        &check("R=3 m", true),
+        Code::RoleMismatch,
+        "exported coordinates",
+    );
+    let moved = check("R=3 m", false);
+    assert!(moved.diagnostics.is_empty(), "{:?}", moved.diagnostics);
+    let f = &moved.findings["stacked"];
+    assert!(
+        matches!(
+            f.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::AxisMismatch,
+                ..
+            }
+        ),
+        "{f:?}"
+    );
 }
 
 #[test]

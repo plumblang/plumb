@@ -2121,6 +2121,37 @@ pub struct ElaboratedProgram {
 }
 
 impl ElaboratedProgram {
+    /// A direct scalar alias of a fitted value keeps its location. An arbitrary
+    /// expression over several fitted values need not have a single location.
+    pub fn scalar_axis(&self, target: &str) -> Option<&AxesItem> {
+        if self.resolved.fits.is_empty() {
+            return None;
+        }
+        let ObservableShape::Scalar { role, .. } = self.observable_shapes.get(target)? else {
+            return None;
+        };
+        let mut current = self.resolved.observables.get(target)?;
+        let mut seen = BTreeSet::new();
+        while seen.insert(&current.name) {
+            if let Some(row) = self.fit_emission_axis(&current.name) {
+                return Some(row);
+            }
+            let source = current.stages.iter().find_map(|stage| match &stage.node {
+                Stage::Value(Expr {
+                    kind: ExprKind::Name(path),
+                    ..
+                }) => Some(path.dotted()),
+                _ => None,
+            })?;
+            if !matches!(self.observable_shapes.get(&source), Some(ObservableShape::Scalar { role: other, .. }) if role == other)
+            {
+                return None;
+            }
+            current = self.resolved.observables.get(&source)?;
+        }
+        None
+    }
+
     pub fn fit_emission_axis(&self, target: &str) -> Option<&AxesItem> {
         let (fit, _, label) = self.resolved.fit_target(target)?;
         let label = label?;

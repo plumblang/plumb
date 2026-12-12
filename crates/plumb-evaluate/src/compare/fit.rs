@@ -780,6 +780,22 @@ impl Kernel<'_> {
         let mut y = Vec::new();
         let mut start = 0;
         for r in &runs {
+            if r.rows.first().is_some_and(|row| row.index.is_none())
+                && !super::forward::same_physical_coordinates(
+                    &self.p.units,
+                    self.prog.scalar_axis(&r.name),
+                    observation_axis.get(start),
+                )
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(r.name.clone()),
+                    format!(
+                        "the design row for `{}` has different physical coordinates",
+                        r.name
+                    ),
+                ));
+            }
             for &i in &r.selected {
                 selected.push(start + i);
                 let native = r.row_unit(i);

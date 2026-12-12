@@ -921,4 +921,6 @@ fit ladder: magnitudes ~ linear(design) as q
   by validated_gls
 ```
 
-Each emitted label has a declared role. An emission can include exact affine combinations of the parameter coordinates. To emit a role with a coordinate signature, project a named design parameter of the same role directly, as in `q["bin_a"]`. The fitted row retains its physical coordinates in the joint result, scalar exports and views. A pin must match those coordinates. A named `view label(axis_a, axis_b)` groups emitted labels in the stated order.
+Each emitted label has a declared role. An emission can include exact affine combinations of the parameter coordinates. To emit a role with a coordinate signature, project a named design parameter of the same role directly, as in `q["bin_a"]`. The fitted row retains its physical coordinates in the joint result, scalar exports and views. A named `view label(axis_a, axis_b)` groups emitted labels in the stated order.
+
+A scalar observation that takes its value directly from an export of the same role retains the export's coordinates. Averaging values at different locations cannot establish a single location. Downstream fits must preserve the coordinates whether they take the export as an observation or pin it to a design parameter.
