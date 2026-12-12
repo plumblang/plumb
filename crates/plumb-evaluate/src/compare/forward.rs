@@ -1769,11 +1769,15 @@ impl<'a> Kernel<'a> {
                 if !seen.insert(&obs.name) {
                     continue;
                 }
+                let (_, original) = symbol_id(self.p, &obs.name);
                 for stage in &obs.stages {
                     let tag = match &stage.node {
                         Stage::Transform { .. } => "transform",
                         Stage::Shared { nuisance, .. } => {
-                            biases.push(format!("{}.shared.{}", obs.name, nuisance.dotted()));
+                            biases.push(format!(
+                                "{original}.shared.{}",
+                                symbol_id(self.p, &nuisance.dotted()).1
+                            ));
                             continue;
                         }
                         Stage::Bounded { name, .. } => &name.text,
@@ -1781,7 +1785,7 @@ impl<'a> Kernel<'a> {
                         Stage::Select { .. } => "select",
                         _ => continue,
                     };
-                    biases.push(format!("{}.{tag}", obs.name));
+                    biases.push(format!("{original}.{tag}"));
                 }
             }
         }

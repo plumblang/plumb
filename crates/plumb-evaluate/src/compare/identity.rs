@@ -4,6 +4,7 @@ use crate::graph::{audit_observation, correlations};
 use plumb_domain::ComparisonInputs;
 use plumb_syntax::ast::FitClause;
 use plumb_syntax::elab::canonical_stage;
+use plumb_syntax::ir::SymbolId;
 use plumb_syntax::parser::dump_expr;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -27,6 +28,7 @@ fn dataset(artifact: &LoadedArtifact) -> Option<std::borrow::Cow<'_, str>> {
 
 #[derive(Clone)]
 struct Operand {
+    symbol: SymbolId,
     unit: String,
     rows: String,
     data: Option<String>,
@@ -150,6 +152,7 @@ impl Inputs {
         self.operands.insert(
             run.name.clone(),
             Operand {
+                symbol: symbol_id(p, &run.name),
                 unit: run.unit.clone(),
                 rows,
                 data,
@@ -193,7 +196,11 @@ impl Inputs {
     }
 
     pub(super) fn prediction(&mut self, name: &str, values: impl Serialize) {
-        self.predictions.insert(name.to_owned(), digest(values));
+        let key = self
+            .operands
+            .get(name)
+            .map_or_else(|| name.to_owned(), |op| digest(&op.symbol));
+        self.predictions.insert(key, digest(values));
     }
 
     pub(super) fn prediction_digest(&self, model: &str) -> String {
@@ -202,7 +209,8 @@ impl Inputs {
 
     pub(super) fn prediction_shifts(&mut self, run: &ObsRun, shifts: &[BoxTerm]) {
         if !shifts.is_empty() {
-            self.shifts.insert(run.name.clone(), digest(shifts));
+            self.shifts
+                .insert(digest(&self.operands[&run.name].symbol), digest(shifts));
         }
     }
 
@@ -211,11 +219,12 @@ impl Inputs {
     }
 
     pub(super) fn covariance(&self) -> Option<String> {
-        let blocks = self
+        let mut blocks = self
             .operands
-            .iter()
-            .filter_map(|(name, operand)| Some((name, operand.covariance.as_ref()?)))
+            .values()
+            .filter_map(|operand| Some((&operand.symbol, operand.covariance.as_ref()?)))
             .collect::<Vec<_>>();
+        blocks.sort_unstable();
         (!blocks.is_empty() || self.joint.is_some()).then(|| digest((blocks, &self.joint)))
     }
 
@@ -245,23 +254,33 @@ impl Kernel<'_> {
             .iter()
             .map(|name| Some(operands.get(name)?.unit.clone()))
             .collect::<Option<Vec<_>>>()?;
+        let symbols = |cmp: &ResolvedCompare| {
+            cmp.observed
+                .iter()
+                .map(|path| symbol_id(self.p, &path.dotted()))
+                .collect::<Vec<_>>()
+        };
         let fields = |field: fn(&Operand) -> &str| {
             let mut fields = operands
-                .iter()
-                .map(|(name, op)| (op.data.as_ref().map(|_| name), field(op)))
+                .values()
+                .map(|op| (op.data.as_ref().map(|_| &op.symbol), field(op)))
                 .collect::<Vec<_>>();
             fields.sort_unstable();
             fields
         };
-        let data = operands
-            .iter()
-            .filter_map(|(name, r)| Some((name, r.data.as_ref()?)))
+        let mut data = operands
+            .values()
+            .filter_map(|r| Some((&r.symbol, r.data.as_ref()?)))
             .collect::<Vec<_>>();
+        data.sort_unstable();
         let lineage = self
             .cmp
             .observed
             .iter()
-            .map(|path| audit_observation(self.prog, path))
+            .map(|path| {
+                let observation = audit_observation(self.prog, path);
+                (observation.symbol, observation.lineage)
+            })
             .collect::<Vec<_>>();
         let mut factors = Vec::new();
         let mut projection = None;
@@ -357,7 +376,7 @@ impl Kernel<'_> {
             .chain(self.evidence.blocks.iter().copied())
             .map(|cmp| {
                 (
-                    cmp.observed.iter().map(Path::dotted).collect::<Vec<_>>(),
+                    symbols(cmp),
                     &cmp.scope_alpha,
                     cmp.judges
                         .iter()
@@ -371,7 +390,12 @@ impl Kernel<'_> {
             .collect::<Vec<_>>();
         Some(ComparisonInputs {
             units,
-            rows_sha256: digest((&names, fields(|r| &r.rows), &inputs.coordinates, projection)),
+            rows_sha256: digest((
+                symbols(self.cmp),
+                fields(|r| &r.rows),
+                &inputs.coordinates,
+                projection,
+            )),
             data_sha256: digest((data, lineage, cited, assets, factors)),
             uncertainty_sha256: digest((
                 fields(|r| &r.uncertainty),

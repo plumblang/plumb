@@ -270,7 +270,12 @@ fn comparison_mismatch(
         "Covariance or Gaussian uncertainty differs between receipts."
     } else if a.data_sha256 != b.data_sha256
         || lr.observation_sha256 != rr.observation_sha256
-        || left.observed != right.observed
+        || left.observed.len() != right.observed.len()
+        || left
+            .observed
+            .iter()
+            .zip(&right.observed)
+            .any(|(l, r)| l.symbol != r.symbol || l.lineage != r.lineage)
     {
         "Observation values or lineage differ between receipts."
     } else if a.conditions_sha256 != b.conditions_sha256 || lr.conditioning != rr.conditioning {

@@ -43,6 +43,42 @@ fn compare(server: &mut Session, old: &str, new: &str, expected: &str) -> Value 
 }
 
 #[test]
+fn import_aliases_preserve_comparison_identity_without_merging_separate_observations() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    fs::write(root.join("observations.plumb"),
+        "role distance: m\nmeasurement original: distance = 2 +- 1 m\nmeasurement second: distance = 2 +- 1 m\n"
+    ).unwrap();
+    let model = |import: &str, name: &str| {
+        format!(
+            "import observations ({import}, distance)\ntheory point {{ predict distance = 0 m }}\ncompare score: {name} ~ point accept chi2 <= 100 by gaussian_ldlt\n"
+        )
+    };
+    let direct = save(&mut server, root, "direct", &model("original", "original"));
+    let alias = save(
+        &mut server,
+        root,
+        "alias",
+        &model("original as renamed", "renamed"),
+    );
+    assert_eq!(direct["comparison_inputs"], alias["comparison_inputs"]);
+    assert_eq!(direct["active_biases"], alias["active_biases"]);
+    assert_eq!(direct["disposition"], alias["disposition"]);
+    assert_eq!(
+        compare(&mut server, "direct", "alias", "comparable")["scientific"],
+        json!([])
+    );
+    save(
+        &mut server,
+        root,
+        "second",
+        &model("second as renamed", "renamed"),
+    );
+    compare(&mut server, "direct", "second", "refused");
+}
+
+#[test]
 fn locked_inputs_distinguish_the_question_from_the_candidate_and_the_score() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
