@@ -1,4 +1,4 @@
-//! Effective parameters of selected observation rows, conditional on the audit's fixed inputs.
+//! Effective parameters of observation rows on the audit and comparison domains.
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
 use super::*;
 use crate::claims::{
@@ -90,6 +90,21 @@ impl Reads {
         {
             return reads;
         }
+        // Active checks already match the audit domain. A named check in another
+        // frozen scope can restrict the other coordinates of this probe further.
+        let local;
+        let domain = if let Some(domain) = domain
+            && !program.resolved.audit_comparisons.contains(&compare.name)
+            && compare
+                .judges
+                .iter()
+                .any(|j| matches!(j.node, Judge::At(_)))
+        {
+            local = domain.for_comparison(program, theory, compare, goal.wanted());
+            local.as_ref()
+        } else {
+            domain
+        };
         let Some(domain) = domain else {
             reads.uncertain.clone_from(&reads.mentioned);
             reads.uncertain.extend(
@@ -194,33 +209,104 @@ enum Guard {
     Boundary(usize, Q),
 }
 
-pub struct ReaderDomain {
+pub struct ReaderDomain<'a> {
+    fixed: &'a BTreeMap<String, Expr>,
     free: Option<Slice>,
     probes: BTreeMap<String, Slice>,
 }
 
-impl ReaderDomain {
+impl<'a> ReaderDomain<'a> {
     pub fn new(
         program: &ElaboratedProgram,
         theory: &ResolvedTheory,
-        fixed: &BTreeMap<String, Expr>,
+        fixed: &'a BTreeMap<String, Expr>,
         wanted: &BTreeSet<&str>,
     ) -> Option<Self> {
+        Self::build(program, theory, fixed, wanted, &BTreeMap::new())
+    }
+
+    fn for_comparison(
+        &self,
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        compare: &ResolvedCompare,
+        wanted: &BTreeSet<&str>,
+    ) -> Option<Self> {
+        let ctx = Ctx::new(program);
+        let unit = UnitScale::one();
+        let ev = Ev::root(&ctx, None, &unit);
+        let value = |e| ev.real(e, &Env::new()).ok();
+        let mut bindings = BTreeMap::new();
+        let at = compare.judges.iter().flat_map(|judge| match &judge.node {
+            Judge::At(at) => at.as_slice(),
+            _ => &[],
+        });
+        for binding in at {
+            let name = binding.name.text.as_str();
+            if !theory.params.iter().any(|p| p.name.text == name) {
+                continue;
+            }
+            if let Some(fixed) = self.fixed.get(name) {
+                let point = value(fixed)?;
+                let (lo, hi) = match &binding.value {
+                    BindingValue::Exact(v) => (v, v),
+                    BindingValue::Interval { lo, hi } => (lo, hi),
+                };
+                if point.sub(&value(lo)?).hi().is_negative()
+                    || point.sub(&value(hi)?).lo().is_positive()
+                {
+                    // No assignment can satisfy both restrictions.
+                    return Some(Self {
+                        fixed: self.fixed,
+                        free: None,
+                        probes: BTreeMap::new(),
+                    });
+                }
+            }
+            let bound = match &binding.value {
+                BindingValue::Interval { lo, .. }
+                    if wanted.contains(name) && matches_domain(program, &binding.value, lo, lo) =>
+                {
+                    BindingValue::Exact(lo.clone())
+                }
+                other => other.clone(),
+            };
+            bindings.insert(name, bound);
+        }
+        Self::build(program, theory, self.fixed, wanted, &bindings)
+    }
+
+    fn build(
+        program: &ElaboratedProgram,
+        theory: &ResolvedTheory,
+        fixed: &'a BTreeMap<String, Expr>,
+        wanted: &BTreeSet<&str>,
+        bindings: &BTreeMap<&str, BindingValue>,
+    ) -> Option<Self> {
         // A fixed-point test still uses a parameter when changing just that input
-        // would change the prediction. Keep every other external restriction in force.
+        // would change the prediction. Keep every other restriction in force.
         let mut probes = BTreeMap::new();
-        for name in fixed.keys().filter(|name| wanted.contains(name.as_str())) {
+        for &name in wanted {
+            if !fixed.contains_key(name)
+                && !matches!(bindings.get(name), Some(BindingValue::Exact(_)))
+            {
+                continue;
+            }
             probes.insert(
-                name.clone(),
-                Slice::new(program, theory, fixed, Some(name))?,
+                name.to_owned(),
+                Slice::new(program, theory, fixed, bindings, Some(name))?,
             );
         }
         let free = if probes.len() < wanted.len() {
-            Some(Slice::new(program, theory, fixed, None)?)
+            Some(Slice::new(program, theory, fixed, bindings, None)?)
         } else {
             None
         };
-        Some(Self { free, probes })
+        Some(Self {
+            fixed,
+            free,
+            probes,
+        })
     }
 }
 
@@ -243,6 +329,7 @@ impl Slice {
         program: &ElaboratedProgram,
         theory: &ResolvedTheory,
         fixed: &BTreeMap<String, Expr>,
+        at: &BTreeMap<&str, BindingValue>,
         probe: Option<&str>,
     ) -> Option<Self> {
         let ctx = Ctx::new(program);
@@ -256,6 +343,12 @@ impl Slice {
             {
                 conditioned = true;
                 return Some((name, BindingValue::Exact(value.clone())));
+            }
+            if let Some(bound) = at.get(name)
+                && (Some(name) != probe || matches!(bound, BindingValue::Interval { .. }))
+            {
+                conditioned = true;
+                return Some((name, bound.clone()));
             }
             let (lo, hi) = p.bounds.clone()?;
             Some((name, BindingValue::Interval { lo, hi }))
