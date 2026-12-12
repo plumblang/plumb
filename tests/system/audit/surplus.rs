@@ -418,6 +418,53 @@ fn missing_predictions_retain_known_readers_and_conflicts_skip_surplus() {
 }
 
 #[test]
+fn a_deferred_root_can_cancel_tied_parameters_even_in_an_incomplete_block() {
+    let single = LIBRARY.replace("a accept chi2 <= 1\n  check right: b", "a, b");
+    for (factor, unused) in [
+        ("certified_root(t in range(-1, 1), t)", true),
+        ("certified_root(t in range(-1, 1), t - 0.5)", false),
+        (
+            "integral(u in range(0, 1), certified_root(t in range(-1, 1), t))",
+            true,
+        ),
+    ] {
+        let candidate = format!(
+            "theory proposal {{ x in [-1,1] y in [-1,1] where x == y predict r = y * {factor} }}"
+        );
+        for library in [LIBRARY, &single] {
+            let summary = audit_mem(library, &candidate).audit_summary.unwrap();
+            assert_eq!(summary.status, AuditStatus::Incomplete, "{factor}");
+            assert_eq!(
+                summary.predictive_surplus.status,
+                SurplusStatus::NotAssessed
+            );
+            assert_eq!(
+                summary.unused_parameters,
+                if unused { &["x", "y"][..] } else { &[] },
+                "{factor}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unused_parameters_survive_a_conflict_and_a_read_in_a_different_block() {
+    for (first, second) in [("x / 8", "y * zero"), ("y * zero", "x / 8")] {
+        let candidate = format!(
+            "theory proposal {{ x in [0,8] y in [-1,1] def zero = certified_root(t in range(-1, 1), t)
+              predict r = {first} predict s = {second} }}"
+        );
+        let summary = audit_mem(LIBRARY, &candidate).audit_summary.unwrap();
+        assert_eq!(summary.status, AuditStatus::Contradicted);
+        assert_eq!(
+            summary.predictive_surplus.status,
+            SurplusStatus::NotAssessed
+        );
+        assert_eq!(summary.unused_parameters, ["y"]);
+    }
+}
+
+#[test]
 fn uncertain_influence_cannot_certify_an_outside_reader() {
     let candidate =
         "theory proposal { x in [0,8] y in [-1,1] where x * y == 0 predict s = x predict r = y }";

@@ -3,9 +3,9 @@ use plumb_domain::{
     Accommodation, BaselineAssessment, EmpiricalResult, PredictiveSurplus, SurplusStatus,
 };
 use plumb_evaluate::compare::ComparisonMemo;
-use plumb_evaluate::consistency::readers::{ReaderDomain, Reads};
+use plumb_evaluate::consistency::readers::{ReaderDomain, ReaderGoal, Reads};
 use plumb_evaluate::{ledger::collect_compare_ledger, roles::compare_plan};
-use plumb_syntax::ir::{ElaboratedProgram, ResolvedTheory};
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedTheory};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Readers<'a> {
@@ -17,14 +17,17 @@ pub(super) struct Readers<'a> {
 }
 
 impl<'a> Readers<'a> {
-    pub(super) fn collect(
+    pub(super) fn collect<'b>(
         program: &ElaboratedProgram,
         selected: &'a SelectedComparisons<'a>,
+        comparisons: impl Iterator<Item = &'b ResolvedCompare>,
         domain: Option<&ReaderDomain>,
         memo: &ComparisonMemo<'_>,
-        added: &BTreeSet<&str>,
+        goal: ReaderGoal<'_>,
     ) -> Self {
         let p = &program.resolved;
+        let observations =
+            comparisons.flat_map(|block| block.observed.iter().map(move |path| (block, path)));
         let mut readers = Self {
             selected,
             by_parameter: BTreeMap::new(),
@@ -32,37 +35,68 @@ impl<'a> Readers<'a> {
             unplanned: BTreeSet::new(),
             mentioned: BTreeSet::new(),
         };
-        if added.is_empty() {
+        let mut wanted = goal.wanted().clone();
+        if wanted.is_empty() {
             return readers;
         }
-        for &block in selected.effective.values() {
-            for observed in &block.observed {
-                let name = observed.dotted();
-                let mut single = block.clone();
-                single.observed = vec![observed.clone()];
-                let Some(Ok(plan)) = compare_plan(p, Some(program), &single) else {
-                    readers.unplanned.insert(name);
-                    continue;
-                };
-                let reads = Reads::for_observation(program, &plan, &single, memo, domain, added);
-                readers.mentioned.extend(reads.mentioned);
-                for parameter in reads.confirmed {
-                    readers
-                        .by_parameter
-                        .entry(parameter)
-                        .or_default()
-                        .insert(name.clone());
+        let mut deferred = Vec::new();
+        for (block, observed) in observations {
+            let query = if matches!(goal, ReaderGoal::Activity(_)) {
+                wanted.retain(|name| !readers.may_read(name));
+                if wanted.is_empty() {
+                    return readers;
                 }
-                for parameter in reads.uncertain {
-                    readers
-                        .uncertain
-                        .entry(parameter)
-                        .or_default()
-                        .insert(name.clone());
-                }
+                ReaderGoal::Probe(&wanted)
+            } else {
+                goal
+            };
+            let name = observed.dotted();
+            let mut single = block.clone();
+            single.observed = vec![observed.clone()];
+            let Some(Ok(plan)) = compare_plan(p, Some(program), &single) else {
+                readers.unplanned.insert(name);
+                continue;
+            };
+            let reads = Reads::for_observation(program, &plan, &single, memo, domain, query);
+            if reads.deferred {
+                deferred.push((name.clone(), single, plan));
             }
+            readers.record(&name, reads);
+        }
+        // A single possible reader anywhere suffices for the unused-parameter check.
+        // Only resolve expensive terms when no other selected row settled the question.
+        for (name, single, plan) in deferred {
+            wanted.retain(|name| !readers.may_read(name));
+            if wanted.is_empty() {
+                break;
+            }
+            let reads = Reads::for_observation(
+                program,
+                &plan,
+                &single,
+                memo,
+                domain,
+                ReaderGoal::Activity(&wanted),
+            );
+            readers.record(&name, reads);
         }
         readers
+    }
+
+    fn record(&mut self, name: &str, reads: Reads) {
+        self.mentioned.extend(reads.mentioned);
+        for parameter in reads.confirmed {
+            self.by_parameter
+                .entry(parameter)
+                .or_default()
+                .insert(name.to_owned());
+        }
+        for parameter in reads.uncertain {
+            self.uncertain
+                .entry(parameter)
+                .or_default()
+                .insert(name.to_owned());
+        }
     }
 
     pub(super) fn may_read(&self, name: &str) -> bool {

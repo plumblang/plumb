@@ -170,6 +170,59 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
         run_with_budget_and_store(src, search, &MemoryStore::default())
     }
 
+    #[test]
+    fn reader_probes_do_not_turn_interval_width_into_a_variation_proof() {
+        use plumb::evaluate::compare::ComparisonMemo;
+        use plumb::evaluate::roles::compare_plan;
+        use readers::{ReaderDomain, ReaderGoal, Reads};
+
+        for (body, deferred, varies) in [
+            ("theta / (1 + area)", false, true),
+            ("theta + area", false, true),
+            ("area - theta", false, true),
+            ("theta * root", true, false),
+            ("root / (2 + theta)", true, false),
+        ] {
+            let source = SINGLE
+                .replace("theta : Dimensionless", "theta in [-1,1]")
+                .replace(
+                    "predict demo = theta",
+                    &format!(
+                        "def root = certified_root(t in range(-1, 1), t)
+                     def area = integral(u in range(0, 1), exp(u))
+                     predict demo = {body}"
+                    ),
+                );
+            let prepared = plumb::check::prepare(
+                &[SourceFile::new("network.plumb", &source)],
+                &BTreeMap::new(),
+                &MemoryStore::default(),
+                None,
+            )
+            .unwrap();
+            let program = &prepared.program;
+            let compare = &program.resolved.compares["agreement"];
+            let plan = compare_plan(&program.resolved, Some(program), compare)
+                .unwrap()
+                .unwrap();
+            let wanted = ["theta"].into();
+            let domain =
+                ReaderDomain::new(program, plan.theory.unwrap(), &BTreeMap::new(), &wanted)
+                    .unwrap();
+            let certificates = Default::default();
+            let memo = ComparisonMemo::new(&certificates);
+            let read =
+                |goal| Reads::for_observation(program, &plan, compare, &memo, Some(&domain), goal);
+            let probe = read(ReaderGoal::Probe(&wanted));
+            assert_eq!(probe.deferred, deferred, "{body}");
+            assert!(probe.confirmed.is_empty(), "{body}");
+            assert_eq!(probe.uncertain.contains("theta"), !deferred, "{body}");
+            let full = read(ReaderGoal::Surplus(&wanted));
+            assert_eq!(full.confirmed.contains("theta"), varies, "{body}");
+            assert!(full.uncertain.is_empty(), "{body}");
+        }
+    }
+
     fn run_with_budget_and_store(src: &str, search: &SearchBudget, store: &MemoryStore) -> Finding {
         let prepared = plumb::check::prepare(
             &[SourceFile::new("network.plumb", src)],

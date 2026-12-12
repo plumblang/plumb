@@ -7,8 +7,8 @@ use super::audit::{
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
-    AuditSummary, Complexity, Disposition, Finding, LimitMetric, Outcome, StudyAdmission,
-    StudyLimit, SystematicsEvidence,
+    AuditSummary, Complexity, Disposition, EmpiricalResult, Finding, LimitMetric, Outcome,
+    StudyAdmission, StudyLimit, SystematicsEvidence,
 };
 use plumb_evaluate::claims::collect_non_structural_terms;
 use plumb_evaluate::compare::{
@@ -17,7 +17,7 @@ use plumb_evaluate::compare::{
 };
 use plumb_evaluate::consistency::{
     free_parameters,
-    readers::{ReaderDomain, Reads},
+    readers::{ReaderDomain, ReaderGoal},
     theory_parameter_ranges,
 };
 use plumb_evaluate::graph::{Lexical, Node, Target, resolve};
@@ -1379,7 +1379,20 @@ pub(super) fn summarize(
             }
         }
     }
-    let readers = surplus::Readers::collect(program, &selected, domain.as_ref(), memo, &added);
+    let observed = evidence::Evidence::assess(&assessed, &candidate, has_joint_excluded);
+    let goal = if observed.empirical == EmpiricalResult::Agreement && baselines().next().is_some() {
+        ReaderGoal::Surplus(&added)
+    } else {
+        ReaderGoal::Activity(&added)
+    };
+    let readers = surplus::Readers::collect(
+        program,
+        &selected,
+        selected.effective.values().copied(),
+        domain.as_ref(),
+        memo,
+        goal,
+    );
     let mentioned = &readers.mentioned;
     let mut unused: BTreeSet<_> = added
         .iter()
@@ -1388,48 +1401,42 @@ pub(super) fn summarize(
         .collect();
     // A parameter measured by a different frozen scope may be absent from this probe.
     // A knob mentioned here but cancelled algebraically still counts as unused.
-    if unused.iter().any(|name| !mentioned.contains(*name))
+    let absent: BTreeSet<_> = unused
+        .iter()
+        .copied()
+        .filter(|n| !mentioned.contains(*n))
+        .collect();
+    if !absent.is_empty()
         && baselines().any(|base| common_ancestor(base).is_some())
         && !selected.effective.is_empty()
     {
         let active: BTreeSet<_> = p.active_scopes().map(|s| symbol_id(p, &s.name)).collect();
-        'scopes: for other in p.scopes.values().filter(|other| {
-            let id = symbol_id(p, &other.name);
-            !active.contains(&id)
-                && p.referee_symbols.contains(&id)
-                && !p.candidate_files.contains(&other.span.file)
-        }) {
-            for entry in &other.entries {
-                let Some(mut compare) = SelectedComparisons::unlinked(audit, p, other, entry)
-                else {
-                    continue;
-                };
-                for path in std::mem::take(&mut compare.observed) {
-                    if unused.iter().all(|n| mentioned.contains(*n)) {
-                        break 'scopes;
-                    }
-                    compare.observed.clear();
-                    compare.observed.push(path);
-                    if let Some(Ok(plan)) = compare_plan(p, Some(program), &compare) {
-                        let reads = Reads::for_observation(
-                            program,
-                            &plan,
-                            &compare,
-                            memo,
-                            domain.as_ref(),
-                            &unused,
-                        );
-                        unused.retain(|n| {
-                            mentioned.contains(*n)
-                                || (!reads.confirmed.contains(*n) && !reads.uncertain.contains(*n))
-                        });
-                    }
-                }
-            }
-        }
+        let other: Vec<_> =
+            p.scopes
+                .values()
+                .filter(|other| {
+                    let id = symbol_id(p, &other.name);
+                    !active.contains(&id)
+                        && p.referee_symbols.contains(&id)
+                        && !p.candidate_files.contains(&other.span.file)
+                })
+                .flat_map(|scope| {
+                    scope.entries.iter().filter_map(move |entry| {
+                        SelectedComparisons::unlinked(audit, p, scope, entry)
+                    })
+                })
+                .collect();
+        let elsewhere = surplus::Readers::collect(
+            program,
+            &selected,
+            other.iter(),
+            domain.as_ref(),
+            memo,
+            ReaderGoal::Activity(&absent),
+        );
+        unused.retain(|name| mentioned.contains(*name) || !elsewhere.may_read(name));
     }
     let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
-    let observed = evidence::Evidence::assess(&assessed, &candidate, has_joint_excluded);
     let tested_domain =
         evidence::tested_domain(audit, p, &free, &candidate, findings, observed.empirical);
     let (predictive_surplus, accommodation) = surplus::assess(

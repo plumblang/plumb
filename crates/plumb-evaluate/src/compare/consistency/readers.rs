@@ -37,6 +37,23 @@ pub struct Reads {
     pub mentioned: BTreeSet<String>,
     pub confirmed: BTreeSet<String>,
     pub uncertain: BTreeSet<String>,
+    pub deferred: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum ReaderGoal<'a> {
+    // Retry deferred observations with Activity for any still unanswered parameters.
+    Probe(&'a BTreeSet<&'a str>),
+    Activity(&'a BTreeSet<&'a str>),
+    Surplus(&'a BTreeSet<&'a str>),
+}
+
+impl<'a> ReaderGoal<'a> {
+    pub fn wanted(self) -> &'a BTreeSet<&'a str> {
+        match self {
+            Self::Probe(wanted) | Self::Activity(wanted) | Self::Surplus(wanted) => wanted,
+        }
+    }
 }
 
 impl Reads {
@@ -47,7 +64,7 @@ impl Reads {
         compare: &ResolvedCompare,
         memo: &ComparisonMemo<'_>,
         domain: Option<&ReaderDomain>,
-        wanted: &BTreeSet<&str>,
+        goal: ReaderGoal<'_>,
     ) -> Self {
         let Some(theory) = plan.theory else {
             return Self::default();
@@ -69,7 +86,7 @@ impl Reads {
                 && !reads
                     .mentioned
                     .iter()
-                    .any(|name| wanted.contains(name.as_str())))
+                    .any(|name| goal.wanted().contains(name.as_str())))
         {
             return reads;
         }
@@ -123,13 +140,13 @@ impl Reads {
                 .as_ref()
                 .map(|names| slice.axes(names))
                 .unwrap_or_default();
-            slice.classify(program, plan, theory, rows, reads, uncertain);
+            slice.classify(program, plan, rows, reads, uncertain, goal);
         };
         if let Some(slice) = &domain.free {
             classify(slice, &mut reads);
         }
         for (name, slice) in &domain.probes {
-            if !wanted.contains(name.as_str())
+            if !goal.wanted().contains(name.as_str())
                 || (theory.constraints.is_empty() && !reads.mentioned.contains(name))
             {
                 continue;
@@ -139,6 +156,7 @@ impl Reads {
                 ..Self::default()
             };
             classify(slice, &mut probe);
+            reads.deferred |= probe.deferred;
             reads.uncertain.remove(name);
             if probe.confirmed.contains(name) {
                 reads.confirmed.insert(name.clone());
@@ -485,11 +503,11 @@ impl Slice {
         }))
     }
 
-    fn axes(&self, names: &BTreeSet<String>) -> BTreeSet<usize> {
+    fn axes<N: Ord + std::borrow::Borrow<str>>(&self, names: &BTreeSet<N>) -> BTreeSet<usize> {
         self.coordinates
             .iter()
             .zip(&self.params.names)
-            .filter(|(c, name)| names.contains(*name) && !self.outer[c.axis].is_point())
+            .filter(|(c, name)| names.contains(name.as_str()) && !self.outer[c.axis].is_point())
             .map(|(c, _)| c.axis)
             .collect()
     }
@@ -498,12 +516,17 @@ impl Slice {
         &self,
         program: &ElaboratedProgram,
         plan: &Plan<'_>,
-        theory: &ResolvedTheory,
         rows: &Rows,
         reads: &mut Reads,
         mut uncertain: BTreeSet<usize>,
+        goal: ReaderGoal<'_>,
     ) {
-        let possible = self.axes(&reads.mentioned);
+        let theory = plan.theory.expect("reader plans have a theory");
+        let mut possible = self.axes(&reads.mentioned);
+        if self.unresolved.is_empty() {
+            let wanted = self.axes(goal.wanted());
+            possible.retain(|i| wanted.contains(i));
+        }
         for name in &reads.mentioned {
             if !self.params.names.contains(name) && !self.params.fixed.contains_key(name) {
                 reads.uncertain.insert(name.clone());
@@ -513,17 +536,27 @@ impl Slice {
             return;
         }
         let ctx = Ctx::new(program);
+        let defer_numerics = matches!(goal, ReaderGoal::Probe(_)) && self.unresolved.is_empty();
         let globals = self.polynomials(&ctx);
+        let activity = !matches!(goal, ReaderGoal::Surplus(_));
         let mut live = BTreeSet::new();
-        let range = self.values(&self.outer);
-        let inputs = std::cell::LazyCell::new(|| self.symbolic_inputs(program, theory, &range));
+        let range = OnceCell::new();
+        let inputs = std::cell::LazyCell::new(|| {
+            self.symbolic_inputs(program, theory, &self.values(&self.outer))
+        });
         let mut dependencies = BTreeMap::new();
         for (row, scale) in rows {
-            if possible.is_subset(&live) {
+            let needed =
+                |axis: &usize| !(live.contains(axis) || activity && uncertain.contains(axis));
+            if !possible.iter().any(needed) {
                 break;
             }
             if ctx.steps.get() >= ctx.step_limit {
-                uncertain.extend(&possible);
+                if defer_numerics {
+                    reads.deferred = true;
+                } else {
+                    uncertain.extend(&possible);
+                }
                 break;
             }
             let Some(producer) = row.role.as_deref().and_then(|role| plan.producer(role)) else {
@@ -539,11 +572,12 @@ impl Slice {
                 owner: Some(producer.owner),
                 ..root
             };
-            let prediction = Row {
+            let mut prediction = Row {
                 ev,
                 theory,
                 arm: producer.arm,
                 row,
+                defer_numerics: false,
             };
             let mut body = &producer.arm.body;
             let mut boundary = None;
@@ -560,12 +594,6 @@ impl Slice {
             // A nonconstant exact polynomial varies on every independent box with interior.
             if let Some(poly) = prediction.evaluate(&globals, body) {
                 live.extend(poly.0.keys().flatten().map(|(i, _)| *i as usize));
-                continue;
-            }
-            if self
-                .prediction(&prediction, &range)
-                .is_some_and(|iv| iv.is_point())
-            {
                 continue;
             }
             let fallback: BTreeSet<_> = producer
@@ -597,8 +625,25 @@ impl Slice {
                         });
                     self.axes(&names)
                 });
+            if !candidates.iter().any(|i| possible.contains(i) && needed(i)) {
+                continue;
+            }
+            let range = range.get_or_init(|| self.bindings(&self.values(&self.outer)));
+            prediction.defer_numerics = defer_numerics;
+            match prediction.enclosure(range) {
+                Some(iv) if iv.is_point() => continue,
+                None if defer_numerics && !prediction.wide_operand(range) => {
+                    reads.deferred = true;
+                    continue;
+                }
+                _ => {}
+            }
             for &i in candidates.iter() {
-                if live.contains(&i) {
+                if !possible.contains(&i) || live.contains(&i) {
+                    continue;
+                }
+                if activity {
+                    uncertain.insert(i);
                     continue;
                 }
                 let cut = boundary
@@ -624,16 +669,11 @@ impl Slice {
             .retain(|name| !reads.confirmed.contains(name));
     }
 
-    fn prediction(&self, row: &Row<'_>, values: &[Interval]) -> Option<Interval> {
-        let globals = self
-            .params
+    fn bindings(&self, values: &[Interval]) -> Env<'static, V> {
+        self.params
             .values(values)
             .map(|(n, v)| (n, V::new(v)))
-            .collect();
-        row.evaluate(&globals, &row.arm.body)?
-            .into_real()
-            .ok()
-            .map(|v| v.iv())
+            .collect()
     }
 
     // Only disjoint enclosures at two admissible assignments can establish variation.
@@ -666,7 +706,7 @@ impl Slice {
             {
                 continue;
             }
-            if let Some(result) = self.prediction(row, &values) {
+            if let Some(result) = row.enclosure(&self.bindings(&values)) {
                 if previous
                     .as_ref()
                     .is_some_and(|a| a.intersection(&result).is_none())
@@ -685,9 +725,34 @@ struct Row<'a> {
     theory: &'a ResolvedTheory,
     arm: &'a Arm,
     row: &'a RowCtx,
+    defer_numerics: bool,
 }
 
 impl Row<'_> {
+    fn enclosure(&self, globals: &Env<V>) -> Option<Interval> {
+        self.evaluate(globals, &self.arm.body)?
+            .into_real()
+            .ok()
+            .map(|v| v.iv())
+    }
+
+    // A non-point interval remains non-point after addition, subtraction or division by
+    // a defined, nonzero divisor. This only rules out a singleton proof, never proves variation.
+    fn wide_operand(&self, globals: &Env<V>) -> bool {
+        let ExprKind::Binary { op, lhs, rhs } = &self.arm.body.kind else {
+            return false;
+        };
+        let wide = |expr| {
+            matches!(self.evaluate(globals, expr).and_then(|v| v.into_real().ok()),
+            Some(Real::Approx(iv)) if !iv.is_point())
+        };
+        match op {
+            BinOp::Add | BinOp::Sub => wide(lhs) || wide(rhs),
+            BinOp::Div => wide(lhs),
+            _ => false,
+        }
+    }
+
     fn simplified_parameters<'a>(
         &self,
         plan: &Plan<'_>,
@@ -820,9 +885,9 @@ impl Row<'_> {
             };
             locals.insert(binder.text.clone(), value);
         }
-        GraphEval::new(self.ev, Some(self.theory), globals)
-            .eval(body, &locals)
-            .ok()
+        let mut graph = GraphEval::new(self.ev, Some(self.theory), globals);
+        graph.defer_numerics = self.defer_numerics;
+        graph.eval(body, &locals).ok()
     }
 }
 

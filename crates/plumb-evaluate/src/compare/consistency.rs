@@ -2442,6 +2442,8 @@ pub struct GraphEval<'a, T> {
     instance: Option<&'a ResolvedTheory>,
     globals: &'a Env<'a, T>,
     definitions: Option<&'a DefinitionMemo<T>>,
+    // Preliminary reader queries can defer certification until all selected rows are known.
+    defer_numerics: bool,
 }
 
 impl<'a, T: Field> GraphEval<'a, T> {
@@ -2453,6 +2455,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             instance: root,
             globals,
             definitions: None,
+            defer_numerics: false,
         };
         graph.instance = graph.enter(ev.theory);
         graph
@@ -2468,6 +2471,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             instance: self.instance,
             globals,
             definitions: None,
+            defer_numerics: self.defer_numerics,
         }
     }
 
@@ -2563,6 +2567,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             instance: self.instance,
             globals: self.globals,
             definitions: self.definitions,
+            defer_numerics: self.defer_numerics,
         }
     }
 
@@ -2769,6 +2774,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             instance: self.enter(theory),
             globals: self.globals,
             definitions: self.definitions,
+            defer_numerics: self.defer_numerics,
         })
     }
 
@@ -3109,6 +3115,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
     }
 
     fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
+        if self.defer_numerics {
+            return Err(EvalError::Unsupported("deferred root".into()));
+        }
         let enclosure = self.interval_root(var, over, body, env)?;
         Ok(self
             .taylor_root(var, over, body, env, &enclosure)
@@ -3210,6 +3219,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let env = &captured;
         if let Some(exact) = self.polynomial_integral(var, body, env, &a, &span) {
             return Ok(exact);
+        }
+        if self.defer_numerics {
+            return Err(EvalError::Unsupported("deferred quadrature".into()));
         }
         let limits = (a.constant(), b.constant());
         if let Some(slope) =
