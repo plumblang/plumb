@@ -394,6 +394,7 @@ fn steps_exhausted() -> String {
 pub struct GuardChecks {
     effects: RefCell<GuardEffects>,
     coordinates: RefCell<Vec<String>>,
+    identity_only: bool,
 }
 
 #[derive(Clone, Default)]
@@ -1164,7 +1165,10 @@ impl<'a> Expand<'a> {
     }
 
     fn definition_guard(&self, def: &'a Def, scope: &Scope<'_>, depth: u32) -> Option<()> {
-        if let Some(guard) = &def.guard {
+        // A reading identity is conditional on the original calls being defined.
+        if let Some(guard) = &def.guard
+            && !self.guards.identity_only
+        {
             let name: Rc<str> = Rc::from(def.name.text.as_str());
             self.guards.effects.borrow_mut().read = Some(Rc::clone(&name));
             let predicate = self.guards.certified(|| {

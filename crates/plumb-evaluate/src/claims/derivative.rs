@@ -15,7 +15,14 @@ pub(crate) fn calculus<'p>(
         decl,
         params: Rc::default(),
     });
-    expand_expr(program, typed_tables, artifacts, &scope, expr, false)
+    expand_expr(
+        program,
+        typed_tables,
+        artifacts,
+        &scope,
+        expr,
+        Expansion::Calculus,
+    )
 }
 
 fn calculus_scope<'p>(
@@ -34,13 +41,20 @@ fn calculus_scope<'p>(
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Expansion {
+    Calculus,
+    Pricing,
+    Reading,
+}
+
 fn expand_expr<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
     scope: &Scope<'p>,
     expr: &Expr,
-    candidate_only: bool,
+    purpose: Expansion,
 ) -> Result<Scalar, Option<(bool, String)>> {
     let expand = expression_expander(program, typed_tables, artifacts, candidate_only);
     let value = if scope.captured_lets.is_empty() {
@@ -67,7 +81,7 @@ fn expression_expander<'p>(
         typed_tables,
         artifacts,
         share_lets: false,
-        candidate_only,
+        candidate_only: purpose == Expansion::Pricing,
         exact_pi: false,
         check_arguments: Cell::new(false),
         program,
@@ -76,7 +90,10 @@ fn expression_expander<'p>(
         nodes: Cell::new(32768),
         definitions: Cell::new(128),
         exhausted: Cell::new(None),
-        guards: GuardChecks::default(),
+        guards: GuardChecks {
+            identity_only: purpose == Expansion::Reading,
+            ..GuardChecks::default()
+        },
         track_ranges: program.has_def_guards(),
     }
 }
@@ -149,17 +166,41 @@ fn global_ranges(
 
 #[doc(hidden)]
 pub fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
-    deep(s, project_arrays, &mut CallArguments::new())
+    let mode = if project_arrays {
+        Reduction::ProjectArrays
+    } else {
+        Reduction::Scalar
+    };
+    deep(s, mode, &mut CallArguments::new())
 }
 
-fn deep(s: &Scalar, project_arrays: bool, arguments: &mut CallArguments) -> Option<Scalar> {
-    let mut simplify = |s: &Scalar| deep(s, project_arrays, arguments);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reduction {
+    Scalar,
+    ProjectArrays,
+    Reading,
+}
+
+fn deep(s: &Scalar, mode: Reduction, arguments: &mut CallArguments) -> Option<Scalar> {
+    let mut simplify = |s: &Scalar| deep(s, mode, arguments);
     let folded = match s {
         Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify(a)?, simplify(b)?),
         Scalar::Difference(a, b) => Scalar::binary(BinOp::Sub, simplify(a)?, simplify(b)?),
         Scalar::Product(a, b) => Scalar::binary(BinOp::Mul, simplify(a)?, simplify(b)?),
         Scalar::Quotient(a, b) => Scalar::binary(BinOp::Div, simplify(a)?, simplify(b)?),
-        Scalar::Power(a, b) => Scalar::binary(BinOp::Pow, simplify(a)?, simplify(b)?),
+        Scalar::Power(a, b) => {
+            let (base, exponent) = (simplify(a)?, simplify(b)?);
+            if mode == Reduction::Reading
+                && exponent
+                    .number()
+                    .is_some_and(|q| q.is_integer() && q.abs() > q_int(i128::from(MAX_POWER)))
+            {
+                // Identical powers can cancel even when expanding them exceeds the degree limit.
+                Scalar::call(Function::Opaque("@power".into()), vec![base, exponent])
+            } else {
+                Scalar::binary(BinOp::Pow, base, exponent)
+            }
+        }
         Scalar::Integral {
             variable,
             lo,
@@ -180,18 +221,29 @@ fn deep(s: &Scalar, project_arrays: bool, arguments: &mut CallArguments) -> Opti
                 }
             }
         }
-        Scalar::Call(Function::Choice, args) if args.len() == 3 => {
-            let g = simplify(&args[0])?;
-            let a = simplify(&args[1])?;
-            let b = simplify(&args[2])?;
-            if a == b {
-                a
+        Scalar::Call(f, args)
+            if (matches!(f, Function::Choice) && args.len() == 3)
+                || (mode == Reduction::Reading && matches!(f, Function::Index)) =>
+        {
+            let (selector, arms) = args.split_first()?;
+            let selector = simplify(selector)?;
+            if matches!(f, Function::Index)
+                && let Some(index) = selector.exact()
+            {
+                let i = structured::index(&Interval::point(index), arms.len()).ok()?;
+                simplify(&arms[i])?
             } else {
-                Scalar::call(Function::Choice, vec![g, a, b])
+                let arms = arms.iter().map(simplify).collect::<Option<Vec<_>>>()?;
+                let first = arms.first()?;
+                if arms.iter().all(|arm| arm == first) {
+                    first.clone()
+                } else {
+                    Scalar::call(f.clone(), std::iter::once(selector).chain(arms).collect())
+                }
             }
         }
         Scalar::Call(Function::Index, args)
-            if project_arrays
+            if mode == Reduction::ProjectArrays
                 && let [index, items @ ..] = args.as_slice()
                 && let Some(index) = index.exact()
                 && let Ok(i) = structured::index(&Interval::point(index), items.len())
@@ -203,16 +255,28 @@ fn deep(s: &Scalar, project_arrays: bool, arguments: &mut CallArguments) -> Opti
             simplify(&items[i])?
         }
         Scalar::Call(Function::Len, items)
-            if project_arrays && items.iter().all(|item| defined_on(item, &[])) =>
+            if mode == Reduction::Reading
+                || (mode == Reduction::ProjectArrays
+                    && items.iter().all(|item| defined_on(item, &[]))) =>
         {
             Scalar::int(items.len() as i128)
+        }
+        Scalar::Call(Function::CheckDomain, args) if mode == Reduction::Reading => {
+            simplify(args.last()?)?
         }
         Scalar::Call(f, args) => {
             Scalar::call(f.clone(), args.iter().map(simplify).collect::<Option<_>>()?)
         }
         _ => s.clone(),
     };
-    Some(Ratio::normalize_with(&folded, false, arguments)?.expression())
+    let ratio = Ratio::normalize_with(&folded, false, arguments)?;
+    if mode == Reduction::Reading && !ratio.den.is_one() && ratio.num.0.len() == ratio.den.0.len() {
+        let factor = ratio.num.0.first_key_value()?.1 / ratio.den.0.first_key_value()?.1;
+        if ratio.num == ratio.den.scale(factor.clone()) {
+            return Some(Scalar::Number(factor));
+        }
+    }
+    Some(ratio.expression())
 }
 
 #[doc(hidden)]
@@ -279,18 +343,33 @@ pub(crate) fn independent_of_arguments<'p>(
             Scalar::Variable(format!("@argument:{i}")),
         );
     }
-    let Ok(value) = expand_expr(program, None, None, &scope, &def.body, false) else {
+    let Ok(value) = expand_expr(program, None, None, &scope, &def.body, Expansion::Reading) else {
         return false;
     };
-    let Some(simplified) = simplify_deep(&value, false) else {
+    let Some(simplified) = deep(&value, Reduction::Reading, &mut CallArguments::new()) else {
         return false;
     };
-    let mut fixed = true;
-    simplified.visit_while(&mut |node| {
-        fixed &= !matches!(node, Scalar::Variable(name) if name.starts_with("@argument:"));
-        fixed
+    let mut uses_argument = false;
+    let mut other_atoms = false;
+    simplified.visit(&mut |node| match node {
+        Scalar::Variable(name) if name.starts_with("@argument:") => uses_argument = true,
+        Scalar::Variable(_) | Scalar::Call(..) | Scalar::Integral { .. } => other_atoms = true,
+        _ => {}
     });
-    fixed
+    // Proportionality already settles rational functions of the arguments alone.
+    if !uses_argument || !other_atoms {
+        return !uses_argument;
+    }
+    // Compare independent tuples of formal arguments, leaving all other symbols shared.
+    let other = rewrite(&simplified, &|node| match node {
+        Scalar::Variable(name) if name.starts_with("@argument:") => {
+            Some(Scalar::Variable(format!("@other:{name}")))
+        }
+        _ => None,
+    });
+    (matches!(simplified, Scalar::Quotient(..))
+        && Ratio::difference(&simplified, &other).is_some_and(|r| r.num.is_zero()))
+        || prove_pair(&simplified, CmpOp::Eq, &other, &[]).is_some()
 }
 
 /// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
@@ -429,7 +508,7 @@ pub fn collect_non_structural_terms<'p>(
     let theory = theory.and_then(|n| program.theories.get(n));
     let mut scope = calculus_scope(theory, theory, binders);
     scope.ranges = Rc::new(global_ranges(theory.map(|t| t.name.as_str()), ranges));
-    let Ok(term) = expand_expr(program, None, None, &scope, expr, true) else {
+    let Ok(term) = expand_expr(program, None, None, &scope, expr, Expansion::Pricing) else {
         return false;
     };
     let shielded = shield_high_powers(&term);
