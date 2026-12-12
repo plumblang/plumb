@@ -9,6 +9,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod identity;
+
 const DATA: &str = r#"
 role epoch.redshift
 role demo.length(z: epoch.redshift): m

@@ -258,7 +258,8 @@ fn check_fit(
     if !f.linear {
         return;
     }
-    let Some(design) = typer.p.artifacts.get(&f.model.dotted()) else {
+    let p = typer.p;
+    let Some(design) = p.artifacts.get(&f.model.dotted()) else {
         return;
     };
     let bad = |path: &Path, msg: &str| {
@@ -278,12 +279,10 @@ fn check_fit(
     };
     let observed = manifest(arts, observations);
     let release = |axis: &str| {
-        typer
-            .p
-            .artifacts
+        p.artifacts
             .get(axis)
             .and_then(|a| a.release.as_ref())
-            .map(Path::dotted)
+            .map(|release| symbol_id(p, &release.dotted()))
     };
     if let Some(design_rows) = observed {
         let mut rows = design_rows.items.iter();
@@ -296,18 +295,9 @@ fn check_fit(
                     };
                     (release(&observations.dotted()).is_none()
                         || release(axes) == release(&observations.dotted()))
-                        && a.items.iter().all(|item| {
-                            rows.next().is_some_and(|row| {
-                                row.id == item.id
-                                    && row.unit == item.unit
-                                    && row.coordinate == item.coordinate
-                                    && row.typed_coordinates == item.typed_coordinates
-                                    && row.object == item.object
-                                    && typer.p.axis_item_role(item).is_ok_and(|role| {
-                                        typer.p.axis_item_role(row).is_ok_and(|other| other == role)
-                                    })
-                            })
-                        })
+                        && a.items
+                            .iter()
+                            .all(|item| rows.next().is_some_and(|row| p.same_axis_row(row, item)))
                 }
                 Some(ObservableShape::Scalar { role, .. }) => rows.next().is_some_and(|row| {
                     let local = key.rsplit(['.', ':']).next().unwrap_or(&key);
@@ -328,7 +318,7 @@ fn check_fit(
             && let Some(basis) = typer.p.artifacts.get(&b.dotted())
             && (basis.axes.len() != 2
                 || release(&basis.axes[0].dotted()) != release(&observations.dotted())
-                || manifest(arts, &basis.axes[0]).map(|a| &a.items) != observed.map(|a| &a.items))
+                || !matches!((manifest(arts, &basis.axes[0]), observed), (Some(a), Some(b)) if p.same_axis_rows(a, b)))
         {
             typer
                 .diags

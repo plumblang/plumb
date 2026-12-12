@@ -251,36 +251,14 @@ fn observable_unit(units: &Units, obs: &ResolvedObservable) -> Result<(UnitScale
 }
 
 pub(super) fn parse_unit_text(units: &Units, text: &str) -> Option<UnitScale> {
-    plumb_domain::units::fold_unit_text(text, UnitScale::one(), |acc, sym, exp| {
-        acc.mul(&unit_symbol_scale(units, sym)?.pow(exp)?)
-    })
+    let (exact, pi_pow) = plumb_syntax::coordinates::unit_scale(units, text)?;
+    Some(UnitScale { exact, pi_pow })
 }
 
 fn scaled_coordinate(value: &Q, scale: &UnitScale) -> (Q, i32) {
     let q = value * &scale.exact;
     let power = if q.is_zero() { 0 } else { scale.pi_pow };
     (q, power)
-}
-
-pub(super) fn same_physical_coordinates(
-    units: &Units,
-    left: Option<&AxesItem>,
-    right: Option<&AxesItem>,
-) -> bool {
-    let values = |row: Option<&AxesItem>| {
-        row.and_then(AxesItem::typed_coordinates)
-            .unwrap_or_default()
-            .iter()
-            .map(|v| {
-                let scale = parse_unit_text(units, &v.unit)?;
-                Some((
-                    v.name.clone(),
-                    (v.role.clone(), v.dim, scaled_coordinate(&v.value, &scale)),
-                ))
-            })
-            .collect::<Option<BTreeMap<_, _>>>()
-    };
-    matches!((values(left), values(right)), (Some(a), Some(b)) if a == b)
 }
 
 #[doc(hidden)]
@@ -1333,8 +1311,7 @@ impl<'a> Kernel<'a> {
             return refuse("has a different shape or role from");
         }
         if ko == "Scalar"
-            && !same_physical_coordinates(
-                &self.p.units,
+            && !self.p.same_physical_coordinates(
                 self.prog.scalar_axis(&obs.name),
                 self.prog.scalar_axis(&model.name),
             )
@@ -2264,8 +2241,7 @@ impl<'a> Kernel<'a> {
             .or_else(|| self.prog.scalar_axis(&source.name));
         Ok(rows.iter().enumerate().all(|(index, other)| {
             row.role != other.role
-                || same_physical_coordinates(
-                    &self.p.units,
+                || self.p.same_physical_coordinates(
                     actual,
                     to.and_then(|(axis, _)| axis.items.get(index))
                         .or_else(|| self.prog.scalar_axis(&target.name)),

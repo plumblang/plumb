@@ -1,9 +1,10 @@
 //! Parse the manifest number and unit once, retaining the release's original label.
 use crate::ast::Coordinate;
-use crate::ir::{DimRatVec, Units};
+use crate::ir::{AxesArtifact, AxesItem, DimRatVec, Frac, ResolvedProgram, Units};
 use num_rational::BigRational;
+use num_traits::{One, Zero};
 use plumb_domain::data::rational::q_from_str;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
@@ -87,4 +88,88 @@ pub fn parse(units: &Units, text: &str, declared: &[Coordinate]) -> Result<Vec<V
             })
         })
         .collect()
+}
+
+/// A coordinate's exact coherent scale, retaining powers of pi symbolically.
+pub fn unit_scale(
+    units: &Units,
+    text: &str,
+) -> Option<(BigRational, i32)> {
+    plumb_domain::units::fold_unit_text(text, (BigRational::one(), 0_i32), |(q, pi), sym, exp| {
+        let unit = units.get(sym)?;
+        Some((
+            q * unit.exact.pow(exp),
+            pi.checked_add(unit.pi_pow.checked_mul(exp)?)?,
+        ))
+    })
+}
+
+impl ResolvedProgram {
+    /// Compare physical locations independently of the measured quantity or row label.
+    pub fn same_physical_coordinates(
+        &self,
+        left: Option<&AxesItem>,
+        right: Option<&AxesItem>,
+    ) -> bool {
+        let left_values = left.and_then(AxesItem::typed_coordinates);
+        let right_values = right.and_then(AxesItem::typed_coordinates);
+        match (left_values, right_values) {
+            (Some(a), Some(b)) => self.same_coordinate_values(a, b),
+            (None, None) => {
+                let a = left.map_or("", |row| row.coordinate.as_str());
+                let b = right.map_or("", |row| row.coordinate.as_str());
+                a == b
+                    || matches!((parse(a, &[]), parse(b, &[])), (Ok(a), Ok(b))
+                    if !a.is_empty() && self.same_coordinate_values(&a, &b))
+            }
+            _ => false,
+        }
+    }
+
+    fn same_coordinate_values(&self, left: &[Value], right: &[Value]) -> bool {
+        let scaled = |v: &Value| {
+            let (scale, pi) = unit_scale(&self.units, &v.unit)?;
+            let q = &v.value * scale;
+            let power = if q.is_zero() { 0 } else { pi };
+            Some((q, power))
+        };
+        left.len() == right.len()
+            && left.iter().all(|a| {
+                right.iter().find(|b| b.name == a.name).is_some_and(|b| {
+                    let same_role = match (&a.role, &b.role) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => self
+                            .canonical_role(a)
+                            .is_some_and(|role| Some(role) == self.canonical_role(b)),
+                        _ => false,
+                    };
+                    same_role
+                        && a.dim == b.dim
+                        && ((a.unit == b.unit && a.value == b.value)
+                            || matches!((scaled(a), scaled(b)), (Some(x), Some(y)) if x == y))
+                })
+            })
+    }
+
+    /// The module that loaded a manifest determines name resolution, not row identity.
+    pub fn same_axis_row(&self, left: &AxesItem, right: &AxesItem) -> bool {
+        std::ptr::eq(left, right)
+            || (left.id == right.id
+                && left.object == right.object
+                && left.unit == right.unit
+                && self
+                    .axis_item_role(left)
+                    .is_ok_and(|role| self.axis_item_role(right) == Ok(role))
+                && self.same_physical_coordinates(Some(left), Some(right)))
+    }
+
+    pub fn same_axis_rows(&self, left: &AxesArtifact, right: &AxesArtifact) -> bool {
+        std::ptr::eq(left, right)
+            || (left.items.len() == right.items.len()
+                && left
+                    .items
+                    .iter()
+                    .zip(&right.items)
+                    .all(|(a, b)| self.same_axis_row(a, b)))
+    }
 }

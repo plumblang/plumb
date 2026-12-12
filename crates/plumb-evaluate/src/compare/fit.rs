@@ -246,7 +246,7 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                 );
             } else if let Some(e) = axis
                 && let Some(row) = prog.fit_emission_axis(&format!("{name}.{}", e.label.text))
-                && !super::forward::same_physical_coordinates(&p.units, Some(row), Some(param))
+                && !p.same_physical_coordinates(Some(row), Some(param))
             {
                 fail(
                     Code::RoleMismatch,
@@ -781,8 +781,7 @@ impl Kernel<'_> {
         let mut start = 0;
         for r in &runs {
             if r.rows.first().is_some_and(|row| row.index.is_none())
-                && !super::forward::same_physical_coordinates(
-                    &self.p.units,
+                && !self.p.same_physical_coordinates(
                     self.prog.scalar_axis(&r.name),
                     observation_axis.get(start),
                 )
