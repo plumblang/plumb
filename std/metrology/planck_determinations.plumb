@@ -84,11 +84,23 @@ inference codata_2014_molar_planck: planck_metrology.historical_molar_planck_con
   derived from benchmark.codata_2014_adjusted_molar_planck
 }
 
-def iac_2017_h: J*s = planck_from_molar_planck(codata_2014_h_molar, iac_2017_na)
+-- Evaluate the ratio and its Jacobian at the two published centres. Both
+-- independent uncertainties contribute to the first-order variance below.
+def iac_2017_nominal_na =
+    iac_2017_na
+    fixed from iac_2017_xrcd_avogadro
+    assuming stat.planck_cross_method_covariance
+
+def codata_2014_nominal_molar =
+    codata_2014_h_molar
+    fixed from codata_2014_molar_planck
+    assuming stat.planck_cross_method_covariance
+
+def iac_2017_h: J*s = planck_from_molar_planck(codata_2014_nominal_molar, iac_2017_nominal_na)
 
 def iac_2017_h_variance =
-    (codata_2014_h_molar_uncertainty / iac_2017_na)^2
-        + (iac_2017_h * iac_2017_na_uncertainty / iac_2017_na)^2
+    (codata_2014_h_molar_uncertainty / iac_2017_nominal_na)^2
+        + (iac_2017_h * iac_2017_na_uncertainty / iac_2017_nominal_na)^2
 
 inference iac_2017_xrcd_planck: planck_metrology.historical_planck_constant {
   value iac_2017_h
