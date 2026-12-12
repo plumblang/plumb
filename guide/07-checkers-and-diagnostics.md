@@ -112,7 +112,9 @@ enclosure alone leaves `y > 0.475` unresolved. Choosing one possible
 numerical error cannot establish a counterexample.
 
 When two reads resolve to the same state, premise, arguments and pieces,
-their difference is exactly zero wherever both reads are defined. A direct
+their difference is exactly zero wherever both reads are defined. Plumb
+recognizes equivalent exact times such as `q`, `q + 0` and `2 * q / 2`.
+Two independent inputs with equal ranges still represent distinct times. A direct
 comparison of these reads records `difference` in the receipt. The domain
 checks and the premise still apply. A bound on a state value alone gives
 no bound on its derivative.
@@ -121,12 +123,13 @@ no bound on its derivative.
 - When the enclosure crosses knots, each time reads the earlier piece whose span contains it, with that piece's own offset, so the receipt lists one `read.k` per piece, marked `on [a, b]`. The pieces must cover the enclosure without gaps. At a knot, the earlier piece's bound applies.
 - Each error bound the claim reads must be a nonnegative exact number.
 - Each parameter argument is an exact constant or a `forall` variable of the claim. Its range must lie inside the premise's box.
-- A read cannot sit under a `let`, a fold, a lookup or a derivative.
+- You can bind a read with `let` and use the resulting value. Keep the read itself outside the body of a `let`, fold, lookup or derivative. A local alias cannot supply a missing derivative bound.
 
 | Result | Meaning |
 | --- | --- |
 | `conditional_result` | The claim holds for every solution the premise admits. The receipt records each distinct read and its error bound as `read.k`, counted from 0. |
-| `conflict` | The claim fails for some solution within the error bound, even if it holds on the surrogate. |
+| `conflict` | The claim fails throughout the certified error range at a physical input or within a region of inputs. |
+| `unresolved` | The enclosure leaves both outcomes possible, or the search reached its work limit. |
 | `blocked domain_violation` | A time's enclosure leaves the `ode` interval or meets a gap between pieces, or a parameter range leaves the premise's box. |
 | `blocked unsupported` | A time has no enclosure over the claim's boxes, an error bound is not a nonnegative exact number, a parameter is neither a constant nor a `forall` variable, or a read sits under a binder. |
 
