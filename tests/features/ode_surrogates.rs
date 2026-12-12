@@ -261,7 +261,7 @@ claim hidden_pole:
     expect(&report, "tracking", "conditional_result");
     let measures = &report.findings["tracking"].measures;
     // The residual reaches 2 exp(2), even though the rate vanishes on the surrogate.
-    let residual = q_from_str(&measures["residual.y.hi"]).unwrap();
+    let residual = measures["residual.y.hi"].as_rational().unwrap();
     assert!(residual > q_from_str("14.77").unwrap() && residual <= q_from_str("16").unwrap());
     assert_eq!(measures["log_norm.hi"], "-100000000000000");
     for name in ["moving", "displaced", "independent"] {

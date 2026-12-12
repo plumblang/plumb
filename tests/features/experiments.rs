@@ -83,9 +83,15 @@ fn discovery_and_execution_agree_across_cached_cases() {
     let probe = |case: &str| run(root, &["audit", "test.plumb", "--case", case, "--json"]);
     let point = probe("null");
     let finding = &point["findings"]["std.gravity.cassini::cassini"];
-    assert_eq!(finding["measures"]["chi2_min.lo"], "441/529");
+    assert_eq!(
+        finding["measures"]["chi2_min"],
+        json!({"lo":"441/529","hi":"441/529"})
+    );
     assert_eq!(point["audit_summary"]["experiment"]["name"], "null");
-    assert_eq!(point["audit_summary"]["tested_domain"]["fixed"], list[1]["fixed"]);
+    assert_eq!(
+        point["audit_summary"]["tested_domain"]["fixed"],
+        list[1]["fixed"]
+    );
     let other = probe("independent_null");
     assert_eq!(
         other["audit_summary"]["experiment"]["name"],
@@ -107,7 +113,10 @@ fn discovery_and_execution_agree_across_cached_cases() {
         mechanism["audit_summary"]["experiment"]["free_parameters"],
         json!(["offset"])
     );
-    assert_eq!(mechanism["audit_summary"]["tested_domain"]["fixed"], json!({}));
+    assert_eq!(
+        mechanism["audit_summary"]["tested_domain"]["fixed"],
+        json!({})
+    );
     for command in ["goals", "axioms"] {
         run(
             root,

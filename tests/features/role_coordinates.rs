@@ -525,7 +525,13 @@ compare graph: forwarded ~ model at z = 3 accept chi2 <= 1 by consistency_graph
         let f = &pass.findings[id];
         assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
         let upper = f.measures.get("chi2").or_else(|| f.measures.get("chi2.hi"));
-        assert_eq!(upper.map(String::as_str), Some("0"), "{f:?}");
+        assert_eq!(
+            upper.and_then(|m| m
+                .as_str()
+                .or_else(|| m.as_interval().map(|b| b.hi.as_str()))),
+            Some("0"),
+            "{f:?}"
+        );
     }
     let mixed = check(&format!(
         "{}\nmeasurement independent: demo.length = 1 +- 0.1 m",

@@ -54,7 +54,8 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
                 let unit = finding
                     .measures
                     .get(&format!("{key}.unit"))
-                    .map_or("", String::as_str);
+                    .and_then(Measure::as_str)
+                    .unwrap_or_default();
                 line(
                     "verified",
                     &format!("{name} = {}", quantity_text(value, unit)),

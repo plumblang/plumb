@@ -76,19 +76,28 @@ fn record_cores<'a>(
             return Err(format!("inconsistent lineage for `{}`", obs.symbol));
         }
     }
-    let measures = &finding.measures;
-    let mut groups: BTreeSet<_> = measures
-        .get("conflict_cores")
+    let text = |key| {
+        finding
+            .measures
+            .get(key)
+            .map(|value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| format!("expected scalar metadata for `{key}`"))
+            })
+            .transpose()
+    };
+    let mut groups: BTreeSet<_> = text("conflict_cores")?
         .into_iter()
         .flat_map(|text| text.split(';'))
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    let primary = measures.get("conflict_core").filter(|s| !s.is_empty());
+    let primary = text("conflict_core")?.filter(|s| !s.is_empty());
     if let Some(core) = primary {
         groups.insert(core);
     }
-    if let Some(size) = measures.get("conflict_core.size")
+    if let Some(size) = text("conflict_core.size")?
         && !primary.is_some_and(|core| size.parse::<usize>() == Ok(core.split(',').count()))
     {
         return Err("conflict core size disagrees with its members".into());

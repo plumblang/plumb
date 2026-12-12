@@ -54,13 +54,16 @@ compare excluded: clean.out ~ zero_model accept chi2 <= 9 by gaussian_ldlt
     for (fit, consumer) in [("own_offset", "calibrated"), ("own_emission", "adjusted")] {
         let refusal = checked.assert_blocked(fit, RefusalReason::CircularCalibration);
         assert_eq!(refusal.measures["overlap.first"], "level");
-        assert!(!refusal.measures.contains_key("chi2_min.lo"));
+        assert!(
+            !refusal.measures.contains_key("chi2_min.lo")
+                && !refusal.measures.contains_key("chi2_min")
+        );
         assert!(!checked.report.emitted.contains_key(&format!("{fit}.out")));
         checked.assert_blocked_by(consumer, RefusalReason::BlockedByUpstream, fit);
     }
     checked.assert_class("control", "compared");
     checked.assert_conflict("excluded", ConflictKind::CertifiedEnclosure);
-    checked.assert_measure("excluded", "chi2.lo", rat(16, 1));
+    assert_eq!(checked.interval("excluded", "chi2").lo, rat(16, 1));
 }
 
 #[test]
@@ -93,9 +96,14 @@ compare control: separate.out ~ zero_model accept chi2 <= 9 by gaussian_ldlt
     .check();
     checked.assert_clean();
     let refusal = checked.assert_blocked("reused", RefusalReason::CircularCalibration);
-    assert!(refusal.measures["overlap.first"].ends_with("#v"));
+    assert!(
+        refusal.measures["overlap.first"]
+            .as_str()
+            .unwrap()
+            .ends_with("#v")
+    );
     checked.assert_conflict("control", ConflictKind::CertifiedEnclosure);
-    checked.assert_measure("control", "chi2.lo", rat(16, 1));
+    assert_eq!(checked.interval("control", "chi2").lo, rat(16, 1));
 }
 
 const FITS: &str = r#"
@@ -213,7 +221,7 @@ compare siblings: via_emit.plain, via_emit.out ~ zero_model by gaussian_ldlt
     }
     checked.assert_class("separate", "compared");
     checked.assert_conflict("different", ConflictKind::CertifiedEnclosure);
-    checked.assert_measure("different", "chi2.lo", rat(32, 1));
+    assert_eq!(checked.interval("different", "chi2").lo, rat(32, 1));
     let duplicate = checked.assert_blocked("duplicate", RefusalReason::UnknownDatasetDependence);
     assert_eq!(duplicate.measures["overlap.first"], "anchor, central");
     checked.assert_blocked("siblings", RefusalReason::UnknownDatasetDependence);
@@ -371,7 +379,7 @@ compare independent: separate.result ~ trial accept chi2 <= 9 by gaussian_ldlt
     for id in ["permitted", "separate", "independent"] {
         checked.assert_class(id, "compared");
     }
-    checked.assert_measure("independent", "chi2.lo", rat(8, 1));
+    assert_eq!(checked.interval("independent", "chi2").lo, rat(8, 1));
     assert!(
         !checked
             .finding("independent")
@@ -563,7 +571,9 @@ compare pinned: clean.result ~ trial accept chi2 <= 9 by gaussian_ldlt
         inputs.diagnostics()
     );
     let blocked = inputs.assert_blocked("via_emit", RefusalReason::UnspecifiedUncertainty);
-    assert!(!blocked.measures.contains_key("chi2_min.lo"));
+    assert!(
+        !blocked.measures.contains_key("chi2_min.lo") && !blocked.measures.contains_key("chi2_min")
+    );
     for key in ["joint", "bad", "unavailable", "unavailable_reversed"] {
         inputs.assert_blocked_by(key, RefusalReason::BlockedByUpstream, "via_emit");
     }
@@ -574,6 +584,6 @@ compare pinned: clean.result ~ trial accept chi2 <= 9 by gaussian_ldlt
         inputs.assert_class(key, "compared");
         assert!(!inputs.finding(key).assumptions.contains("stat.fit"));
     }
-    inputs.assert_measure("pinned", "chi2.lo", rat(1, 2));
-    inputs.assert_measure("pinned", "chi2.hi", rat(1, 2));
+    assert_eq!(inputs.interval("pinned", "chi2").lo, rat(1, 2));
+    assert_eq!(inputs.interval("pinned", "chi2").hi, rat(1, 2));
 }
