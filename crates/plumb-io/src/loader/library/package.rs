@@ -3,6 +3,8 @@ use plumb_syntax::resolve::item_name;
 
 #[derive(Debug, Serialize)]
 pub struct Library {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
     pub modules: BTreeMap<String, ModuleInfo>,
     pub artifacts: BTreeMap<String, LockedArtifact>,
 }
@@ -86,20 +88,31 @@ fn select(lock: &Lockfile, requested: Option<&str>) -> Result<Lockfile, LoaderEr
 }
 
 struct Package {
+    archive_sha256: Option<String>,
     lock: Lockfile,
     modules: BTreeMap<String, SourceFile>,
     store: MemoryStore,
 }
 
 impl Package {
-    fn open(source: &Path, ns: Option<&str>) -> Result<Self, LoaderError> {
+    fn open(
+        source: &Path,
+        ns: Option<&str>,
+        expected_sha256: Option<&str>,
+    ) -> Result<Self, LoaderError> {
         let kind = io_at(source, source.symlink_metadata())?.file_type();
         let unpacked;
-        let root = if kind.is_file() {
-            unpacked = archive::read(source)?;
-            canonical_root(unpacked.path())?
+        let (root, archive_sha256) = if kind.is_file() {
+            let (dir, digest) = archive::read(source, expected_sha256)?;
+            unpacked = dir;
+            (canonical_root(unpacked.path())?, Some(digest))
         } else if kind.is_dir() {
-            canonical_root(source)?
+            if expected_sha256.is_some() {
+                return Err(invalid(
+                    "--sha256 requires a library tar. Omit it for folders.",
+                ));
+            }
+            (canonical_root(source)?, None)
         } else {
             return Err(LoaderError::InvalidPath(source.to_owned()));
         };
@@ -128,13 +141,14 @@ impl Package {
             }
         }
         Ok(Self {
+            archive_sha256,
             lock,
             modules,
             store,
         })
     }
 
-    fn info(&self) -> Library {
+    fn info(self) -> Library {
         let modules = self
             .modules
             .iter()
@@ -167,8 +181,9 @@ impl Package {
             })
             .collect();
         Library {
+            archive_sha256: self.archive_sha256,
             modules,
-            artifacts: self.lock.artifacts.clone(),
+            artifacts: self.lock.artifacts,
         }
     }
 
@@ -190,9 +205,14 @@ impl Package {
     }
 }
 
-pub fn list(source: &Path, ns: Option<&str>) -> Result<Library, LoaderError> {
+pub fn list(
+    source: &Path,
+    ns: Option<&str>,
+    expected_sha256: Option<&str>,
+) -> Result<Library, LoaderError> {
     if source == Path::new(".")
         && ns.is_none()
+        && expected_sha256.is_none()
         && !source.join("vendor").exists()
         && source
             .join(WORKSPACE_LOCK)
@@ -200,17 +220,20 @@ pub fn list(source: &Path, ns: Option<&str>) -> Result<Library, LoaderError> {
             .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     {
         return Ok(Library {
+            archive_sha256: None,
             modules: BTreeMap::new(),
             artifacts: BTreeMap::new(),
         });
     }
-    Ok(Package::open(source, ns)?.info())
+    Ok(Package::open(source, ns, expected_sha256)?.info())
 }
 
 pub fn pack(root: &Path, ns: &str, output: &Path) -> Result<Library, LoaderError> {
-    let package = Package::open(root, Some(namespace(ns)?))?;
-    archive::write(output, &package.lock, package.files())?;
-    Ok(package.info())
+    let package = Package::open(root, Some(namespace(ns)?), None)?;
+    let digest = archive::write(output, &package.lock, package.files())?;
+    let mut report = package.info();
+    report.archive_sha256 = Some(digest);
+    Ok(report)
 }
 
 fn namespaces(lock: &Lockfile) -> Result<BTreeSet<&str>, LoaderError> {
@@ -242,10 +265,15 @@ fn check_directory(path: &Path) -> Result<bool, LoaderError> {
     }
 }
 
-pub fn add(root: &Path, ns: &str, source: &Path) -> Result<Library, LoaderError> {
+pub fn add(
+    root: &Path,
+    ns: &str,
+    source: &Path,
+    expected_sha256: Option<&str>,
+) -> Result<Library, LoaderError> {
     let root = canonical_root(root)?;
     user_workspace(&root)?;
-    let package = Package::open(source, Some(namespace(ns)?))?;
+    let package = Package::open(source, Some(namespace(ns)?), expected_sha256)?;
     #[cfg(unix)]
     let _guard = workspace_guard(&root)?;
     let mut lock = load_existing_lockfile(&root, WORKSPACE_LOCK)?
@@ -269,7 +297,7 @@ pub fn add(root: &Path, ns: &str, source: &Path) -> Result<Library, LoaderError>
         let prefix = format!("vendor.{name}.");
         let installed = lock.modules.keys().any(|m| m.starts_with(&prefix));
         if installed {
-            let existing = Package::open(&root, Some(name))?;
+            let existing = Package::open(&root, Some(name), None)?;
             if !same_contents(&existing.lock, &select(&package.lock, Some(name))?) {
                 return Err(invalid(format!(
                     "namespace `{name}` is already pinned to different contents. Restore the matching dependency or use a separate workspace."

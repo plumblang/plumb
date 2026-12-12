@@ -17,6 +17,9 @@ pub(super) enum Action {
         namespace: String,
         /// Local folder containing plumb.lock, or tar created by 'plumb library pack'.
         source: PathBuf,
+        /// Check the entire tar against a trusted SHA-256 digest before parsing it.
+        #[arg(long, value_name = "hex")]
+        sha256: Option<String>,
     },
     /// Verify and list module imports, documentation, declarations and data.
     List {
@@ -25,6 +28,9 @@ pub(super) enum Action {
         /// Inspect a locked folder or tar before installing (default current folder).
         #[arg(long, default_value = ".")]
         from: PathBuf,
+        /// Check the entire tar against a trusted SHA-256 digest before parsing it.
+        #[arg(long, value_name = "hex")]
+        sha256: Option<String>,
     },
 }
 
@@ -38,12 +44,20 @@ pub(super) fn run(json: bool, action: Action) -> Result<(), CliError> {
                 format!("Packed {}", path.display()),
             )
         }
-        Action::Add { namespace, source } => (
-            library::add(root, &namespace, &source),
+        Action::Add {
+            namespace,
+            source,
+            sha256,
+        } => (
+            library::add(root, &namespace, &source, sha256.as_deref()),
             "Pinned library files in vendor/ and plumb.lock. No referee was admitted.".into(),
         ),
-        Action::List { namespace, from } => (
-            library::list(&from, namespace.as_deref()),
+        Action::List {
+            namespace,
+            from,
+            sha256,
+        } => (
+            library::list(&from, namespace.as_deref(), sha256.as_deref()),
             "Verified library files. Audit authority comes from a separately reviewed local scope."
                 .into(),
         ),
@@ -54,6 +68,9 @@ pub(super) fn run(json: bool, action: Action) -> Result<(), CliError> {
         return print_json(&report);
     }
     println!("{message}");
+    if let Some(digest) = report.archive_sha256 {
+        println!("Archive SHA-256  {digest}");
+    }
     if report.modules.is_empty() {
         println!("No libraries found. Use `plumb library add <namespace> <folder-or-tar>`.");
     }

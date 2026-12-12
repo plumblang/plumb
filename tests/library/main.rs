@@ -55,7 +55,7 @@ fn study(root: &Path) {
 }
 
 fn install(root: &Path) {
-    library::add(root, "mulan", &pilot()).unwrap();
+    library::add(root, "mulan", &pilot(), None).unwrap();
     study(root);
     library::lock_reviewed(root).unwrap();
 }
@@ -102,8 +102,10 @@ fn publishes_a_closed_deterministic_tar_and_replays_without_source_or_cache() {
     install(author);
     assert_eq!(read(author, WORKSPACE_LOCK), read(&pilot(), WORKSPACE_LOCK));
     write(author, "vendor/mulan/install.sh", "exit 1");
-    ok(author, &["library", "pack", "mulan"]);
-    ok(author, &["library", "pack", "mulan", "--out", "again.tar"]);
+    let packed = ok(author, &["--json", "library", "pack", "mulan"]);
+    let digest = plumb::evidence::sha256_hex(&read(author, "mulan.tar"));
+    let again = ok(author, &["library", "pack", "mulan", "--out", "again.tar"]);
+    assert!(again.contains(&digest));
     assert_eq!(read(author, "mulan.tar"), read(author, "again.tar"));
     refuse(author, &["library", "pack", "mulan"], "overwrite");
     let original = ok(
@@ -124,7 +126,9 @@ fn publishes_a_closed_deterministic_tar_and_replays_without_source_or_cache() {
     write(root, "mulan.tar", read(author, "mulan.tar"));
     source.close().unwrap();
     let listing = ok(root, &["--json", "library", "list", "--from", "mulan.tar"]);
-    let contents: Value = serde_json::from_str(&listing).unwrap();
+    assert_eq!(packed, listing);
+    let mut contents: Value = serde_json::from_str(&listing).unwrap();
+    assert_eq!(contents["archive_sha256"], digest);
     assert_eq!(contents["modules"].as_object().unwrap().len(), 3);
     assert_eq!(contents["artifacts"].as_object().unwrap().len(), 2);
     assert!(
@@ -134,11 +138,25 @@ fn publishes_a_closed_deterministic_tar_and_replays_without_source_or_cache() {
             .contains("Eq. (22)")
     );
     assert!(!root.join("vendor").exists());
-    ok(root, &["library", "add", "mulan", "mulan.tar"]);
+    let added = ok(
+        root,
+        &[
+            "--json",
+            "library",
+            "add",
+            "mulan",
+            "mulan.tar",
+            "--sha256",
+            &digest,
+        ],
+    );
+    assert_eq!(added, listing);
     assert!(!root.join("vendor/mulan/install.sh").exists());
     assert!(!root.join("referee.plumb").exists());
     assert!(!root.join("rates.plumb").exists());
-    assert_eq!(ok(root, &["--json", "library", "list", "mulan"]), listing);
+    contents.as_object_mut().unwrap().remove("archive_sha256");
+    let local = ok(root, &["--json", "library", "list", "mulan"]);
+    assert_eq!(serde_json::from_str::<Value>(&local).unwrap(), contents);
     fs::remove_file(root.join("mulan.tar")).unwrap();
 
     study(root);
@@ -249,11 +267,11 @@ fn reuses_an_identical_vendored_dependency_and_rejects_different_contents() {
         serde_json::to_vec_pretty(&pins).unwrap(),
     );
     let first = read(folder, WORKSPACE_LOCK);
-    library::add(folder, "decay", &source).unwrap();
+    library::add(folder, "decay", &source, None).unwrap();
     assert_eq!(first, read(folder, WORKSPACE_LOCK));
 
     let other = tempdir().unwrap();
-    library::add(other.path(), "mulan", &source).unwrap();
+    library::add(other.path(), "mulan", &source, None).unwrap();
     write(
         other.path(),
         "vendor/decay/exponential.plumb",
@@ -267,7 +285,7 @@ fn reuses_an_identical_vendored_dependency_and_rejects_different_contents() {
     );
     assert!(!folder.join("vendor/mulan").exists());
     assert_eq!(first, read(folder, WORKSPACE_LOCK));
-    library::add(folder, "mulan", &source).unwrap();
+    library::add(folder, "mulan", &source, None).unwrap();
     let merged: Value = serde_json::from_slice(&read(folder, WORKSPACE_LOCK)).unwrap();
     assert_eq!(
         merged["modules"]["vendor.decay.observable"],

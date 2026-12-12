@@ -33,7 +33,7 @@ theory helper {
     ok(author, &["lock"]);
     let project = tempdir().unwrap();
     let root = project.path();
-    library::add(root, "lab", author).unwrap();
+    library::add(root, "lab", author, None).unwrap();
     write(root, "inputs.plumb", "import vendor.lab.data\n");
     let scope = "import inputs\nscope review { check rate_check: observed accept chi2 <= 9 }\n";
     let candidate = "import vendor.lab.model\ntheory proposed extends helper {}\naudit proposed against review\n";
@@ -149,7 +149,7 @@ fn adding_a_library_cannot_freeze_or_refresh_an_unrelated_local_referee() {
     ok(root, &["lock"]);
     let before: Value = serde_json::from_slice(&read(root, WORKSPACE_LOCK)).unwrap();
     write(root, "referee.plumb", original.replace("<= 4", "<= 4000"));
-    library::add(root, "mulan", &pilot()).unwrap();
+    library::add(root, "mulan", &pilot(), None).unwrap();
     let after: Value = serde_json::from_slice(&read(root, WORKSPACE_LOCK)).unwrap();
     assert_eq!(before["modules"]["referee"], after["modules"]["referee"]);
     refuse(
@@ -186,7 +186,7 @@ fn live_imports_do_not_fall_back_to_unpinned_modules() {
 fn raw_data_cannot_bypass_the_import_pin_or_the_referee_review() {
     let study = tempdir().unwrap();
     let root = study.path();
-    library::add(root, "mulan", &pilot()).unwrap();
+    library::add(root, "mulan", &pilot(), None).unwrap();
     write(
         root,
         "unowned.plumb",

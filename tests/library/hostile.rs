@@ -13,11 +13,95 @@ fn author() -> tempfile::TempDir {
     source
 }
 
+fn add_archive(pin: &str) -> [&str; 6] {
+    ["library", "add", "lab", "lab.tar", "--sha256", pin]
+}
+
+fn list_archive(pin: &str) -> [&str; 6] {
+    ["library", "list", "--from", "lab.tar", "--sha256", pin]
+}
+
+#[test]
+fn archive_pin_requires_a_tar_and_a_well_formed_digest() {
+    let source = author();
+    let folder = source.path().to_str().unwrap();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    library::pack(source.path(), "lab", &root.join("lab.tar")).unwrap();
+    let pin = "0".repeat(64);
+    for args in [
+        &["library", "list", "--sha256", &pin][..],
+        &["library", "list", "--from", folder, "--sha256", &pin],
+        &["library", "add", "lab", folder, "--sha256", &pin],
+    ] {
+        refuse(root, args, "--sha256 requires a library tar");
+    }
+    for bad in [
+        "0".repeat(63),
+        "0".repeat(65),
+        "g".repeat(64),
+        format!("sha256:{pin}"),
+    ] {
+        for args in [list_archive(&bad), add_archive(&bad)] {
+            refuse(root, &args, "64 hexadecimal digits");
+        }
+    }
+    assert!(!root.join("vendor").exists());
+    assert!(!root.join(WORKSPACE_LOCK).exists());
+    let installed = ok(root, &["--json", "library", "add", "lab", folder]);
+    let report: Value = serde_json::from_str(&installed).unwrap();
+    assert!(report.get("archive_sha256").is_none());
+    assert!(!ok(root, &["library", "list"]).contains("Archive SHA-256"));
+}
+
+#[test]
+fn archive_pin_checks_all_bytes_before_parsing_or_changing_the_recipient() {
+    let source = author();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    library::add(root, "decay", &pilot(), None).unwrap();
+    let before = read(root, WORKSPACE_LOCK);
+    let existing = "vendor/decay/exponential.plumb";
+    let module = read(root, existing);
+    library::pack(source.path(), "lab", &root.join("lab.tar")).unwrap();
+    let mut bytes = read(root, "lab.tar");
+    let original = sha256_hex(&bytes);
+    refuse(root, &add_archive(&"0".repeat(64)), "SHA-256 mismatch");
+
+    // Extra zero blocks leave the contents valid but change the transport pin.
+    bytes.extend([0; 512]);
+    write(root, "lab.tar", &bytes);
+    let padded = sha256_hex(&bytes);
+    refuse(root, &list_archive(&original), "SHA-256 mismatch");
+    refuse(root, &add_archive(&original), "SHA-256 mismatch");
+    assert!(ok(root, &list_archive(&padded.to_uppercase())).contains(&padded));
+
+    bytes.push(1);
+    write(root, "lab.tar", &bytes);
+    refuse(root, &add_archive(&padded), "SHA-256 mismatch");
+    refuse(
+        root,
+        &add_archive(&sha256_hex(&bytes)),
+        "trailing data after library tar",
+    );
+    assert_eq!(read(root, WORKSPACE_LOCK), before);
+    assert_eq!(read(root, existing), module);
+    assert!(!root.join("vendor/lab").exists());
+
+    bytes.pop();
+    write(root, "lab.tar", bytes);
+    assert!(ok(root, &add_archive(&padded)).contains(&padded));
+    assert_eq!(
+        read(root, "vendor/lab/model.plumb"),
+        b"def calibration = 12\n"
+    );
+}
+
 fn altered(root: &Path, lock: &Value) {
     write(root, WORKSPACE_LOCK, serde_json::to_vec(lock).unwrap());
     let project = tempdir().unwrap();
     let dest = project.path();
-    let error = library::add(dest, "lab", root).unwrap_err();
+    let error = library::add(dest, "lab", root, None).unwrap_err();
     assert_eq!(error.exit_code(), 2, "{error}");
     assert!(!dest.join(WORKSPACE_LOCK).exists());
     assert!(!dest.join("vendor").exists());
@@ -43,7 +127,7 @@ fn rejects_namespace_aliases_escapes_and_invalid_dependency_metadata() {
         "x:y",
         "a\\b",
     ] {
-        let err = library::add(project.path(), ns, dir).unwrap_err();
+        let err = library::add(project.path(), ns, dir, None).unwrap_err();
         assert_eq!(err.exit_code(), 2, "{ns}: {err}");
     }
     let base: Value = serde_json::from_slice(&read(dir, WORKSPACE_LOCK)).unwrap();
@@ -128,7 +212,7 @@ fn a_standard_import_never_copies_the_publishers_local_std_tree() {
     ok(root, &["library", "pack", "lab"]);
     for path in [root.to_owned(), root.join("lab.tar")] {
         let project = tempdir().unwrap();
-        let installed = library::add(project.path(), "lab", &path).unwrap();
+        let installed = library::add(project.path(), "lab", &path, None).unwrap();
         assert_eq!(installed.modules.len(), 1);
         assert_eq!(installed.modules["vendor.lab.model"].imports, ["std.core"]);
         assert!(!project.path().join("std").exists());
@@ -177,12 +261,19 @@ fn tar_members_are_whitelisted_once_and_never_extracted_by_their_headers() {
         ("vendor/lab/model.plumb", b'L'),
     ] {
         fs::write(&archive, header_change(&bytes, name, kind, false)).unwrap();
-        let err = library::add(root.path(), "lab", &archive).unwrap_err();
+        let err = library::add(root.path(), "lab", &archive, None).unwrap_err();
         assert_eq!(err.exit_code(), 2, "{name} {kind}: {err}");
     }
     let mut tampered = bytes.clone();
     let source_pos = bytes.windows(4).position(|w| w == b"def ").unwrap();
     tampered[source_pos] = b'f';
+    fs::write(&archive, &tampered).unwrap();
+    let pin = sha256_hex(&tampered);
+    let err = library::add(root.path(), "lab", &archive, Some(&pin)).unwrap_err();
+    assert!(matches!(
+        err,
+        plumb::loader::LoaderError::ModuleHashMismatch { .. }
+    ));
     let mut duplicate = bytes.clone();
     duplicate.splice(
         source_pos + 512..source_pos + 512,
@@ -200,7 +291,7 @@ fn tar_members_are_whitelisted_once_and_never_extracted_by_their_headers() {
         bytes[..bytes.len() - 1].to_vec(),
     ] {
         fs::write(&archive, data).unwrap();
-        let err = library::add(root.path(), "lab", &archive).unwrap_err();
+        let err = library::add(root.path(), "lab", &archive, None).unwrap_err();
         assert_eq!(err.exit_code(), 2, "{err}");
     }
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
@@ -211,7 +302,7 @@ fn refuses_to_overwrite_unpinned_content_or_partially_install_a_dependency() {
     let project = tempdir().unwrap();
     let root = project.path();
     write(root, "vendor/mulan/user.csv", "keep");
-    let err = library::add(root, "mulan", &pilot()).unwrap_err();
+    let err = library::add(root, "mulan", &pilot(), None).unwrap_err();
     assert!(err.to_string().contains("overwrite"));
     assert_eq!(read(root, "vendor/mulan/user.csv"), b"keep");
     assert!(!root.join("vendor/decay").exists());
@@ -226,7 +317,7 @@ fn installation_and_review_cannot_write_into_the_standard_library() {
     fs::create_dir_all(&subdir).unwrap();
     write(&root, "lock.json", "untouched");
     for path in [&root, &subdir] {
-        let err = library::add(path, "mulan", &pilot()).unwrap_err();
+        let err = library::add(path, "mulan", &pilot(), None).unwrap_err();
         assert!(err.to_string().contains("outside std/"));
         refuse(path, &["lock", "--review-libraries"], "outside std/");
         assert!(!path.join("vendor").exists());
@@ -244,7 +335,7 @@ fn rejects_symlinked_source_data_and_destination_even_for_matching_contents() {
     let source = tempdir().unwrap();
     let dest = project.path();
     let root = source.path();
-    library::add(root, "mulan", &pilot()).unwrap();
+    library::add(root, "mulan", &pilot(), None).unwrap();
     for file in [
         "vendor/decay/exponential.plumb",
         "vendor/mulan/combined.csv",
@@ -253,7 +344,7 @@ fn rejects_symlinked_source_data_and_destination_even_for_matching_contents() {
         let path = root.join(file);
         fs::remove_file(&path).unwrap();
         symlink(pilot().join(file), &path).unwrap();
-        assert!(library::add(dest, "mulan", root).is_err());
+        assert!(library::add(dest, "mulan", root, None).is_err());
         fs::remove_file(&path).unwrap();
         write(root, file, read(&pilot(), file));
     }
@@ -261,7 +352,7 @@ fn rejects_symlinked_source_data_and_destination_even_for_matching_contents() {
         let path = dest.join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         symlink(outside.path(), &path).unwrap();
-        assert!(library::add(dest, "mulan", root).is_err());
+        assert!(library::add(dest, "mulan", root, None).is_err());
         fs::remove_file(&path).unwrap();
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
         assert!(!dest.join("vendor/decay").exists());

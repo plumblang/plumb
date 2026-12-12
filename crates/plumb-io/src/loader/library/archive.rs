@@ -1,18 +1,49 @@
 use super::*;
-use std::io::{BufReader, Read};
+use sha2::{Digest, Sha256};
+use std::io::{BufReader, Read, Seek};
+
+struct HashWriter<'a> {
+    file: &'a mut fs::File,
+    hash: Sha256,
+}
+
+impl<'a> HashWriter<'a> {
+    fn new(file: &'a mut fs::File) -> Self {
+        Self {
+            file,
+            hash: Sha256::new(),
+        }
+    }
+
+    fn digest(self) -> String {
+        format!("{:x}", self.hash.finalize())
+    }
+}
+
+impl Write for HashWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(bytes)?;
+        self.hash.update(&bytes[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
 
 // No extended headers, links, device nodes, ownership, executable modes or archive-controlled extraction.
 pub(super) fn write<'a>(
     path: &Path,
     lock: &Lockfile,
     files: impl Iterator<Item = (&'a str, &'a [u8])>,
-) -> Result<(), LoaderError> {
+) -> Result<String, LoaderError> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut tmp = io_at(path, temporary_output(parent))?;
-    let mut archive = tar::Builder::new(tmp.as_file_mut());
+    let mut archive = tar::Builder::new(HashWriter::new(tmp.as_file_mut()));
     let mut append = |name: &str, bytes: &[u8]| {
         let mut header = tar::Header::new_ustar();
         header.set_mode(0o644);
@@ -31,7 +62,8 @@ pub(super) fn write<'a>(
     for (name, bytes) in files {
         append(name, bytes)?;
     }
-    io_at(path, archive.into_inner().and_then(|f| f.sync_all()))?;
+    let digest = io_at(path, archive.into_inner())?.digest();
+    io_at(path, tmp.as_file().sync_all())?;
     tmp.persist_noclobber(path).map_err(|e| {
         if e.error.kind() == io::ErrorKind::AlreadyExists {
             invalid(format!(
@@ -45,13 +77,44 @@ pub(super) fn write<'a>(
             }
         }
     })?;
-    Ok(())
+    Ok(digest)
 }
 
-pub(super) fn read(path: &Path) -> Result<tempfile::TempDir, LoaderError> {
+pub(super) fn read(
+    path: &Path,
+    expected_sha256: Option<&str>,
+) -> Result<(tempfile::TempDir, String), LoaderError> {
+    if expected_sha256.is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err(invalid("--sha256 requires exactly 64 hexadecimal digits"));
+    }
+    // Parse only the private snapshot. The source can change even through an open handle.
+    let file = io_at(path, fs::File::open(path))?;
+    let len = io_at(path, file.metadata())?.len();
+    let mut snapshot = io_at(path, tempfile::tempfile())?;
+    let mut writer = HashWriter::new(&mut snapshot);
+    if io_at(
+        path,
+        io::copy(&mut file.take(len.saturating_add(1)), &mut writer),
+    )? != len
+    {
+        return Err(invalid("library tar changed size while being read"));
+    }
+    let digest = writer.digest();
+    if let Some(expected) = expected_sha256
+        && !digest.eq_ignore_ascii_case(expected)
+    {
+        return Err(invalid(format!(
+            "archive SHA-256 mismatch for `{}` (expected {expected}, got {digest})",
+            path.display()
+        )));
+    }
+    io_at(path, snapshot.rewind())?;
+    Ok((unpack(path, snapshot)?, digest))
+}
+
+fn unpack(path: &Path, file: fs::File) -> Result<tempfile::TempDir, LoaderError> {
     let bad =
         |error: io::Error| invalid(format!("invalid library tar `{}`: {error}", path.display()));
-    let file = io_at(path, fs::File::open(path))?;
     let mut archive = tar::Archive::new(BufReader::new(file));
     let tmp = staging(&std::env::temp_dir())?;
     let mut expected = BTreeMap::new();
