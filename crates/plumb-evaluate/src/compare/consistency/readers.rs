@@ -3,6 +3,7 @@ mod constraints;
 mod controls;
 mod guards;
 mod identity;
+mod totality;
 
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
 use super::*;
@@ -371,6 +372,7 @@ struct Slice {
     product: Option<constraints::Product>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
+    excluded: BTreeSet<(usize, Q)>,
     unresolved: BTreeSet<String>,
 }
 
@@ -435,6 +437,7 @@ impl Slice {
             inner: Vec::new(),
             controls: controls.owners.clone(),
             unresolved: controls.unprojected.clone(),
+            excluded: BTreeSet::new(),
         };
         let ev = Ev {
             theory: Some(theory),
@@ -604,7 +607,9 @@ impl Slice {
         let inputs = std::cell::LazyCell::new(|| {
             self.symbolic_inputs(program, theory, &self.values(&self.outer))
         });
+        let mut selected = BTreeMap::new();
         let mut dependencies = BTreeMap::new();
+        let mut identities = BTreeMap::new();
         for (row, scale) in rows {
             let needed =
                 |axis: &usize| !(live.contains(axis) || activity && uncertain.contains(axis));
@@ -658,12 +663,25 @@ impl Slice {
                 .filter(|b| row.binder_coordinate(producer.arm, &b.text).is_none())
                 .map(|b| b.span)
                 .collect();
+            let mentioned = selected
+                .entry((row.role.as_deref(), fallback.clone()))
+                .or_insert_with(|| {
+                    self.axes(&plan.parameters_read_for_selection(
+                        row.role.iter().cloned().collect(),
+                        fallback.clone(),
+                    ))
+                });
+            let mut candidates = mentioned.clone();
+            candidates.retain(|i| possible.contains(i) && needed(i));
+            if candidates.is_empty() {
+                continue;
+            }
             prediction.defer_numerics = defer_numerics;
             let mut axes = |expr: &Expr| {
                 dependencies
                     .entry((row.role.as_deref(), expr.span, fallback.clone()))
                     .or_insert_with(|| {
-                        let names = prediction
+                        prediction
                             .simplified_parameters(
                                 plan,
                                 expr,
@@ -671,38 +689,57 @@ impl Slice {
                                 || &inputs,
                                 self.conditioned.then_some(&globals),
                             )
-                            .unwrap_or_else(|| {
-                                plan.parameters_read_for_selection(
-                                    row.role.iter().cloned().collect(),
-                                    fallback.clone(),
-                                )
-                                .into_iter()
-                                .map(str::to_owned)
-                                .collect()
-                            });
-                        self.axes(&names)
+                            .map(|names| self.axes(&names))
+                            .unwrap_or_else(|| mentioned.clone())
                     })
                     .clone()
             };
-            let mut candidates = axes(body);
-            candidates.retain(|i| possible.contains(i) && needed(i));
-            if candidates.is_empty() {
+            let certified = std::cell::LazyCell::new(|| {
+                let prove = || {
+                    prediction
+                        .bridge_dependencies(plan, body, &fallback, &inputs, Some(self))
+                        .map(|names| self.axes(&names))
+                };
+                // A proof using observed coordinates applies only to that row.
+                if fallback.len() != producer.arm.binders.len() {
+                    return prove();
+                }
+                identities
+                    .entry((row.role.as_deref(), body.span, fallback.clone()))
+                    .or_insert_with(prove)
+                    .clone()
+            });
+            let support = axes(body);
+            // Algebraic cancellation proves equality only where the original row is defined.
+            if candidates.is_disjoint(&support) && certified.is_some() {
                 continue;
             }
             let range = range.get_or_init(|| self.bindings(&self.values(&self.outer)));
             let before = ctx.uncertain_interpolations.get();
-            let enclosure = prediction.enclosure(range);
+            let enclosure = prediction.enclose_body(range, body);
             let deterministic = enclosure.is_some() && ctx.uncertain_interpolations.get() == before;
             match &enclosure {
                 Some(iv) if iv.is_point() => continue,
                 None if defer_numerics
-                    && !prediction
-                        .wide_operand(range, |term| axes(term).is_disjoint(&candidates)) =>
+                    && (!candidates.is_subset(&support)
+                        || !prediction.wide_operand(body, range, |term| {
+                            axes(term).is_disjoint(&candidates)
+                        })) =>
                 {
                     reads.deferred = true;
                     continue;
                 }
                 _ => {}
+            }
+            if deterministic {
+                candidates.retain(|i| support.contains(i));
+            } else if enclosure.is_none()
+                && let Some(proved) = certified.as_ref()
+            {
+                candidates.retain(|i| support.contains(i) && proved.contains(i));
+            }
+            if candidates.is_empty() {
+                continue;
             }
             let mut cuts = Vec::new();
             if let Some(branch) = branch
@@ -740,7 +777,8 @@ impl Slice {
             }
             if deterministic
                 && !candidates.is_empty()
-                && let Some(names) = prediction.bridge_dependencies(plan, body, &fallback, &inputs)
+                && let Some(names) =
+                    prediction.bridge_dependencies(plan, body, &fallback, &inputs, None)
             {
                 let support = self.axes(&names);
                 candidates.retain(|i| support.contains(i));
@@ -778,7 +816,11 @@ struct Row<'a> {
 
 impl Row<'_> {
     fn enclosure(&self, globals: &Env<V>) -> Option<Interval> {
-        self.evaluate(globals, &self.arm.body)?
+        self.enclose_body(globals, &self.arm.body)
+    }
+
+    fn enclose_body(&self, globals: &Env<V>, body: &Expr) -> Option<Interval> {
+        self.evaluate(globals, body)?
             .into_real()
             .ok()
             .map(|v| v.iv())
@@ -786,8 +828,13 @@ impl Row<'_> {
 
     // Width only rules out a singleton proof. A deferred operand might still
     // cancel one of the requested axes even if the whole row stays wide.
-    fn wide_operand(&self, globals: &Env<V>, mut independent: impl FnMut(&Expr) -> bool) -> bool {
-        let ExprKind::Binary { op, lhs, rhs } = &self.arm.body.kind else {
+    fn wide_operand(
+        &self,
+        body: &Expr,
+        globals: &Env<V>,
+        mut independent: impl FnMut(&Expr) -> bool,
+    ) -> bool {
+        let ExprKind::Binary { op, lhs, rhs } = &body.kind else {
             return false;
         };
         let wide = |expr| {

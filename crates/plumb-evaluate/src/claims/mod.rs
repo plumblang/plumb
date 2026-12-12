@@ -4845,6 +4845,28 @@ pub struct BoundVariable {
     range: Range,
 }
 
+impl Scalar {
+    pub(crate) fn defined_over(
+        &self,
+        ranges: impl Iterator<Item = (String, Interval, bool)>,
+    ) -> bool {
+        let bounds = ranges
+            .map(|(symbol, span, closed)| BoundVariable {
+                kind: QuantifierKind::Forall,
+                name: symbol.clone(),
+                symbol,
+                range: Range {
+                    lo: Some(span.lo),
+                    hi: Some(span.hi),
+                    lo_closed: closed,
+                    hi_closed: closed,
+                },
+            })
+            .collect::<Vec<_>>();
+        defined_on(self, &bounds)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum QuantifierKind {
     Forall,

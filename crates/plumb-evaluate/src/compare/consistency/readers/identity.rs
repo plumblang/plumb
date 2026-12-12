@@ -8,15 +8,18 @@ impl Row<'_> {
         body: &Expr,
         fallback: &BTreeSet<plumb_syntax::span::Span>,
         inputs: &SymbolicInputs,
+        check_domain: Option<&Slice>,
     ) -> Option<BTreeSet<String>> {
         let Owner::Bridge(bridge) = self.ev.owner? else {
             return None;
         };
-        if !body.any_subexpression(&|e| match &e.kind {
-            ExprKind::Fold { .. } => true,
-            ExprKind::Call { callee, .. } => callee.role_ref().is_some(),
-            _ => false,
-        }) {
+        if check_domain.is_none()
+            && !body.any_subexpression(&|e| match &e.kind {
+                ExprKind::Fold { .. } => true,
+                ExprKind::Call { callee, .. } => callee.role_ref().is_some(),
+                _ => false,
+            })
+        {
             return None;
         }
         // The calculus expander follows siblings. An overridden producer can
@@ -36,7 +39,15 @@ impl Row<'_> {
             body,
             self.locals(fallback),
             &inputs.ranges,
-            |term| rename_binders(term, &mut Vec::new()),
+            |term| {
+                if let Some(slice) = check_domain {
+                    if !slice.defined(term, self, inputs) {
+                        *term = Scalar::Unsupported;
+                    }
+                } else {
+                    rename_binders(term, &mut Vec::new());
+                }
+            },
         )
     }
 }

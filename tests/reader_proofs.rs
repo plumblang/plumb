@@ -220,24 +220,283 @@ fn repeated_role_calls_cancel_only_with_the_same_arguments() {
 #[test]
 fn an_undefined_repeated_call_cannot_prove_cancellation() {
     let library = format!("role t\n{PAIR}");
-    for arm in ["1/(x-z)", "ln(x-z)"] {
+    for (arm, nonzero_suffices, defined_at_zero) in [
+        ("1/(x-z)", true, false),
+        ("ln(x-z)", false, false),
+        ("sqrt(x-z)", false, true),
+    ] {
+        let direct = arm.replace('z', "1");
+        for (restriction, valid) in [
+            ("", false),
+            ("where x >= 2", true),
+            ("where x > 1", true),
+            ("where x >= 1", defined_at_zero),
+            ("where x != 1", nonzero_suffices),
+            ("where (x-1)^2 > 0", nonzero_suffices),
+            ("where -(x-1)^2 < 0", nonzero_suffices),
+            ("where (x-1)^2 != 0", nonzero_suffices),
+            ("where (x-2)^2 > 0", false),
+            ("where x != 2", false),
+        ] {
+            for prediction in [
+                format!("predict r = {direct} - {direct}"),
+                format!("def read(z) = {arm}\n predict r = read(1) - read(1)"),
+                format!("predict response {{ t(z) = {arm}\n r = t(1) - t(1) }}"),
+            ] {
+                let proposal = format!(
+                    "theory model {{ param x in [0,8] {restriction} predict s = x\n {prediction} }}"
+                );
+                for (seed, fixed) in [(&[("x", "6")][..], &[][..]), (&[], &[("x", "6")])] {
+                    let summary = audit(&library, &proposal, seed, fixed);
+                    assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+                    let result = &summary.predictive_surplus.baselines["reference"];
+                    assert_eq!(result.readers["x"], ["b".into()].into(), "{proposal}");
+                    assert_eq!(
+                        result.unverified_observations.contains("a"),
+                        !valid,
+                        "{proposal}"
+                    );
+                    assert_eq!(
+                        result.status,
+                        if valid {
+                            SurplusStatus::Accommodation
+                        } else {
+                            SurplusStatus::Inconclusive
+                        },
+                        "{proposal}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn totality_uses_the_comparison_coordinate() {
+    for (profile, valid) in [
+        ("1/(1+(x-z)*(x-z))", true),
+        ("1/(x-z)", false),
+        ("1/(x+z)", true),
+    ] {
+        let library = format!(
+            "role epoch
+             role response(z: epoch)
+             measurement obs: response = 0 +- 1
+             theory reference {{ predict response(z) = 0 }}
+             theory model extends reference {{ param x in [0,8]
+               override predict response(z) = {profile} - {profile} }}
+             compare probe: obs ~ model at z = 4 accept chi2 <= 1 by consistency_graph
+             scope frozen {{ baseline reference check probe }}"
+        );
+        let summary = audit(&library, "", &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{profile}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(
+            result.unverified_observations.contains("obs"),
+            !valid,
+            "{profile}"
+        );
+        assert_eq!(
+            summary.unused_parameters.contains(&"x".into()),
+            valid,
+            "{profile}"
+        );
+    }
+}
+
+#[test]
+fn a_domain_proof_for_one_coordinate_does_not_cover_another_row() {
+    let library = PAIR
+        .replace(
+            "measurement a: r = 0 +- 1",
+            r#"
+          artifact bins: Axes from "rows.json"
+          measurement a: Vector[bins, Dimensionless] {
+            value 0
+            noise gaussian(sigma = 1)
+          }"#,
+        )
+        .replace("predict r = 0", "predict r(z) = 0");
+    for (first, second, valid) in [(9, 10, true), (9, 4, false), (4, 9, false)] {
+        let rows = serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1",
+            "id": "coordinates",
+            "items": [
+                {"id": "first", "role": "r", "unit": "Dimensionless", "coordinate": format!("z={first}")},
+                {"id": "second", "role": "r", "unit": "Dimensionless", "coordinate": format!("z={second}")}
+            ]
+        });
+        let mut store = MemoryStore::default();
+        store.insert_hashed("rows.json", rows.to_string().into_bytes());
+        let report = audit_with_modules_and_fixed(
+            &[SourceFile::new(
+                "proposal.plumb",
+                "theory model { param x in [0,8]
+              predict r(z) = 1/(x-z) - 1/(x-z) predict s = x }",
+            )],
+            &BTreeMap::from([(
+                "std.referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", library.as_str()),
+            )]),
+            &store,
+            "model",
+            "frozen",
+            Some(&BTreeMap::from([("x".into(), "6".into())])),
+            None,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.unverified_observations.contains("a"), !valid);
+        assert_eq!(result.accommodated_parameters.contains("x"), valid);
+    }
+}
+
+#[test]
+fn total_profiles_and_protected_singularities_still_cancel() {
+    for (profile, valid) in [
+        ("1/(1+(x-4)*(x-4))", true),
+        ("log10(1+(x-4)*(x-4))", true),
+        ("sqrt((x-4)*(x-4))", true),
+        ("1/sqrt(x/8*(1+0.9)^3+1-x/8)", true),
+        ("1/(x*x-8*x+17)", true),
+        ("1/(x*x-8*x+14)", false),
+        ("if x == 1 then 0 else 1/(x-1)", true),
+        ("if 1 != x then 1/(x-1) else 0", true),
+        ("if (x-1)^2 == 0 then 0 else 1/(x-1)", true),
+        ("if (x-2)^2 == 0 then 0 else 1/(x-1)", false),
+        ("if x == 2 then 0 else 1/(x-1)", false),
+        ("if x > 1 then ln(x-1) else 0", true),
+        ("if x >= 1 then ln(x-1) else 0", false),
+        ("if 1 < x < 7 then 1/((x-1)*(7-x)) else 0", true),
+        ("if 1 <= x < 7 then 1/((x-1)*(7-x)) else 0", false),
+        ("if 1 < x <= 7 then 1/((x-1)*(7-x)) else 0", false),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] def profile = {profile}
+             predict r = profile - profile predict s = x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{profile}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.readers["x"], ["b".into()].into(), "{profile}");
+        assert_eq!(
+            result.unverified_observations.contains("a"),
+            !valid,
+            "{profile}"
+        );
+        assert_eq!(
+            result.accommodated_parameters.contains("x"),
+            valid,
+            "{profile}"
+        );
+    }
+}
+
+#[test]
+fn totality_follows_affine_ties_and_every_excluded_point() {
+    for (profile, domain, valid) in [
+        ("ln(2*y-x+2)", "where x == 2*y", true),
+        ("1/(y-x+2)", "where x == 2*y", false),
+        ("1/(x-2)", "where y != 1 where x == 2*y", true),
+        ("1/(y-1)", "where x == 2*y where x != 2", true),
+        ("1/(y-1)", "where x != 1 where x == 2*y", false),
+        ("1/(1+(x-y)*(x-y))", "", true),
+        ("1/((x-2)*(x-1))", "where x != 1 where x != 2", true),
+        ("1/((x-1)*(7-x))", "where 1 < x < 7", true),
+        ("1/((x-1)*(7-x))", "where 1 < x <= 7", false),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] param y in [0,8] {domain}
+             def profile = {profile} predict r = profile - profile predict s = x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6"), ("y", "3")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.readers["x"], ["b".into()].into(), "{proposal}");
+        assert_eq!(
+            result.unverified_observations.contains("a"),
+            !valid,
+            "{proposal}"
+        );
+        assert_eq!(
+            result.accommodated_parameters.contains("x"),
+            valid,
+            "{proposal}"
+        );
+    }
+}
+
+#[test]
+fn a_domain_gap_cannot_prove_a_parameter_unused_during_a_conflict() {
+    for (restriction, valid) in [("", false), ("where x != 1", true)] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] {restriction}
+             predict r = 1/(x-1) - 1/(x-1) predict s = 0 }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+        assert_eq!(summary.status, AuditStatus::Contradicted);
+        assert_eq!(summary.unused_parameters.contains(&"x".to_owned()), valid);
+        assert_eq!(
+            summary
+                .secondary_statuses
+                .contains(&AuditStatus::Unaffected),
+            valid
+        );
+    }
+}
+
+#[test]
+fn a_partial_domain_does_not_erase_a_witnessed_change() {
+    for term in [
+        "1/(x-1) - 1/(x+1)",
+        "ln(x-1) - ln(x+1)",
+        "x/8 + (x-1)/(x-1) - 1",
+    ] {
+        let proposal =
+            format!("theory model {{ param x in [0,8] predict r = {term} predict s = x }}");
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{term}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.status, SurplusStatus::OutsideCore, "{term}");
+        assert_eq!(
+            result.readers["x"],
+            ["a".into(), "b".into()].into(),
+            "{term}"
+        );
+        assert!(result.unverified_observations.is_empty());
+    }
+}
+
+#[test]
+fn cancelling_a_partial_factor_keeps_other_readers_and_the_domain_obligation() {
+    for term in [
+        "0 / (x-1)",
+        "(x-1)/(x-1) - 1",
+        "1/(x-1) - 1/(x-1)",
+        "ln(x-1) - ln(x-1)",
+    ] {
         for (restriction, valid) in [("", false), ("where x >= 2", true)] {
             let proposal = format!(
-                "theory model {{ param x in [0,8] {restriction} predict s = x
-                 predict response {{ t(z) = {arm}\n r = t(1) - t(1) }} }}"
+                "theory model {{ param x in [0,8] param y in [0,8] {restriction}
+                 predict r = y/8 + ({term}) predict s = x }}"
             );
-            let summary = audit(&library, &proposal, &[("x", "6")], &[]);
+            let summary = audit(PAIR, &proposal, &[("x", "6"), ("y", "0")], &[]);
             assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
             let result = &summary.predictive_surplus.baselines["reference"];
-            assert_eq!(result.readers["x"], ["b".into()].into());
-            assert_eq!(result.unverified_observations.contains("a"), !valid);
+            assert_eq!(result.readers["x"], ["b".into()].into(), "{proposal}");
+            assert_eq!(result.readers["y"], ["a".into()].into(), "{proposal}");
             assert_eq!(
-                result.status,
-                if valid {
-                    SurplusStatus::Accommodation
-                } else {
-                    SurplusStatus::Inconclusive
-                }
+                result.inconclusive_parameters.contains("x"),
+                !valid,
+                "{proposal}"
+            );
+            assert_eq!(
+                result.unverified_observations.contains("a"),
+                !valid,
+                "{proposal}"
             );
         }
     }

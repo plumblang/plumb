@@ -158,8 +158,7 @@ impl Slice {
             if !q.squared.is_zero() {
                 return None;
             }
-            // A repeated real root is a singleton under equality or a
-            // nonpositive square. Neither of the strict cuts identifies it.
+            // A square can fix its only zero or exclude just that point.
             match if q.leading.is_negative() {
                 reverse(op)
             } else {
@@ -171,7 +170,11 @@ impl Slice {
                         self.outer[q.axis].intersection(&Interval::point(q.center))?;
                     return Some(());
                 }
-                _ => return None,
+                CmpOp::Gt | CmpOp::Ne => {
+                    self.excluded.insert((q.axis, q.center));
+                    return Some(());
+                }
+                CmpOp::Lt => return None,
             }
         };
         match terms.as_slice() {
@@ -184,6 +187,9 @@ impl Slice {
                 let op = if a.is_negative() { reverse(op) } else { op };
                 if self.outer[*i].compare(op, &Interval::point(bound.clone())) == Some(false) {
                     return None;
+                }
+                if matches!(op, CmpOp::Ne | CmpOp::Gt | CmpOp::Lt) {
+                    self.excluded.insert((*i, bound.clone()));
                 }
                 self.outer[*i] = self.outer[*i].restrict(op, &bound, true);
             }
