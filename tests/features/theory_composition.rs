@@ -395,7 +395,7 @@ mixin template {}
 #[test]
 fn replacements_require_existing_distinct_targets_even_through_aliases() {
     let lab = r#"
-assumption regime.reviewed : RegimeApproximation
+assumption regime.reviewed : regime
 assumptions review = regime.reviewed
 role demo.length : m
 role demo.other : m
@@ -468,7 +468,7 @@ theory base { include component }
 #[test]
 fn replacing_a_mixin_constant_preserves_nullary_calls_but_revokes_their_grants() {
     let source = r#"
-assumption regime.fixed : RegimeApproximation
+assumption regime.fixed : regime
 role demo.length : m
 mixin component {
   def offset() = 0 m
@@ -503,7 +503,7 @@ compare refused : compressed ~ child at offset = 2 m by gaussian_ldlt
 #[test]
 fn selective_aliases_keep_only_grants_supported_by_the_effective_dependencies() {
     let lab = r#"
-assumption regime.reviewed : RegimeApproximation
+assumption regime.reviewed : regime
 role demo.length : m
 role demo.control : m
 mixin component {
@@ -1074,7 +1074,7 @@ fn inherited_evidence_tracks_guards_and_table_cells_used_only_by_constraints() {
     ] {
         let source = format!(
             r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 role demo.output
 {helper}
 theory parent {{

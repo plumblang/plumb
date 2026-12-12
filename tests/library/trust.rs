@@ -8,7 +8,7 @@ fn candidate_imports_in_the_same_namespace_never_inherit_referee_authority() {
         author,
         "vendor/lab/data.plumb",
         r#"
-assumption regime.checked: RegimeApproximation
+assumption regime.checked: regime
 role sample.rate: Hz
 inference observed: sample.rate = 1 +- 0.1 Hz {
   conditioned on one_line requires regime.checked

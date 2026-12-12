@@ -2669,7 +2669,7 @@ fn passing_contours_retain_the_inherited_domain_of_the_candidate() {
     let study = r#"
 role t
 role s
-assumption stat.source: StatisticalModel
+assumption stat.source: statistical
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
 measurement b: s = 6 +- 1
 theory common { param z in [-10,10] }
@@ -2741,7 +2741,7 @@ fn linked_contour_success_does_not_certify_an_entire_gaussian_box() {
 role r
 role t
 measurement a: r = 6 +- 1
-assumption stat.source: StatisticalModel
+assumption stat.source: statistical
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
 theory model { param x in [-10,10] predict r = x predict t = x/20 + 2 }
 compare probe: a ~ model accept chi2 <= 1 by consistency_graph
@@ -2815,8 +2815,8 @@ role s
 role t
 measurement a: r = 0 +- 1
 measurement b: s = 6 +- 1
-assumption stat.source: StatisticalModel
-assumption regime.extra: RegimeApproximation
+assumption stat.source: statistical
+assumption regime.extra: regime
 inference endpt: t {
  noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source
  GAP

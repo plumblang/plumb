@@ -3,10 +3,10 @@
   "modules": {
     "cosmology.recombination.peebles_full": {
       "path": "cosmology/recombination/peebles_full.plumb",
-      "sha256": "bc1833ef4aed3ef5cb5a3a2ab677183ef044335f123247f0999ba7d8a95d78a2",
-      "byte_length": 15647,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "70750fb1cbb4f3777142bfd3afdd325478aa18e74bd2cd9751dd4318b19fc597",
+      "byte_length": 15574,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.thermo",
         "std.cosmology.recombination"

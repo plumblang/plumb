@@ -172,7 +172,7 @@ role signal
 def low = 2
 theory calibration { def eff = 0.8 }
 def offset(x) = low + x
-assumption calibrated: MathematicalPremise states forall x in [0, 1], offset(x) > 1
+assumption calibrated: mathematical states forall x in [0, 1], offset(x) > 1
 "#;
     fs::write(root.join("lab.plumb"), library).unwrap();
     let model = r#"
@@ -217,7 +217,7 @@ fn aliases_of_shared_systematics_and_conditioning_preserve_their_owners() {
     let mut server = Session::start(root, &root.join(".cache"));
     let library = r#"
 role signal
-assumption measured: RegimeApproximation "Applicable range."
+assumption measured: regime "Applicable range."
 bounded shift: abs(delta) <= 1 assuming measured
 inference seen: signal = 2 +- 1 {
     conditioned on ref requires measured valid when predicted <= 5
@@ -405,7 +405,7 @@ theory point {
 }
 def cap = point.threshold
 def calibrated(x) = point.floor + x
-assumption positive: MathematicalPremise states forall x in [0, 1], calibrated(x) > 1
+assumption positive: mathematical states forall x in [0, 1], calibrated(x) > 1
 measurement seen: signal = 2 +- 1 { assuming positive }
 compare score: seen ~ point accept chi2 <= cap by gaussian_ldlt
 "#;

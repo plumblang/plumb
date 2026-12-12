@@ -125,7 +125,7 @@ fn unused_and_unreachable_holes_never_admit_or_discharge_evidence() {
         "def ignored = let unneeded = ? in 1",
         "def dead = if 1 == 1 then 1 else ?",
         "def erased = 0 * ?",
-        "assumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + ? == 2\nclaim proof : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational",
+        "assumption math.sum : mathematical \"One and one make two.\"\n  states 1 + ? == 2\nclaim proof : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational",
         "theory T { param x in [0, 1] where ? }",
     ] {
         holes(&format!(
@@ -357,7 +357,7 @@ role test.length : m
 measurement obs : test.length { value ? noise gaussian(sigma = ?) }
 theory stationary { param t : s in [?, 1] predict test.length = ? }
 compare test : obs ~ stationary at t = ? accept ? by gaussian_ldlt
-assumption math.a : MathematicalPremise \"An example.\"
+assumption math.a : mathematical \"An example.\"
   states 1 + ? == 2
 convention my_unit : m = ? \"a\"
 ",

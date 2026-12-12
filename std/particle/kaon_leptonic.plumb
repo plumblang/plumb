@@ -7,8 +7,7 @@ role kaon.ke2_kmu2 "Ratio of electron to muon leptonic kaon widths including inn
 assumption ontology.kaon_universal_va: ontology
     "Universal left-handed charged current in charged kaon decay"
 
-assumption regime.kaon_two_body: regime
-    "On-shell charged kaon and negligible neutrino masses"
+assumption regime.kaon_two_body: regime "On-shell charged kaon and negligible neutrino masses"
 
 assumption regime.kaon_chiral_ib: regime
     "Adopt the published chiral and resummed electromagnetic central corrections for the inner-bremsstrahlung width"

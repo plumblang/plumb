@@ -2,8 +2,7 @@
 import std.atomic
 
 -- The nucleus has charge +e and infinite mass.
-assumption ontology.dirac_coulomb_point_nucleus: ontology
-    "One electron in a point Coulomb field"
+assumption ontology.dirac_coulomb_point_nucleus: ontology "One electron in a point Coulomb field"
 
 assumption regime.physical_level: regime "1 <= k <= n with k = j + 1/2."
 

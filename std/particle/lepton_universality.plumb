@@ -9,8 +9,7 @@ role ew.w_tau_mu_branching_ratio "Inclusive B(W to tau nu_tau) / B(W to mu nu_mu
 assumption ontology.w_left_handed_lepton_current: ontology
     "A left-handed W current with real flavour-dependent strengths"
 
-assumption regime.w_leptonic_tree: regime
-    "On-shell W at tree level with negligible neutrino masses"
+assumption regime.w_leptonic_tree: regime "On-shell W at tree level with negligible neutrino masses"
 
 -- BESIII, Phys. Rev. D 90 (2014) 012001, doi:10.1103/PhysRevD.90.012001.
 convention m_tau_energy: MeV = 1776.91 MeV "BESIII 2014 tau rest energy adopted as a point"

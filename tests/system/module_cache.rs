@@ -55,7 +55,7 @@ fn automatic_methods_preserve_imported_proof_identity_and_invalidate_on_change()
     let entry = tmp.path().join("main.plumb");
     fs::write(
         &up,
-        "assumption math.q: MathematicalPremise states 1 + 1 == 2\nclaim proof discharges math.q\n",
+        "assumption math.q: mathematical states 1 + 1 == 2\nclaim proof discharges math.q\n",
     )
     .unwrap();
     fs::write(

@@ -1,5 +1,5 @@
 -- Mean proper lifetime of a stopped positive muon.
 role muon.positive_lifetime: us "Mean time from stopping to decay of a positive muon."
 
-assumption regime.single_exponential: RegimeApproximation
+assumption regime.single_exponential: regime
     "After the experimental corrections, both targets share one time-independent positive-muon decay rate."

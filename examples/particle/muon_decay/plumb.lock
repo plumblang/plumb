@@ -31,17 +31,19 @@
     },
     "vendor.decay.observable": {
       "path": "vendor/decay/observable.plumb",
-      "sha256": "03264b63ca041dbe88984352d2b2b37d9af3c0f57f14e87f1f41ae3fbeeba6a4",
-      "byte_length": 306,
-      "revision": 1,
+      "sha256": "835a303a36aa2b00c768efc8a798164b77aff287ccc5c312be0103267a7f3561",
+      "byte_length": 293,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
     "vendor.mulan.lifetime": {
       "path": "vendor/mulan/lifetime.plumb",
-      "sha256": "5b8edb722697ef01df57e627c1abfbbee3e5730ac81bb3be5ec4b117cc7a5d65",
-      "byte_length": 1114,
-      "revision": 1,
+      "sha256": "f90ae7bbc75b4a7e3bbacd3feb70c7d700ef76b8880b4bf5dd40382576b826eb",
+      "byte_length": 1096,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "vendor.decay.observable"
       ],

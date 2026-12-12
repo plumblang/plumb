@@ -1096,7 +1096,7 @@ fn validity_guards_resolve_declared_observed_in_its_own_units() {
     let source = r#"
 role lab.length: m
 def observed = TIME s
-assumption regime.valid: RegimeApproximation
+assumption regime.valid: regime
 inference distance: lab.length {
  value 1 m
  noise gaussian(sigma = 1 m)

@@ -25,8 +25,7 @@ claim nominal_sun_apparent: -26.8325 mag
 -- Kopp & Lean (2011), GRL 38, L01706, doi:10.1029/2010GL045777, paras. [8] and [28].
 -- SORCE/TIM total solar irradiance at 1 au for the 2008 solar minimum: 1360.8 ± 0.5 W/m^2.
 -- The reported ± is used to choose input endpoints for conversion only.
-assumption calibration.sorce_tim_2011: calibration
-    "Kopp and Lean 2011 SORCE/TIM calibration"
+assumption calibration.sorce_tim_2011: calibration "Kopp and Lean 2011 SORCE/TIM calibration"
 
 claim solar_minimum_magnitude_range: forall f in [1360.3 W/m^2, 1361.3 W/m^2],
     -26.83224 mag < apparent_bolometric_mag(f) < -26.83143 mag

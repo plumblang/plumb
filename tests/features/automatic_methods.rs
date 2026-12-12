@@ -45,7 +45,7 @@ fn needs_method(source: &str, hint: &str) {
 fn arithmetic_uses_the_same_exact_proof_discharge_conflict_and_unresolved_result() {
     let report = equivalent(
         r#"
-assumption math.sum: MathematicalPremise "Two halves add to one." states 1/2 + 1/2 == 1
+assumption math.sum: mathematical "Two halves add to one." states 1/2 + 1/2 == 1
 claim prove_sum discharges math.sum by exact_rational
 def squared(x: m) = x^2
 def radius: m = 3 m
@@ -86,7 +86,7 @@ claim undefined: 1/0 == 1 by exact_rational
 
 const POINT: &str = r#"
 role demo.length: m
-assumption stat.normal: StatisticalModel "Gaussian measurement error."
+assumption stat.normal: statistical "Gaussian measurement error."
 measurement reading: demo.length = 5 +- 1 m assuming stat.normal
 theory fixed {
   param length: m
@@ -184,7 +184,7 @@ fn no_search_for_a_checker_or_shortcut_around_external_evidence() {
         "claim angle: 1 rad < 1 arcsec",
         "claim bound: forall x in [0, 1], x^2 <= 1",
         "def hidden(x) = exp(x)\ndef also_hidden = hidden(0)\nclaim test: also_hidden == 1 expect conditional_result",
-        "assumption math.real: MathematicalPremise states sqrt(2) < 2\nclaim proof discharges math.real",
+        "assumption math.real: mathematical states sqrt(2) < 2\nclaim proof discharges math.real",
     ] {
         needs_method(source, "by interval_enclosure");
     }
@@ -195,7 +195,7 @@ fn no_search_for_a_checker_or_shortcut_around_external_evidence() {
     let explicit = run(r#"
 claim analytic: 1 == 1 by exact_symbolic
 claim enclosed: sqrt(4) == 2 by interval_enclosure
-assumption math.fact: MathematicalPremise states 1 == 1
+assumption math.fact: mathematical states 1 == 1
 claim external discharges math.fact by lean "missing.lean"
 claim reader: 1 == 1 assuming math.fact
 "#);

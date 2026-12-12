@@ -2,10 +2,10 @@
 -- The combined row already accounts for shared uncertainties. Use it once.
 import vendor.decay.observable
 
-assumption stat.mulan_total: StatisticalModel
+assumption stat.mulan_total: statistical
     "Approximate the published combined uncertainty of 2.2 ps as one Gaussian width, including experimental systematics."
 
-assumption calibration.mulan_corrections: CalibrationAndInstrument
+assumption calibration.mulan_corrections: calibration
     "Adopt MuLan's time calibration, pileup, gain and spin corrections for the two stopping targets."
 
 -- One combined row, converted from ps to us by dividing by 1,000,000.
