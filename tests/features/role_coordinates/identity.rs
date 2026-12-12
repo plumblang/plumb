@@ -195,3 +195,82 @@ compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
         "inconsistent release row",
     );
 }
+
+const THREE: &[&str] = &["point", "bound", "joint"];
+
+#[test]
+fn cross_covariance_matches_the_roles_and_locations_of_both_axes() {
+    let source = r#"
+role epoch.redshift
+role epoch.scale_factor
+role demo.length: m
+role demo.other: m
+artifact first_rows: Axes from "a.json" coordinates (z: epoch.redshift)
+artifact second_rows: Axes from "b.json" coordinates (z: epoch.redshift)
+artifact matrix_rows: Axes from "rows.json" coordinates (z: epoch.redshift)
+artifact matrix_cols: Axes from "cols.json" coordinates (z: epoch.redshift)
+artifact coupled: CSV layout matrix from "cross.csv" axes matrix_rows, matrix_cols
+measurement first: Vector[first_rows, m] { value 1 m noise gaussian(sigma = 1 m) }
+measurement second: Vector[second_rows, m] { value 1 m noise gaussian(sigma = 1 m) }
+correlated errors: first, second cov coupled
+theory model { predict demo.length = 0 m predict demo.other = 0 m }
+compare point: first, second ~ model accept chi2 <= 1.5 by gaussian_ldlt
+compare bound: first, second ~ model accept chi2 <= 1.5 by bounded_gaussian
+compare joint: first, second ~ model accept chi2 <= 1.5 by consistency_graph
+"#;
+    let a = ("near", "demo.length", "z=1/4");
+    let b = ("far", "demo.other", "z=3");
+    let run = |src: &str, row, col, rho: &str| {
+        let mut store = MemoryStore::default();
+        axis(&mut store, "a.json", &[a]);
+        axis(&mut store, "b.json", &[b]);
+        axis(&mut store, "cols.json", &[col]);
+        store.insert_hashed("cross.csv", format!("{rho}\n").into_bytes());
+        let rows = if src.contains("Matrix from") {
+            vec![col, row]
+        } else {
+            vec![row]
+        };
+        let digest = axis(&mut store, "rows.json", &rows);
+        let matrix = json!({"schema_version":"plumb.matrix/v1","id":"cov","labels":[col.0,row.0],
+            "axis_manifest_sha256":digest,"entries":[["1",rho],[rho,"1"]],"includes":[]});
+        store.insert_hashed("cross.json", serde_json::to_vec(&matrix).unwrap());
+        evaluate(src, &store)
+    };
+    let square = source.replace(
+        r#"CSV layout matrix from "cross.csv" axes matrix_rows, matrix_cols"#,
+        r#"Matrix from "cross.json" axes matrix_rows"#,
+    );
+    let transposed = source.replace(
+        "axes matrix_rows, matrix_cols",
+        "axes matrix_cols, matrix_rows",
+    );
+    for src in [source, &square, &transposed] {
+        score(
+            &run(src, (a.0, a.1, "z=0.25"), b, "0.5"),
+            THREE,
+            "compared",
+            "4/3",
+        );
+        score(&run(src, a, b, "0"), THREE, "conflict", "2");
+        score(&run(src, a, b, "-0.5"), THREE, "conflict", "4");
+        for (row, col) in [
+            ((a.0, a.1, b.2), b),
+            (a, (b.0, b.1, a.2)),
+            ((a.0, b.1, a.2), b),
+            (a, (b.0, a.1, b.2)),
+        ] {
+            axis_refusal(&run(src, row, col, "0.5"), THREE);
+        }
+        for file in ["rows.json", "cols.json"] {
+            if src == square && file == "cols.json" {
+                continue;
+            }
+            let wrong = src.replace(
+                &format!(r#""{file}" coordinates (z: epoch.redshift)"#),
+                &format!(r#""{file}" coordinates (z: epoch.scale_factor)"#),
+            );
+            axis_refusal(&run(&wrong, a, b, "0.5"), THREE);
+        }
+    }
+}

@@ -1,5 +1,5 @@
 use super::*;
-use plumb_syntax::ir::{Dim, DimRatVec, ObservableShape, SymbolId};
+use plumb_syntax::ir::{AxesArtifact, Dim, DimRatVec, ObservableShape, SymbolId};
 
 fn parse_unit_spec(units: &Units, text: &str) -> Option<(Dim, UnitScale)> {
     let dim = Dim::from_vec(DimRatVec::from_unit_text(units, text)?);
@@ -7,30 +7,12 @@ fn parse_unit_spec(units: &Units, text: &str) -> Option<(Dim, UnitScale)> {
     Some((dim, scale))
 }
 
-fn axis_units(prog: &ElaboratedProgram, name: &str) -> Run<Vec<(Dim, UnitScale)>> {
-    let Some(LoadedArtifact::Axes(a, _)) = prog.artifacts.get(name) else {
-        return Err(axis_error());
-    };
-    a.items
-        .iter()
-        .map(|row| parse_unit_spec(&prog.resolved.units, &row.unit).ok_or_else(axis_error))
-        .collect()
-}
-
 fn run_row_unit_spec(
     prog: &ElaboratedProgram,
     run: &ObsRun,
-    obs_row: usize,
+    item: &AxesItem,
 ) -> Run<(Dim, UnitScale)> {
     if !run.row_units.is_empty() {
-        let Some(ObservableShape::Vector { axes, .. }) = prog.observable_shapes.get(&run.name)
-        else {
-            return Err(axis_error());
-        };
-        let Some(LoadedArtifact::Axes(a, _)) = prog.artifacts.get(axes) else {
-            return Err(axis_error());
-        };
-        let item = a.items.get(obs_row).ok_or_else(axis_error)?;
         return parse_unit_spec(&prog.resolved.units, &item.unit).ok_or_else(axis_error);
     }
     let unit_text = if run.unit == "Dimensionless" {
@@ -57,28 +39,61 @@ fn inconsistent() -> Halt {
         "inconsistent covariance sources".into(),
     )
 }
-type RowKey<'a> = (Option<&'a SymbolId>, &'a str);
 
-fn axis<'a>(prog: &'a ElaboratedProgram, name: &str) -> Run<Vec<RowKey<'a>>> {
-    let Some(LoadedArtifact::Axes(a, _)) = prog.artifacts.get(name) else {
-        return Err(axis_error());
-    };
-    let release = prog.axes_identity.get(name).map(|id| &id.release);
-    Ok(a.items
-        .iter()
-        .map(|row| (release, row.id.as_str()))
-        .collect())
+struct CrossAxis<'a> {
+    release: Option<&'a SymbolId>,
+    manifest: &'a AxesArtifact,
+    index: BTreeMap<&'a str, usize>,
+    units: Vec<(Dim, UnitScale)>,
 }
 
-fn keys<'a>(prog: &'a ElaboratedProgram, run: &ObsRun) -> Run<Vec<RowKey<'a>>> {
-    let Some(ObservableShape::Vector { axes, .. }) = prog.observable_shapes.get(&run.name) else {
-        return Err(axis_error());
-    };
-    let rows = axis(prog, axes)?;
-    run.selected
-        .iter()
-        .map(|&i| rows.get(i).copied().ok_or_else(axis_error))
-        .collect()
+impl<'a> CrossAxis<'a> {
+    fn new(prog: &'a ElaboratedProgram, name: &str) -> Run<Self> {
+        let Some(LoadedArtifact::Axes(manifest, _)) = prog.artifacts.get(name) else {
+            return Err(axis_error());
+        };
+        let mut index = BTreeMap::new();
+        let mut units = Vec::with_capacity(manifest.items.len());
+        for (i, row) in manifest.items.iter().enumerate() {
+            if index.insert(row.id.as_str(), i).is_some() {
+                return Err(axis_error());
+            }
+            units.push(parse_unit_spec(&prog.resolved.units, &row.unit).ok_or_else(axis_error)?);
+        }
+        Ok(Self {
+            release: prog.axes_identity.get(name).map(|id| &id.release),
+            manifest,
+            index,
+            units,
+        })
+    }
+
+    fn position(
+        &self,
+        prog: &ElaboratedProgram,
+        release: Option<&SymbolId>,
+        item: &AxesItem,
+        unit: &(Dim, UnitScale),
+    ) -> Run<Option<usize>> {
+        let Some(&i) = self
+            .index
+            .get(item.id.as_str())
+            .filter(|_| release == self.release)
+        else {
+            return Ok(None);
+        };
+        if !prog.resolved.same_axis_row(item, &self.manifest.items[i]) || &self.units[i] != unit {
+            return Err(Halt::Blocked(
+                RefusalReason::AxisMismatch,
+                None,
+                format!(
+                    "cross covariance row `{}` differs from the observation in role, object, coordinates or unit",
+                    item.id
+                ),
+            ));
+        }
+        Ok(Some(i))
+    }
 }
 
 pub(super) fn licensed(p: &ResolvedProgram, runs: &[ObsRun]) -> bool {
@@ -140,23 +155,9 @@ pub(super) fn assemble(
                     [ax, bx] => (ax, bx),
                     _ => return Err(axis_error()),
                 };
-                let row_keys = axis(prog, &ax.dotted())?;
-                let col_keys = axis(prog, &bx.dotted())?;
-                let row_specs = axis_units(prog, &ax.dotted())?;
-                let col_specs = axis_units(prog, &bx.dotted())?;
-                let index = |keys: Vec<RowKey<'_>>| -> Run<BTreeMap<_, _>> {
-                    let len = keys.len();
-                    let map: BTreeMap<_, _> = keys
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, (release, id))| ((release.cloned(), id.to_owned()), i))
-                        .collect();
-                    if len != map.len() {
-                        return Err(axis_error());
-                    }
-                    Ok(map)
-                };
-                let (nr, nc) = (row_keys.len(), col_keys.len());
+                let rows = CrossAxis::new(prog, &ax.dotted())?;
+                let cols = CrossAxis::new(prog, &bx.dotted())?;
+                let (nr, nc) = (rows.index.len(), cols.index.len());
                 let cell = |r: usize, s: usize| -> Run<Q> {
                     match prog.artifacts.get(&name) {
                         Some(LoadedArtifact::Matrix(m, _))
@@ -171,43 +172,36 @@ pub(super) fn assemble(
                     }
                 };
                 if let Some(LoadedArtifact::Matrix(m, _)) = prog.artifacts.get(&name)
-                    && (!matches!(prog.artifacts.get(&ax.dotted()), Some(LoadedArtifact::Axes(_,sha)) if Some(sha.as_str()) == m.axis_manifest_sha256.as_deref())
-                        || row_keys != col_keys
-                        || !m
-                            .labels
-                            .iter()
-                            .map(String::as_str)
-                            .eq(row_keys.iter().map(|(_, s)| *s)))
+                    && !m.matches_manifest(prog.artifacts.get(&ax.dotted()))
                 {
                     return Err(axis_error());
                 }
-                if prog.asymmetric_decimals.contains_key(&name) && row_keys == col_keys {
+                if prog.asymmetric_decimals.contains_key(&name)
+                    && rows.release == cols.release
+                    && rows.index == cols.index
+                {
                     return Err(Halt::Blocked(
                         RefusalReason::NonPositiveDefiniteCovariance,
                         None,
                         "asymmetric covariance".into(),
                     ));
                 }
-                let maps = [index(row_keys)?, index(col_keys)?];
                 let mut positions = Vec::new();
-                for (r, off) in [(a, offsets[i]), (b, offsets[j])] {
-                    for (local, (release, id)) in keys(prog, r)?.into_iter().enumerate() {
-                        let k = (release.cloned(), id.to_owned());
-                        let ri = maps[0].get(&k).copied();
-                        let rj = maps[1].get(&k).copied();
-                        if ri.is_some() || rj.is_some() {
-                            let obs_spec = run_row_unit_spec(prog, r, r.selected[local])?;
-                            let unit_ok = ri.is_none_or(|idx| row_specs[idx] == obs_spec)
-                                && rj.is_none_or(|idx| col_specs[idx] == obs_spec);
-                            if !unit_ok {
-                                return Err(Halt::Blocked(
-                                    RefusalReason::AxisMismatch,
-                                    None,
-                                    "cross covariance axis units do not match observable row units"
-                                        .into(),
-                                ));
-                            }
-                        }
+                for (run, off) in [(a, offsets[i]), (b, offsets[j])] {
+                    let Some(ObservableShape::Vector { axes, .. }) =
+                        prog.observable_shapes.get(&run.name)
+                    else {
+                        return Err(axis_error());
+                    };
+                    let Some(LoadedArtifact::Axes(observed, _)) = prog.artifacts.get(axes) else {
+                        return Err(axis_error());
+                    };
+                    let release = prog.axes_identity.get(axes).map(|id| &id.release);
+                    for (local, &source) in run.selected.iter().enumerate() {
+                        let item = observed.items.get(source).ok_or_else(axis_error)?;
+                        let unit = run_row_unit_spec(prog, run, item)?;
+                        let ri = rows.position(prog, release, item, &unit)?;
+                        let rj = cols.position(prog, release, item, &unit)?;
                         positions.push((off + local, ri, rj));
                     }
                 }

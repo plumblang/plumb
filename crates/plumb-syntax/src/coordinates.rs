@@ -151,12 +151,17 @@ impl ResolvedProgram {
             })
     }
 
+    fn same_row_unit(&self, left: &str, right: &str) -> bool {
+        let spec = |text| Some((DimRatVec::from_unit_text(&self.units, text)?, unit_scale(&self.units, text)?));
+        left == right || matches!((spec(left), spec(right)), (Some(a), Some(b)) if a == b)
+    }
+
     /// The module that loaded a manifest determines name resolution, not row identity.
     pub fn same_axis_row(&self, left: &AxesItem, right: &AxesItem) -> bool {
         std::ptr::eq(left, right)
             || (left.id == right.id
                 && left.object == right.object
-                && left.unit == right.unit
+                && self.same_row_unit(&left.unit, &right.unit)
                 && self
                     .axis_item_role(left)
                     .is_ok_and(|role| self.axis_item_role(right) == Ok(role))
