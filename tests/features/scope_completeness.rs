@@ -2890,3 +2890,51 @@ scope frozen {
         }
     }
 }
+
+#[test]
+fn matching_inherited_fixes_use_the_control_witness_in_its_declared_units() {
+    let study = r#"
+role first: m
+role second: m
+measurement a: first = 0 +- 100 m
+measurement b: second = 1000 +- 10 m
+theory common { param z: km in [0 km,2 km] }
+theory model extends common { predict first = z/20 }
+theory control extends common { predict second = z }
+compare extra: b ~ control accept chi2 <= 1 by consistency_graph
+scope frozen { check trial: a accept chi2 <= 1
+    check extra }
+"#;
+    let linked = study.replace(
+        "check extra",
+        "share witness with other } scope other { check extra",
+    );
+    for study in [study, linked.as_str()] {
+        for fix in ["1 km", "1000 m"] {
+            let at = BTreeMap::from([("z".to_owned(), fix.to_owned())]);
+            let report = run_on_slice(study, None, Some(&at));
+            assert_eq!(
+                report.audit_summary.as_ref().unwrap().empirical,
+                EmpiricalResult::Agreement,
+                "{fix}"
+            );
+            assert_eq!(number(&report, "extra", "witness.z"), q_int(1));
+        }
+        let other = BTreeMap::from([("z".to_owned(), "1 m".to_owned())]);
+        let report = run_on_slice(study, None, Some(&other));
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+        let excluded = BTreeMap::from([("z".to_owned(), "1 km".to_owned())]);
+        let conflict = run_on_slice(
+            &study.replace("0 +- 100 m", "0 +- 1 m"),
+            None,
+            Some(&excluded),
+        );
+        assert_eq!(
+            conflict.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+    }
+}

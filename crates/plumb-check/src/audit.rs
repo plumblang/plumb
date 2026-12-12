@@ -1,4 +1,5 @@
 mod contours;
+mod controls;
 
 use super::{ArtifactLookup, DeclaredJudges, Disposition, ElaboratedProgram, Finding};
 use plumb_domain::{
@@ -1988,6 +1989,7 @@ impl Audit<'_> {
                 }
             }
         }
+        self.reconcile_fixes(program, findings, &mut named_inputs);
         let mut block_inputs = CheckInputs::default();
         if !named_inputs.is_empty() {
             for compare in blocks {
