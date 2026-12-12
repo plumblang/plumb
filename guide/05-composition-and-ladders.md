@@ -117,6 +117,49 @@ compare boosted_must_grant_for_itself: signal_fit ~ boosted
 
 Declare `assume regime.standard` inside `boosted` to run the comparison with the inherited prediction and the new `gain`.
 
+### When a calibration depends on the tested range
+
+Suppose a unity-gain amplifier has been calibrated for inputs up to 1 V. The reading below is compatible with the linear prediction at 0.8 V. What happens when we extend the input range to 2 V?
+
+<!-- plumb:check -->
+```plumb
+assumption regime.linear: regime "The amplifier stays linear over the calibrated input range."
+
+role bench.output: V
+
+inference calibrated: bench.output = 0.8 +- 0.1 V {
+  conditioned on linear_response requires regime.linear
+}
+
+theory amplifier {
+  param ceiling in [0, 1] V
+  param input in [0, 2] V
+  where input <= amplifier.ceiling
+}
+
+theory calibrated_range extends amplifier {
+  override def ceiling = 1 V
+  predict bench.output = input
+    assuming regime.linear
+}
+
+theory extended_range extends calibrated_range {
+  override def ceiling = 2 V
+}
+
+compare within_range: calibrated ~ calibrated_range
+  accept chi2 <= 1
+  expect compared
+  by consistency_graph
+
+compare missing_calibration: calibrated ~ extended_range
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.linear
+  by consistency_graph
+```
+
+The formula `output = input` stays the same. The inherited `where` clause now permits inputs above 1 V. Even the qualified name `amplifier.ceiling` reads the value supplied by the selected theory. The second comparison needs evidence for linearity over the wider range or a measurement that can be used without that premise.
+
 ### Reusing a prediction with a different instrument offset
 
 This toy distance-modulus check uses a shared calibration bundle and a reusable offset prediction. The alternate theory still predicts the observed modulus after withdrawing the original reduction's compression premise. The compressed observation requires that premise to be usable.
