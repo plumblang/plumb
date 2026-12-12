@@ -267,3 +267,48 @@ fn rejects_symlinked_source_data_and_destination_even_for_matching_contents() {
         assert!(!dest.join("vendor/decay").exists());
     }
 }
+
+#[test]
+fn libraries_can_name_a_reduction_but_only_supply_their_own_raw_inputs() {
+    let study = tempdir().unwrap();
+    let root = study.path();
+    let module = "vendor/lab/result.plumb";
+    let raw = "count\n2\n";
+    let digest = sha256_hex(raw.as_bytes());
+    let producer = sha256_hex(b"reducer");
+    let source = format!(
+        r#"
+artifact bins: Axes from "vendor/lab/bins.json"
+artifact counts: CSV[Dimensionless] from "vendor/lab/counts.csv" axes bins layout table
+  producer "reduce.py" sha256 "{producer}"
+  input from "vendor/lab/raw.csv" sha256 "{digest}"
+"#
+    );
+    write(root, module, &source);
+    write(
+        root,
+        "vendor/lab/bins.json",
+        r#"{"schema_version":"plumb.axis_manifest/v1","id":"bins","items":[{"id":"a","unit":"Dimensionless","coordinate":"bin=1"}]}"#,
+    );
+    write(root, "vendor/lab/counts.csv", "count\n3\n");
+    for name in ["vendor/lab/raw.csv", "vendor/other/raw.csv"] {
+        write(root, name, raw);
+    }
+    ok(root, &["lock"]);
+    let original = read(root, WORKSPACE_LOCK);
+    for edited in [
+        source.replace("vendor/lab/raw.csv", "vendor/other/raw.csv"),
+        source.replace(
+            "producer \"reduce.py\"",
+            "producer from \"vendor/lab/code.csv\"",
+        ),
+    ] {
+        write(root, module, edited);
+        refuse(
+            root,
+            &["lock", "--review-libraries"],
+            "supply only raw inputs",
+        );
+        assert_eq!(read(root, WORKSPACE_LOCK), original);
+    }
+}
