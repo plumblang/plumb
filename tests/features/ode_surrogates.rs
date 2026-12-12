@@ -8,6 +8,8 @@ use std::fs;
 use std::process::Command;
 use tempfile::tempdir;
 
+mod repeated;
+
 const DECAY: &str = r#"
 def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
 "#;

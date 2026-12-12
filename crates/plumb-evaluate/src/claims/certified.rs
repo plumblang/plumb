@@ -42,6 +42,7 @@ pub(super) type Inputs<'a> = BTreeMap<String, Input<'a>>;
 
 pub(super) enum Input<'a> {
     Bound(Q),
+    RepeatedDifference,
     Surrogate {
         body: &'a Expr,
         coordinates: Vec<(usize, &'a str)>,
@@ -58,6 +59,17 @@ impl Input<'_> {
     ) -> Option<Scalar> {
         let (body, coordinates, args) = match (self, arguments) {
             (Self::Bound(q), Arguments::Reference) => return Some(Scalar::Number(q.clone())),
+            (Self::RepeatedDifference, Arguments::Call([lhs, rhs])) => {
+                // The identity is exact only where both original reads are defined.
+                return Some(Scalar::Call(
+                    Function::CheckDomain,
+                    vec![
+                        expand.expr(&lhs.value, caller, depth)?,
+                        expand.expr(&rhs.value, caller, depth)?,
+                        Scalar::int(0),
+                    ],
+                ));
+            }
             (Self::Surrogate { body, coordinates }, Arguments::Call(args)) => {
                 (body, coordinates, args)
             }
@@ -153,9 +165,10 @@ impl<'a> Checker<'a> {
         if let Some(disposition) = expand.guards.disposition().or_else(|| expand.limit()) {
             return disposition;
         }
-        if let Err(disposition) = lowered {
-            return *disposition;
-        }
+        let measured_difference = match lowered {
+            Ok(difference) => difference,
+            Err(disposition) => return *disposition,
+        };
         for (k, read) in tube.reads.iter().enumerate() {
             measures.insert(format!("read.{k}"), read.clone().into());
         }
@@ -163,12 +176,16 @@ impl<'a> Checker<'a> {
         let mut claim = self.claim.clone();
         claim.goal = Goal::Prop(prop);
         "interval_enclosure".clone_into(&mut claim.method.name.text);
-        Checker {
+        let disposition = Checker {
             certified: Some(&tube.inputs),
             claim: &claim,
             ..*self
         }
-        .run(measures)
+        .run(measures);
+        if measured_difference && let Some(value) = measures.remove("value") {
+            measures.insert("difference".into(), value);
+        }
+        disposition
     }
 }
 
@@ -208,7 +225,7 @@ impl<'a> Tube<'_, 'a> {
         })
     }
 
-    fn prop(&mut self, prop: &mut Prop, binders: &mut Binders) -> Lowering<()> {
+    fn prop(&mut self, prop: &mut Prop, binders: &mut Binders) -> Lowering<bool> {
         match prop {
             Prop::Forall { var, domain, body } => {
                 let range = match domain {
@@ -225,7 +242,11 @@ impl<'a> Tube<'_, 'a> {
                 binders.pop();
                 result
             }
-            Prop::Holds(expr) => self.expr(expr, binders),
+            Prop::Holds(Expr {
+                kind: ExprKind::Chain { first, links },
+                ..
+            }) => self.comparison(first, links, binders),
+            Prop::Holds(expr) => self.expr(expr, binders).map(|_| false),
             _ => Err(Box::new(blocked(
                 RefusalReason::Unsupported,
                 "ode_enclosure takes `forall` boxes around a comparison",
@@ -233,25 +254,90 @@ impl<'a> Tube<'_, 'a> {
         }
     }
 
+    fn state_call<'e>(&self, expr: &'e Expr) -> Option<(CertifiedState<'a>, &'e [Arg])> {
+        let ExprKind::Call { callee, args } = &expr.kind else {
+            return None;
+        };
+        Some((self.program.certified_state(callee)?, args))
+    }
+
+    /// True when the comparison encloses the difference instead of the original left side.
+    fn comparison(
+        &mut self,
+        first: &mut Expr,
+        links: &mut [(CmpOp, Expr)],
+        binders: &Binders,
+    ) -> Lowering<bool> {
+        if let [(_, rhs)] = links {
+            if let Some(difference) = self.difference(first, rhs, binders)? {
+                *first = difference;
+                *rhs = self.bound(&q_zero(), rhs.span);
+                return Ok(true);
+            }
+        } else {
+            self.expr(first, binders)?;
+            for (_, link) in links {
+                self.expr(link, binders)?;
+            }
+        }
+        Ok(false)
+    }
+
+    /// Lower both operands. Only matching offsets on every piece identify one solution value.
+    fn difference(
+        &mut self,
+        lhs: &mut Expr,
+        rhs: &mut Expr,
+        binders: &Binders,
+    ) -> Lowering<Option<Expr>> {
+        let (Some((a, xs)), Some((b, ys))) = (self.state_call(lhs), self.state_call(rhs)) else {
+            self.expr(lhs, binders)?;
+            self.expr(rhs, binders)?;
+            return Ok(None);
+        };
+        let (left, left_ids) = self.read(&a, xs, binders, lhs.span)?;
+        let (right, right_ids) = self.read(&b, ys, binders, rhs.span)?;
+        if left_ids != right_ids {
+            *lhs = left;
+            *rhs = right;
+            return Ok(None);
+        }
+        let name = "@repeated_difference";
+        self.inputs.insert(name.into(), Input::RepeatedDifference);
+        Ok(Some(Expr {
+            kind: ExprKind::Call {
+                callee: Path::named(name, lhs.span),
+                args: [left, right]
+                    .into_iter()
+                    .map(|value| Arg { name: None, value })
+                    .collect(),
+            },
+            span: lhs.span,
+        }))
+    }
+
     fn expr(&mut self, expr: &mut Expr, binders: &Binders) -> Lowering<()> {
-        if let ExprKind::Call { callee, args } = &expr.kind
-            && let Some(read) = self.program.certified_state(callee)
-        {
-            *expr = self.read(&read, args, binders, expr.span)?;
+        if let Some((read, args)) = self.state_call(expr) {
+            *expr = self.read(&read, args, binders, expr.span)?.0;
             return Ok(());
         }
         match &mut expr.kind {
             ExprKind::Unary { operand, .. } => self.expr(operand, binders),
+            ExprKind::Binary {
+                op: BinOp::Sub,
+                lhs,
+                rhs,
+            } => {
+                if let Some(difference) = self.difference(lhs, rhs, binders)? {
+                    *expr = difference;
+                }
+                Ok(())
+            }
             ExprKind::Binary { lhs, rhs, .. } => {
                 self.expr(lhs, binders)?;
                 self.expr(rhs, binders)
             }
-            ExprKind::Chain { first, links } => {
-                self.expr(first, binders)?;
-                links
-                    .iter_mut()
-                    .try_for_each(|(_, link)| self.expr(link, binders))
-            }
+            ExprKind::Chain { first, links } => self.comparison(first, links, binders).map(drop),
             ExprKind::Call { args, .. } => args
                 .iter_mut()
                 .try_for_each(|arg| self.expr(&mut arg.value, binders)),
@@ -338,7 +424,7 @@ impl<'a> Tube<'_, 'a> {
         args: &[Arg],
         binders: &Binders,
         span: Span,
-    ) -> Lowering<Expr> {
+    ) -> Lowering<(Expr, Vec<usize>)> {
         let name = format!("{}.{}", read.premise.name, read.state);
         let [time, params @ ..] = args else {
             return Err(Box::new(blocked(
@@ -394,6 +480,7 @@ impl<'a> Tube<'_, 'a> {
         );
         let local = |text: String| Ident { text, span };
         let mut terms = Vec::new();
+        let mut offsets = Vec::with_capacity(readings.len());
         for reading in &readings {
             let key = ReadKey {
                 premise: &read.premise.name,
@@ -409,7 +496,9 @@ impl<'a> Tube<'_, 'a> {
                     q_canonical(&reading.span.1)
                 ),
             };
-            let offset = self.offset(key, &label, reading, span);
+            let id = self.offset(key, &label, reading, span);
+            offsets.push(id);
+            let offset = self.offsets[id].0.text.clone();
             let callee = format!("@surrogate:{}", self.inputs.len());
             self.inputs.insert(
                 callee.clone(),
@@ -460,7 +549,7 @@ impl<'a> Tube<'_, 'a> {
         for (i, arg) in args.iter().enumerate().rev() {
             value = let_in(local(format!("@arg{i}")), arg.value.clone(), value);
         }
-        Ok(value)
+        Ok((value, offsets))
     }
 
     /// The offset bounding one read on one piece; equal reads share it.
@@ -470,7 +559,7 @@ impl<'a> Tube<'_, 'a> {
         label: &str,
         reading: &Reading<'_>,
         span: Span,
-    ) -> String {
+    ) -> usize {
         let next = self.offsets.len();
         let state = key.state;
         let k = *self.keys.entry(key).or_insert(next);
@@ -493,7 +582,7 @@ impl<'a> Tube<'_, 'a> {
                 bound,
             ));
         }
-        self.offsets[k].0.text.clone()
+        k
     }
 
     fn caller(&self, binders: &Binders) -> Scope<'a> {
