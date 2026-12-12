@@ -368,3 +368,41 @@ scope frozen { LEFT
         }
     }
 }
+
+#[test]
+fn requiring_the_same_named_block_in_two_scopes_preserves_the_control_witness() {
+    let study = r#"
+role cyan
+role amber
+measurement loose: cyan = 0 +- 1
+measurement tight: amber = 6 +- 1
+theory family { param alpha in [-10,10] }
+theory model extends family { predict cyan = alpha/20 }
+theory polar extends family { predict amber = alpha }
+compare sky: loose ~ model accept chi2 <= 1 by consistency_graph
+compare cal: tight ~ polar accept chi2 <= 1 by consistency_graph
+scope frozen { check sky share witness with companion }
+scope companion { COPY check cal }
+"#;
+    for copy in ["", "check sky"] {
+        let source = study.replace("COPY", copy);
+        let good = run(&source);
+        assert_eq!(
+            good.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        let witness = &good.findings["frozen::shared_witness"].measures;
+        assert_eq!(witness["witness.alpha"].as_str(), Some("6"));
+        assert_eq!(witness["joint.blocks"].as_str(), Some("sky"));
+        let incompatible = run(&source.replace("alpha/20", "alpha"));
+        assert_ne!(
+            incompatible.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        let separate_cut = source.replace("scope frozen {", "compare strict: loose ~ model accept chi2 <= 0 by consistency_graph\nscope frozen { check strict ");
+        assert_ne!(
+            run(&separate_cut).audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+    }
+}

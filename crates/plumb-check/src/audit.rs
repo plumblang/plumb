@@ -1982,6 +1982,7 @@ impl Audit<'_> {
             }
         };
         let mut blocks = Vec::new();
+        let mut block_ids = BTreeSet::new();
         let mut named_inputs = BTreeMap::new();
         for &name in &scopes {
             let scope = &p.scopes[name];
@@ -1990,6 +1991,9 @@ impl Audit<'_> {
                     continue;
                 };
                 if is_block(&entry.node, &id) {
+                    if !block_ids.insert(id.clone()) {
+                        continue;
+                    }
                     let cmp = block(p, routed, &id);
                     if cmp.method.name.text != "exclusion_contour"
                         || findings[&id].disposition.class_key() != "compared"
