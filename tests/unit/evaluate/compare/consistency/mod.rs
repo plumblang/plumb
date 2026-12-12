@@ -178,6 +178,14 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
 
         for (body, deferred, varies) in [
             ("theta / (1 + area)", false, true),
+            ("sqrt(2) / (2 + theta + area)", false, true),
+            ("theta / (1 + theta + root)", false, true),
+            (
+                "sqrt(2) / (3 + certified_root(u in range(-1,1), u-theta/2)
+                             - certified_root(v in range(-1,1), v-theta/2))",
+                true,
+                false,
+            ),
             ("theta + area", false, true),
             ("area - theta", false, true),
             ("theta * area", true, true),

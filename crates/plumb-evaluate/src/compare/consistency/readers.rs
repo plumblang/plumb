@@ -715,6 +715,7 @@ impl Slice {
                     .clone()
             });
             let support = axes(body);
+            let expanded = || prediction.bridge_dependencies(plan, body, &fallback, &inputs, None);
             // Algebraic cancellation proves equality only where the original row is defined.
             if candidates.is_disjoint(&support) && certified.is_some() {
                 continue;
@@ -727,9 +728,12 @@ impl Slice {
                 Some(iv) if iv.is_point() => continue,
                 None if defer_numerics
                     && (!candidates.is_subset(&support)
-                        || !prediction.wide_operand(body, range, |term| {
-                            axes(term).is_disjoint(&candidates)
-                        })) =>
+                        || !prediction.wide_operand(
+                            body,
+                            range,
+                            |term| axes(term).is_disjoint(&candidates),
+                            || certified.is_none() && expanded().is_none(),
+                        )) =>
                 {
                     reads.deferred = true;
                     continue;
@@ -782,8 +786,7 @@ impl Slice {
             }
             if deterministic
                 && !candidates.is_empty()
-                && let Some(names) =
-                    prediction.bridge_dependencies(plan, body, &fallback, &inputs, None)
+                && let Some(names) = expanded()
             {
                 let support = self.axes(&names);
                 candidates.retain(|i| support.contains(i));
@@ -838,6 +841,7 @@ impl Row<'_> {
         body: &Expr,
         globals: &Env<V>,
         mut independent: impl FnMut(&Expr) -> bool,
+        unreduced_quotient: impl FnOnce() -> bool,
     ) -> bool {
         let ExprKind::Binary { op, lhs, rhs } = &body.kind else {
             return false;
@@ -850,7 +854,9 @@ impl Row<'_> {
             BinOp::Add | BinOp::Sub => {
                 wide(lhs) && independent(rhs) || wide(rhs) && independent(lhs)
             }
-            BinOp::Div => wide(lhs) && independent(rhs),
+            // A wide numerator gives a non-point quotient or a failed enclosure.
+            // Without further cancellation both leave the same possible readers.
+            BinOp::Div => wide(lhs) && (independent(rhs) || unreduced_quotient()),
             _ => false,
         }
     }
