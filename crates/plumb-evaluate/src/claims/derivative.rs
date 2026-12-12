@@ -56,7 +56,7 @@ fn expand_expr<'p>(
     expr: &Expr,
     purpose: Expansion,
 ) -> Result<Scalar, Option<(bool, String)>> {
-    let expand = expression_expander(program, typed_tables, artifacts, candidate_only);
+    let expand = expression_expander(program, typed_tables, artifacts, purpose);
     let value = if scope.captured_lets.is_empty() {
         expand.scalar(expr, scope)
     } else {
@@ -75,7 +75,7 @@ fn expression_expander<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
-    candidate_only: bool,
+    purpose: Expansion,
 ) -> Expand<'p> {
     Expand {
         typed_tables,
@@ -107,7 +107,7 @@ pub(crate) fn stationary_centres(
     operands: &BTreeSet<String>,
     held: &BTreeSet<String>,
 ) -> Option<()> {
-    let expand = expression_expander(p, None, None, false);
+    let expand = expression_expander(p, None, None, Expansion::Calculus);
     let mut formal = Symbols::new();
     let mut at_centre = Symbols::new();
     let mut variables = BTreeMap::new();
