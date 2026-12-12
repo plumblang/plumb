@@ -241,7 +241,7 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--obligation <O>] [--locked]` | Group the assumptions a result rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [--obligation <O>]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
-| `plumb diff <old.json> <new.json> [--json]` | Inspect scientific changes, provenance, packaging and comparison refusals. Use `compare` for the full comparability check. |
+| `plumb diff <old.json> <new.json> [--json]` | Inspect scientific changes, study policy, provenance, packaging and comparison refusals. Use `compare` for the full comparability check. |
 | `plumb replay <receipt.json> [--target <file.plumb>] [--json]` | Reproduce a `--locked` check or audit offline with the same executable and pinned inputs. A reproduced conflict also exits with 0. See `plumb doc replay` for required files and limitations. |
 | `plumb fmt <file.plumb>` | Format a file in place. |
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |

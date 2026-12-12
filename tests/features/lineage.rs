@@ -63,6 +63,8 @@ fn audit(prediction: i32, with_study: bool) -> Receipt {
     build_receipt(
         ReceiptMetadata {
             predecessor_attempt_id: None,
+            audit: None,
+            workspace_lock_sha256: None,
             target: "trial.plumb".into(),
             std_lock_sha256: "a".repeat(64),
             inputs_sha256: sha256_hex(source.as_bytes()),

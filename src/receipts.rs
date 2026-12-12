@@ -30,6 +30,7 @@ pub(super) fn diff(json: bool, args: Diff, out: &mut Out) -> Result<(), CliError
 
 fn show_diff(diff: &ReceiptDiff) {
     show_changes("Scientific changes", &diff.scientific);
+    show_changes("Study policy", &diff.policy);
     show_changes("Provenance", &diff.provenance);
     show_changes("Packaging, time and cache", &diff.packaging);
     if !diff.comparison_refusals.is_empty() {
@@ -102,6 +103,8 @@ pub(super) fn replay(json: bool, args: Replay, out: &mut Out) -> Result<(), CliE
                     result.expected_body_sha256, result.actual_body_sha256
                 );
                 show_changes("Scientific changes", &result.scientific);
+                show_changes("Study policy", &result.policy);
+                show_changes("Provenance", &result.provenance);
             }
         }
     }

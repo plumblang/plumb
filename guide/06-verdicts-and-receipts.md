@@ -506,7 +506,9 @@ the author.
 `scientific` shows changes to the status, tested domain, assumptions,
 observations and lineage, measures, coverage, conflict evidence, refusals
 and open goals. A conflict can persist while its witness changes.
-`provenance` tracks identities such as the executable, inputs and locks.
+`policy` reports changes to complexity and study admission separately.
+`provenance` tracks identities such as the executable, inputs, locks and
+external data reductions.
 `packaging` covers the target path, parent, time and cache hits. Each change
 gives an `area`, a JSON Pointer `path` and the `old` and `new` values where
 present. `same_body` includes the compiled program's identity.
@@ -628,7 +630,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--obligation <name>] [--locked]` | Group the assumptions a module, audit or obligation rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [--obligation <name>]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
-| `plumb diff <old.json> <new.json>` | Describe scientific, provenance and packaging changes. |
+| `plumb diff <old.json> <new.json>` | Describe changes to evidence, study policy, provenance and packaging. |
 | `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
 | `plumb list <units \| roles \| modules \| scopes \| checkers> [--filter <q>]` | List entries, optionally filtering by substring. |

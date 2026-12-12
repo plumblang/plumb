@@ -92,6 +92,38 @@ fn change<'a>(diff: &'a Value, path: &str) -> &'a Value {
 }
 
 #[test]
+fn pricing_and_study_limits_are_separate_from_changes_to_observational_evidence() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("model.plumb"), CASES).unwrap();
+    lock_dir(root).unwrap();
+    let original: plumb::domain::Receipt = serde_json::from_value(case(root, "null")).unwrap();
+    let mut repriced = original.clone();
+    let summary = repriced.body.audit_summary.as_mut().unwrap();
+    summary.complexity.price += 1;
+    summary.study_admission =
+        plumb::domain::StudyAdmission::assess(vec![plumb::domain::StudyLimit {
+            scope: "std.gravity.cassini".into(),
+            metric: plumb::domain::LimitMetric::Price,
+            maximum: 0,
+            actual: summary.complexity.price,
+        }]);
+    let diff = plumb::evaluate::diff::diff_receipts(&original, &repriced).unwrap();
+    assert!(!diff.same_body);
+    assert!(diff.scientific.is_empty());
+    assert!(
+        diff.policy
+            .iter()
+            .any(|c| c.path == "/body/audit_summary/complexity/price")
+    );
+    assert!(
+        diff.policy
+            .iter()
+            .any(|c| c.path == "/body/audit_summary/study_admission/status")
+    );
+}
+
+#[test]
 fn diff_finds_changed_conflict_evidence_even_with_an_unchanged_status() {
     let dir = tempdir().unwrap();
     let root = dir.path();
@@ -116,7 +148,7 @@ fn diff_finds_changed_conflict_evidence_even_with_an_unchanged_status() {
         "contradicted"
     );
     assert_eq!(
-        change(&diff, "/body/audit_summary/fixed_parameters/offset")["area"],
+        change(&diff, "/body/audit_summary/tested_domain/fixed/offset")["area"],
         "domain"
     );
     assert_eq!(change(&diff, "/body/coverage/counts/conflict")["new"], 1);
@@ -130,7 +162,11 @@ fn diff_finds_changed_conflict_evidence_even_with_an_unchanged_status() {
     assert_eq!(diff, run(root, &["diff", "null", "excluded"]));
 
     let changed = run(root, &["diff", "excluded", "further"]);
-    for suffix in ["disposition/outcome/witness", "measures/chi2_min.lo"] {
+    for suffix in [
+        "disposition/outcome/witness",
+        "measures/chi2_min/lo",
+        "measures/chi2_min/hi",
+    ] {
         let path = format!("/body/findings/std.gravity.cassini::cassini/{suffix}");
         let delta = change(&changed, &path);
         assert_eq!(delta.get("old"), conflict.pointer(&path));
@@ -216,7 +252,7 @@ fn diff_keeps_attempt_noise_out_of_science_and_refuses_malformed_evidence() {
     fs::write(&second, altered.to_string()).unwrap();
     let diff = run(root, &["diff", "first", "second.json"]);
     assert_eq!(diff["same_body"], true);
-    for group in ["scientific", "provenance", "comparison_refusals"] {
+    for group in ["scientific", "policy", "provenance", "comparison_refusals"] {
         assert_eq!(diff[group], json!([]));
     }
     assert_eq!(diff["packaging"].as_array().unwrap().len(), 2);

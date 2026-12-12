@@ -40,6 +40,8 @@ pub struct ReplayResult {
     pub expected_body_sha256: String,
     pub actual_body_sha256: String,
     pub scientific: Vec<Change>,
+    pub policy: Vec<Change>,
+    pub provenance: Vec<Change>,
 }
 
 fn require_match(field: &str, recorded: &str, actual: &str) -> Result<(), RunnerError> {
@@ -249,13 +251,16 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
     )?
     .receipt;
     let actual = &replayed.envelope;
-    let (status, scientific) =
+    let (status, scientific, policy, provenance) =
         if archived.body_sha256 == actual.body_sha256 && receipt.body == replayed.body {
-            (ReplayStatus::Reproduced, Vec::new())
+            (ReplayStatus::Reproduced, Vec::new(), Vec::new(), Vec::new())
         } else {
+            let diff = diff_receipts(&receipt, &replayed)?;
             (
                 ReplayStatus::Mismatch,
-                diff_receipts(&receipt, &replayed)?.scientific,
+                diff.scientific,
+                diff.policy,
+                diff.provenance,
             )
         };
     Ok(ReplayResult {
@@ -272,5 +277,7 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
         expected_body_sha256: archived.body_sha256.clone(),
         actual_body_sha256: actual.body_sha256.clone(),
         scientific,
+        policy,
+        provenance,
     })
 }
