@@ -14,7 +14,7 @@ use crate::ir::{
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
     ObservableShape, ResolvedArtifact, ResolvedBridge, ResolvedCompare, ResolvedObservable,
     ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, Units,
-    axis_label_mismatch, symbol_id, type_arg_dim, unit_dim,
+    axis_label_mismatch, stated_ode, symbol_id, type_arg_dim, unit_dim,
 };
 use crate::parser::{
     dump_binding, dump_coordinates, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text,
@@ -1721,6 +1721,7 @@ fn shape_of(units: &Units, ty: &Type) -> Option<ObservableShape> {
 #[derive(Debug, Clone)]
 enum Bind {
     Val(Dim),
+    BareZero,
     Coordinate(coordinates::Identity, Dim),
     Named(SignatureType),
     Row(String),
@@ -1744,6 +1745,7 @@ fn matrix_element_dim(units: &Units, ty: &Type) -> Option<Dim> {
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
         Bind::Val(dim) | Bind::Coordinate(_, dim) => dim.clone(),
+        Bind::BareZero => Dim::dimensionless(),
         Bind::Named(_) | Bind::Row(_) => Dim::Any,
     }
 }
@@ -1960,6 +1962,10 @@ fn const_frac(expr: &Expr) -> Option<Frac> {
     Frac::try_new(n, d)
 }
 
+fn bare_zero(expr: &Expr) -> bool {
+    matches!(const_rat(expr), Some((0, _)))
+}
+
 #[derive(Debug, Clone, Default)]
 struct Scope<'p> {
     theory: Option<&'p ResolvedTheory>,
@@ -2057,6 +2063,17 @@ struct CoordinateRow<'p> {
     unit: Dim,
     coordinates: &'p BTreeMap<&'p str, Dim>,
     matched_column: Option<&'p str>,
+}
+
+#[derive(Default)]
+struct OdeChecks {
+    signatures: BTreeMap<Span, OdeDimensions>,
+    zero_aliases: BTreeSet<Span>,
+}
+
+struct OdeDimensions {
+    inputs: Vec<(String, Dim)>,
+    states: BTreeMap<String, Dim>,
 }
 
 pub fn coordinate_binding_dimensions<'p>(
@@ -2177,7 +2194,9 @@ struct Typer<'p, 'm> {
     memo: &'m mut DefDimensions,
     result_types: BTreeMap<(Option<&'p str>, Span), SignatureType>,
     active: BTreeSet<(String, String)>,
-    /// The certified-state reads in an `ode_enclosure` claim's goal; `None` elsewhere.
+    /// Present while checking ODE premises and claims in their own definition cache.
+    ode_checks: Option<OdeChecks>,
+    /// Number of reads in an enclosure proposition, or `None` where reads are forbidden.
     certified_reads: Option<usize>,
     diags: Vec<Diagnostic>,
 }
@@ -2206,6 +2225,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             memo,
             result_types: BTreeMap::new(),
             active: BTreeSet::new(),
+            ode_checks: None,
             certified_reads: None,
             diags: Vec::new(),
         }
@@ -2341,10 +2361,39 @@ impl<'p, 'm> Typer<'p, 'm> {
             .map_or(Dim::Any, |shape| shape.dim().clone())
     }
 
+    // A unitless exact zero can take a contextual unit. An explicit `0 kg` still has mass.
+    fn ode_zero(&self, expr: &Expr) -> bool {
+        self.ode_checks
+            .as_ref()
+            .is_some_and(|ode| ode.zero_aliases.contains(&expr.span) || bare_zero(expr))
+    }
+
+    fn zero_alias(&self, expr: &Expr, scope: &Scope<'p>) -> bool {
+        match &expr.kind {
+            ExprKind::Name(path) => {
+                if !path.declaration
+                    && let [id] = path.segments.as_slice()
+                    && let Some(local) = scope.local(&id.text)
+                {
+                    return matches!(local, Bind::BareZero);
+                }
+                matches!(self.callee(path, scope), Callee::Def(_, def)
+                    if def.params.is_empty() && def.ty.is_none() && self.ode_zero(&def.body))
+            }
+            ExprKind::Let { body, .. } => self.ode_zero(body),
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => self.ode_zero(operand),
+            ExprKind::If { yes, no, .. } => self.ode_zero(yes) && self.ode_zero(no),
+            _ => false,
+        }
+    }
+
     fn expect_dim(&mut self, expr: &Expr, want: &Dim, scope: &mut Scope<'p>, what: &str) {
         let before = self.diags.len();
         let got = self.infer(expr, scope);
-        if self.diags.len() == before && !got.compatible(want) {
+        if self.diags.len() == before && !got.compatible(want) && !self.ode_zero(expr) {
             self.dim_error(
                 expr.span,
                 format!(
@@ -2551,7 +2600,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             .as_ref()
             .map(|ty| bind_value(&type_bind(&self.p.units, ty)));
         if self.active.len() >= 128 || !self.active.insert(key.clone()) {
-            return if self.require_scalar {
+            return if self.require_scalar || self.ode_checks.is_some() {
                 Dim::Any
             } else {
                 declared.unwrap_or(Dim::Any)
@@ -2626,7 +2675,10 @@ impl<'p, 'm> Typer<'p, 'm> {
                     return bind_value(&type_bind(&self.p.units, &nuis.ty));
                 }
                 if let Some(convention) = p.conventions.get(name) {
-                    if self.require_scalar || self.coordinate_row.is_some() {
+                    if self.require_scalar
+                        || self.coordinate_row.is_some()
+                        || self.ode_checks.is_some()
+                    {
                         let key = ("@convention".to_owned(), name.to_owned());
                         if let Some(known) = self.memo.get(&key) {
                             return known.clone();
@@ -2635,7 +2687,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                             return Dim::Any;
                         }
                         let mut scope = Scope::default();
-                        let dim = if self.coordinate_row.is_some() {
+                        let dim = if self.coordinate_row.is_some() || self.ode_checks.is_some() {
                             let declared = bind_value(&type_bind(&self.p.units, &convention.ty));
                             self.expect_dim(&convention.value, &declared, &mut scope, name);
                             declared
@@ -3083,7 +3135,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             return self.role_reference(role, Some((args, dims)));
         }
         if let Some(read) = self.p.certified_state(callee) {
-            self.infer_args(args, scope);
+            let actual = self.infer_args(args, scope);
             match &mut self.certified_reads {
                 None => self.diags.push(error(
                     Code::MethodGoalMismatch,
@@ -3116,8 +3168,36 @@ impl<'p, 'm> Typer<'p, 'm> {
                         }
                     ),
                 );
+                return Dim::Any;
             }
-            return Dim::Any;
+            let Some(signature) = self
+                .ode_checks
+                .as_ref()
+                .and_then(|ode| ode.signatures.get(&read.ode.var.span))
+            else {
+                // A read outside an enclosure goal is already a method error.
+                return Dim::Any;
+            };
+            for (i, ((arg, got), (name, want))) in
+                args.iter().zip(actual).zip(&signature.inputs).enumerate()
+            {
+                if !got.compatible(want) && !self.ode_zero(&arg.value) {
+                    self.diags.push(error(
+                        Code::DimensionMismatch,
+                        arg.value.span,
+                        format!(
+                            "argument {} (`{}`) of `{}` requires dimension {}, but the value has dimension {}",
+                            i + 1, name, callee.dotted(), dim_text(want), dim_text(&got)
+                        ),
+                        "pass the independent variable first, then the parameters in declaration order, with their declared units",
+                    ));
+                }
+            }
+            return signature
+                .states
+                .get(read.state)
+                .cloned()
+                .unwrap_or(Dim::Any);
         }
         match self.callee(callee, scope) {
             Callee::Function(ret) => {
@@ -3329,22 +3409,24 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                     acc = Some(match acc {
                         None => dim,
-                        Some(prev) => match prev.unify_additive(&dim) {
-                            Some(next) => next,
-                            None => {
-                                if self.diags.len() == before {
-                                    self.dim_error(
-                                        arg.value.span,
-                                        format!(
-                                            "`{name}` mixes {} with {}",
-                                            dim_text(&prev),
-                                            dim_text(&dim)
-                                        ),
-                                    );
+                        Some(prev) => {
+                            match self.additive_dim(&args[0].value, &prev, &arg.value, &dim) {
+                                Some(next) => next,
+                                None => {
+                                    if self.diags.len() == before {
+                                        self.dim_error(
+                                            arg.value.span,
+                                            format!(
+                                                "`{name}` mixes {} with {}",
+                                                dim_text(&prev),
+                                                dim_text(&dim)
+                                            ),
+                                        );
+                                    }
+                                    prev
                                 }
-                                prev
                             }
-                        },
+                        }
                     });
                 }
                 acc.unwrap_or(Dim::Any)
@@ -3429,10 +3511,34 @@ impl<'p, 'm> Typer<'p, 'm> {
         yd
     }
 
+    fn infinite_endpoint(&mut self, bound: &Expr, scope: &Scope<'p>) -> bool {
+        let bare = match &bound.kind {
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => operand,
+            _ => bound,
+        };
+        matches!(&bare.kind, ExprKind::Name(path)
+            if path.builtin_ref() == Some("inf")
+                && scope.local("inf").is_none()
+                && matches!(self.lookup_value(path, scope), Dim::Any))
+    }
+
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>, strict: bool) -> Dim {
         let span = lo.span.merge(hi.span);
-        let lo_dim = self.infer(lo, scope);
-        let hi_dim = self.infer(hi, scope);
+        // An infinite endpoint has no unit of its own. The ODE checker refuses unbounded boxes.
+        let mut endpoint = |e| {
+            if self.ode_checks.is_some() && self.infinite_endpoint(e, scope) {
+                None
+            } else {
+                Some(self.infer(e, scope))
+            }
+        };
+        let (lo_dim, hi_dim) = match (endpoint(lo), endpoint(hi)) {
+            (None, None) => return Dim::dimensionless(),
+            (lo, hi) => (lo.unwrap_or(Dim::Any), hi.unwrap_or(Dim::Any)),
+        };
         if lo_dim.is_array() || hi_dim.is_array() {
             self.expression_error(
                 span,
@@ -3442,8 +3548,14 @@ impl<'p, 'm> Typer<'p, 'm> {
             return Dim::Any;
         }
         // Only zero has the same value in every unit of a guarded scalar input.
-        let may_inherit_unit = |endpoint| !strict || matches!(const_rat(endpoint), Some((0, _)));
-        match lo_dim.unify_additive(&hi_dim) {
+        let may_inherit_unit = |endpoint| {
+            if self.ode_checks.is_some() {
+                self.ode_zero(endpoint)
+            } else {
+                !strict || bare_zero(endpoint)
+            }
+        };
+        let dim = match lo_dim.unify_additive(&hi_dim) {
             Some(dim) => dim,
             None if is_known_dimensionless(&lo_dim) && may_inherit_unit(lo) => hi_dim,
             None if is_known_dimensionless(&hi_dim) && may_inherit_unit(hi) => lo_dim,
@@ -3456,12 +3568,17 @@ impl<'p, 'm> Typer<'p, 'm> {
                         dim_text(&hi_dim)
                     ),
                 );
-                Dim::Any
+                return Dim::Any;
             }
+        };
+        if self.ode_checks.is_some() {
+            self.check_ode_dimension(span, &dim, true);
         }
+        dim
     }
 
     fn infer(&mut self, expr: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let before = self.diags.len();
         let dim = match &expr.kind {
             ExprKind::Number(_) => Dim::dimensionless(),
             ExprKind::Quantity { unit, .. } => unit_dim(&self.p.units, unit),
@@ -3486,6 +3603,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, scope),
             ExprKind::Chain { first, links } => {
                 let mut prev = self.infer(first, scope);
+                let mut zero = self.ode_zero(first);
                 if prev.is_array() {
                     self.expression_error(
                         first.span,
@@ -3496,6 +3614,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                 for (_, link) in links {
                     let before = self.diags.len();
                     let next = self.infer(link, scope);
+                    if self.ode_zero(link) {
+                        continue;
+                    }
                     if self.diags.len() == before {
                         if next.is_array() {
                             self.expression_error(
@@ -3503,7 +3624,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                                 "comparisons require scalar operands".into(),
                                 "select an element or compute a scalar such as a dot product",
                             );
-                        } else if !prev.is_array() && !prev.compatible(&next) {
+                        } else if !zero && !prev.is_array() && !prev.compatible(&next) {
                             self.dim_error(
                                 link.span,
                                 format!(
@@ -3515,6 +3636,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                         }
                     }
                     prev = next;
+                    zero = false;
                 }
                 Dim::dimensionless()
             }
@@ -3575,7 +3697,38 @@ impl<'p, 'm> Typer<'p, 'm> {
         {
             self.dim_error(expr.span, "expected a known scalar dimension".into());
         }
+        if self.ode_checks.is_some() && self.diags.len() == before {
+            // Powers of the same symbol can cancel locally. Across bindings two symbols
+            // with the same spelling need not denote the same exponent.
+            let crosses_scope = matches!(
+                expr.kind,
+                ExprKind::Name(_)
+                    | ExprKind::Call { .. }
+                    | ExprKind::Let { .. }
+                    | ExprKind::Fold { .. }
+                    | ExprKind::Lookup { .. }
+            );
+            self.check_ode_dimension(expr.span, &dim, crosses_scope);
+            if is_known_dimensionless(&dim)
+                && self.zero_alias(expr, scope)
+                && let Some(checks) = &mut self.ode_checks
+            {
+                checks.zero_aliases.insert(expr.span);
+            }
+        }
         dim
+    }
+
+    fn check_ode_dimension(&mut self, span: Span, dim: &Dim, crosses_scope: bool) {
+        match dim {
+            Dim::Any => self.dim_error(span, "expected a known scalar dimension".into()),
+            Dim::Array { element, .. } => self.check_ode_dimension(span, element, crosses_scope),
+            Dim::Known { sym, .. } if crosses_scope && !sym.is_empty() => self.dim_error(
+                span,
+                "an ODE quantity's dimension cannot depend on a local exponent".into(),
+            ),
+            Dim::Known { .. } => {}
+        }
     }
 
     fn array_dim(&mut self, items: &[Expr], span: Span, scope: &mut Scope<'p>) -> Dim {
@@ -3644,18 +3797,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         if matches!(op.as_str(), "sum" | "prod") {
             let bind = if let Some((lo, hi)) = over.positional_range() {
                 for (bound, label) in [(lo, "range lower bound"), (hi, "range upper bound")] {
-                    let bare = match &bound.kind {
-                        ExprKind::Unary {
-                            op: UnOp::Neg,
-                            operand,
-                        } => &**operand,
-                        _ => bound,
-                    };
-                    let is_infinity = matches!(&bare.kind, ExprKind::Name(path)
-                        if path.builtin_ref() == Some("inf")
-                            && scope.local("inf").is_none()
-                            && matches!(self.lookup_value(path, scope), Dim::Any));
-                    if !is_infinity {
+                    if !self.infinite_endpoint(bound, scope) {
                         self.expect_integer_coordinate(bound, scope, label);
                     }
                 }
@@ -3904,7 +4046,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
     fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
         let dim = self.infer(value, scope);
-        let bind = if let Some(bind) = coordinates::alias(value, scope, &dim) {
+        let bind = if self.ode_zero(value) {
+            Bind::BareZero
+        } else if let Some(bind) = coordinates::alias(value, scope, &dim) {
             bind
         } else if matches!(dim, Dim::Any) {
             self.expr_result_type(value, scope.clone(), 0)
@@ -3937,7 +4081,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         let b = self.infer(no, scope);
         if !matches!(a, Dim::Any)
             && !matches!(b, Dim::Any)
-            && let Some(d) = a.unify_additive(&b)
+            && let Some(d) = self.additive_dim(yes, &a, no, &b)
             && is_numeric_cell(yes)
             && is_numeric_cell(no)
         {
@@ -3949,6 +4093,18 @@ impl<'p, 'm> Typer<'p, 'm> {
             );
             Dim::Any
         }
+    }
+
+    fn additive_dim(&self, lhs: &Expr, l: &Dim, rhs: &Expr, r: &Dim) -> Option<Dim> {
+        l.unify_additive(r).or_else(|| {
+            if !r.is_array() && self.ode_zero(lhs) {
+                Some(r.clone())
+            } else if !l.is_array() && self.ode_zero(rhs) {
+                Some(l.clone())
+            } else {
+                None
+            }
+        })
     }
 
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, scope: &mut Scope<'p>) -> Dim {
@@ -3977,7 +4133,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             return Dim::Any;
         }
         match op {
-            BinOp::Add | BinOp::Sub => match l.unify_additive(&r) {
+            BinOp::Add | BinOp::Sub => match self.additive_dim(lhs, &l, rhs, &r) {
                 Some(dim) => dim,
                 None => {
                     if self.diags.len() == before {
@@ -4031,7 +4187,12 @@ impl<'p, 'm> Typer<'p, 'm> {
             Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
                 let bind = match domain {
                     Domain::Interval { lo, hi, .. } => {
-                        Bind::Val(self.range_dim(lo, hi, scope, self.require_scalar))
+                        let dim = self.range_dim(lo, hi, scope, self.require_scalar);
+                        if self.ode_zero(lo) && self.ode_zero(hi) {
+                            Bind::BareZero
+                        } else {
+                            Bind::Val(dim)
+                        }
                     }
                     Domain::Family(table) => Bind::Row(table.dotted()),
                 };
@@ -4096,21 +4257,22 @@ impl<'p, 'm> Typer<'p, 'm> {
             return;
         };
         let time = self.range_dim(lo, hi, scope, self.require_scalar);
-        let states: Vec<Dim> = ode
-            .equations
-            .iter()
-            .map(|eq| self.infer(&eq.initial, scope))
-            .collect();
-        let dim_of = |name: &str| {
-            ode.equations
-                .iter()
-                .position(|eq| eq.state.text == name)
-                .map(|i| states[i].clone())
-        };
-        for (eq, dim) in ode.equations.iter().zip(&states) {
+        let mut states = BTreeMap::new();
+        for eq in &ode.equations {
+            let before = self.diags.len();
+            let dim = self.ode_state_dim(ode, eq, &time, scope);
+            if dim.is_array() {
+                self.dim_error(eq.initial.span, "an ODE state must be scalar".into());
+            } else if self.ode_checks.is_some() && self.diags.len() == before {
+                self.check_ode_dimension(eq.initial.span, &dim, true);
+                self.check_ode_dimension(eq.rhs.span, &dim.div_dim(&time), true);
+            }
+            states.insert(eq.state.text.clone(), dim);
+        }
+        for eq in &ode.equations {
             if let Some(within) = &eq.within {
                 let what = format!("the initial tolerance for `{}`", eq.state.text);
-                self.expect_dim(within, dim, scope, &what);
+                self.expect_dim(within, &states[&eq.state.text], scope, &what);
             }
         }
         for on in ode.pieces.iter().filter_map(|piece| piece.on.as_ref()) {
@@ -4119,38 +4281,43 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         scope.push(&ode.var.text, Bind::Val(time.clone()));
         for surrogate in ode.pieces.iter().flat_map(|piece| &piece.surrogates) {
-            if let Some(dim) = dim_of(&surrogate.state.text) {
+            if let Some(dim) = states.get(&surrogate.state.text) {
                 let what = format!("the surrogate for `{}`", surrogate.state.text);
-                self.expect_dim(&surrogate.value, &dim, scope, &what);
+                self.expect_dim(&surrogate.value, dim, scope, &what);
             }
         }
-        for (eq, dim) in ode.equations.iter().zip(&states) {
-            scope.push(&eq.state.text, Bind::Val(dim.clone()));
+        for (name, dim) in &states {
+            scope.push(name, Bind::Val(dim.clone()));
         }
-        for (eq, dim) in ode.equations.iter().zip(&states) {
+        for eq in &ode.equations {
             let what = format!("the rate of `{}`", eq.state.text);
-            self.expect_dim(&eq.rhs, &dim.div_dim(&time), scope, &what);
+            self.expect_dim(
+                &eq.rhs,
+                &states[&eq.state.text].div_dim(&time),
+                scope,
+                &what,
+            );
         }
-        for _ in &ode.equations {
+        for _ in &states {
             scope.pop();
         }
         scope.pop();
         for piece in &ode.pieces {
             for surrogate in &piece.surrogates {
                 if let (Some(bounds), Some(dim)) =
-                    (&surrogate.bounds, dim_of(&surrogate.state.text))
+                    (&surrogate.bounds, states.get(&surrogate.state.text))
                 {
-                    self.ode_bounds(bounds, &dim, &time, scope, &surrogate.state.text);
+                    self.ode_bounds(bounds, dim, &time, scope, &surrogate.state.text);
                 }
             }
             let Some(bounds) = &piece.bounds else {
                 continue;
             };
-            let shared: Vec<(&str, Dim)> = piece
+            let shared: Vec<(&str, &Dim)> = piece
                 .surrogates
                 .iter()
                 .filter(|s| s.bounds.is_none())
-                .filter_map(|s| Some((s.state.text.as_str(), dim_of(&s.state.text)?)))
+                .filter_map(|s| Some((s.state.text.as_str(), states.get(&s.state.text)?)))
                 .collect();
             let Some((first, dim)) = shared.first() else {
                 continue;
@@ -4169,6 +4336,63 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             self.ode_bounds(bounds, dim, &time, scope, first);
         }
+        if let Some(checks) = &mut self.ode_checks {
+            // At this point only the enclosing quantifiers remain. Preserve every slot,
+            // including parameters shadowed by a later parameter or by time.
+            let mut inputs = vec![(ode.var.text.clone(), time)];
+            inputs.extend(
+                scope
+                    .locals
+                    .iter()
+                    .map(|(name, bind)| (name.clone(), bind_value(bind))),
+            );
+            checks
+                .signatures
+                .insert(ode.var.span, OdeDimensions { inputs, states });
+        }
+    }
+
+    fn ode_state_dim(
+        &mut self,
+        ode: &crate::ast::Ode,
+        eq: &crate::ast::OdeEquation,
+        time: &Dim,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        // A bare zero needs a unit from the same component. Only the surrogate sees time.
+        let hint = |typer: &mut Self, expr: &Expr, scope: &mut Scope<'p>| {
+            let dim = typer.infer(expr, scope);
+            (!typer.ode_zero(expr)).then_some(dim)
+        };
+        if let Some(dim) = hint(self, &eq.initial, scope)
+            .or_else(|| eq.within.as_ref().and_then(|e| hint(self, e, scope)))
+        {
+            return dim;
+        }
+        for piece in &ode.pieces {
+            let Some(s) = piece
+                .surrogates
+                .iter()
+                .find(|s| s.state.text == eq.state.text)
+            else {
+                continue;
+            };
+            if let Some(bounds) = crate::ast::Ode::bounds(piece, s) {
+                if let Some(dim) = hint(self, &bounds.error, scope) {
+                    return dim;
+                }
+                if let Some(rate) = hint(self, &bounds.residual, scope) {
+                    return rate.mul_dim(time);
+                }
+            }
+            scope.push(&ode.var.text, Bind::Val(time.clone()));
+            let dim = hint(self, &s.value, scope);
+            scope.pop();
+            if let Some(dim) = dim {
+                return dim;
+            }
+        }
+        Dim::dimensionless()
     }
 
     fn ode_bounds(
@@ -4740,6 +4964,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         if let Some(bind) = binding {
             let ty = match bind {
                 Bind::Named(ty) => ty,
+                Bind::BareZero => SignatureType::Scalar(Dim::dimensionless()),
                 Bind::Val(dim) | Bind::Coordinate(_, dim) => SignatureType::Scalar(dim),
                 Bind::Row(_) => return Err("a table row is not a standalone value"),
             };
@@ -4909,6 +5134,17 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn check_claims(&mut self) {
+        // A definition checked in a permissive context can hide an unknown intermediate dimension.
+        let mut memo = DefDimensions::new();
+        let mut ode = Typer::new(
+            self.p,
+            self.typed_tables,
+            self.artifacts,
+            self.shapes,
+            &mut memo,
+        );
+        ode.ode_checks = Some(OdeChecks::default());
+        let mut open_enclosures = Vec::new();
         for premise in self.p.assumptions.values() {
             let Some(d) = &premise.discharge else {
                 continue;
@@ -4932,6 +5168,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                     },
                 ));
                 continue;
+            }
+            // An open premise also authorizes reads. Check it before any caller can use it.
+            if stated_ode(&d.states).is_some() {
+                ode.prop(&d.states, &mut Scope::default());
+            } else if d.claim.is_none() {
+                let mut reads = false;
+                proposition_names(&d.states, &mut Vec::new(), None, &mut |path, usage| {
+                    reads |= matches!(usage, crate::ast::NameUse::Call)
+                        && self.p.certified_state(path).is_some();
+                });
+                if reads {
+                    open_enclosures.push(&d.states);
+                }
             }
             let Some(by) = &d.claim else {
                 continue;
@@ -4961,10 +5210,14 @@ impl<'p, 'm> Typer<'p, 'm> {
                 ));
             }
         }
+        for prop in open_enclosures {
+            ode.certified_reads = Some(0);
+            ode.prop(prop, &mut Scope::default());
+        }
         for claim in self.p.claims.values() {
-            let mut scope = Scope::default();
             let certified = claim.method.name.text == "ode_enclosure";
-            self.certified_reads = certified.then_some(0);
+            let mut scope = Scope::default();
+            ode.certified_reads = certified.then_some(0);
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -4972,9 +5225,21 @@ impl<'p, 'm> Typer<'p, 'm> {
                     self.infer(subject, &mut scope);
                     self.infer(condition, &mut scope);
                 }
+                Goal::Prop(prop) if certified => ode.prop(prop, &mut scope),
+                Goal::Prop(prop) if claim.method.name.text == "ode_residual" => {
+                    // A shorthand discharge uses the premise's already checked proposition.
+                    let checked = stated_ode(prop).is_some_and(|(_, o)| {
+                        ode.ode_checks
+                            .as_ref()
+                            .is_some_and(|checks| checks.signatures.contains_key(&o.var.span))
+                    });
+                    if !checked {
+                        ode.prop(prop, &mut scope);
+                    }
+                }
                 Goal::Prop(prop) => self.prop(prop, &mut scope),
             }
-            if self.certified_reads.take() == Some(0) {
+            if ode.certified_reads.take() == Some(0) {
                 self.diags.push(error(
                     Code::MethodGoalMismatch,
                     claim.method.name.span,
@@ -4988,6 +5253,8 @@ impl<'p, 'm> Typer<'p, 'm> {
             let theory = self.p.claim_theory(&claim.goal);
             self.judges(&claim.judges, theory, None);
         }
+        self.diags.append(&mut ode.diags);
+        self.subscript_lengths.extend(ode.subscript_lengths);
     }
 
     fn check_typed_masks(&mut self, obs: &ResolvedObservable, compare: &ResolvedCompare) {

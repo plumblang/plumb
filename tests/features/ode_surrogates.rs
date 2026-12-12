@@ -985,6 +985,310 @@ fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
     }
 }
 
+const FLIGHT: &str = r#"
+assumption numeric.flight: NumericalApproximation "Constant speed, starting at the origin."
+  states forall v in [0, 2 m/s],
+    ode t in [0, 1 s] { y' = v from 0 m approx v*t }
+    residual <= 1e-8 m/s, error <= 1e-8 m
+claim proof discharges numeric.flight by ode_residual
+"#;
+
+fn dimension_error(source: &str, detail: &str) {
+    let report = check(
+        &[SourceFile::new("ode.plumb", source)],
+        &MemoryStore::default(),
+    );
+    assert!(
+        report.findings.is_empty()
+            && report
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_str() == "P0301" && d.message.contains(detail)),
+        "{source}\nexpected a dimension error containing {detail:?}: {:?}",
+        report.diagnostics
+    );
+}
+
+#[test]
+fn certified_reads_check_time_parameters_and_result_before_discharge() {
+    let result = report(&format!(
+        r#"{FLIGHT}
+assumption numeric.arrival: NumericalApproximation "At the specified time and speed, the position exceeds 90 cm."
+  states numeric.flight.y(1000 ms, 100 cm/s) > 90 cm
+claim converted discharges numeric.arrival by ode_enclosure
+claim downstream: 1 == 1 assuming numeric.arrival by exact_rational
+claim wrong: numeric.flight.y(1 s, 1 m/s) < 0.9 m by ode_enclosure
+claim outside: numeric.flight.y(1001 ms, 1 m/s) > 0 by ode_enclosure
+claim origin: abs(numeric.flight.y(0, 0)) < 1 mm by ode_enclosure
+claim moving: forall t in [500 ms, 1 s], forall v in [1 m/s, 150 cm/s],
+  0 < (let x = numeric.flight.y(t, v) in x) < 2 m by ode_enclosure
+"#
+    ));
+    for name in ["proof", "converted", "downstream", "origin", "moving"] {
+        expect(&result, name, "conditional_result");
+    }
+    let ledger = &result.findings["downstream"].assumptions.assumptions;
+    for (premise, proof) in [
+        ("numeric.arrival", "converted"),
+        ("numeric.flight", "proof"),
+    ] {
+        assert_eq!(ledger[premise].discharged_by.as_ref().unwrap().claim, proof);
+    }
+    expect(&result, "wrong", "conflict");
+    refused(&result, "outside", RefusalReason::DomainViolation);
+    let interval = result.findings["converted"].measures["value"]
+        .as_interval()
+        .unwrap();
+    assert_eq!(interval.lo, "99999999/100000000");
+    assert_eq!(interval.hi, "100000001/100000000");
+
+    for (goal, detail) in [
+        ("numeric.flight.y(1 kg, 1 m/s) > 0.9 m", "argument 1"),
+        ("numeric.flight.y(1 s, 1 kg) > 0.9 m", "argument 2"),
+        ("numeric.flight.y(1 m/s, 1 s) > 0.9 m", "argument 1"),
+        ("numeric.flight.y(0 kg, 1 m/s) > 0", "argument 1"),
+        ("numeric.flight.y(1 s, 0 kg) > 0", "argument 2"),
+        ("numeric.flight.y(1, 1 m/s) > 0", "argument 1"),
+        ("numeric.flight.y(1 s, 1) > 0", "argument 2"),
+        (
+            "forall t in [0, 1 kg], numeric.flight.y(t, 1 m/s) > 0",
+            "argument 1",
+        ),
+        (
+            "forall t in [0 kg, 0 kg], numeric.flight.y(t, 1 m/s) < 1 m",
+            "argument 1",
+        ),
+        (
+            "forall v in [0, 1 kg], numeric.flight.y(1 s, v) > 0",
+            "argument 2",
+        ),
+        (
+            "forall t in [0.1, 1 s], numeric.flight.y(t, 1 m/s) > 0",
+            "range endpoints",
+        ),
+        (
+            "(let x = numeric.flight.y(1 s, 1 m/s) in x) > 0.9 kg",
+            "mass",
+        ),
+        ("numeric.flight.y(1 s, 1 m/s) + 1 kg > 0", "cannot add"),
+        ("numeric.flight.y(1 s, 1 m/s) > 0 kg", "mass"),
+        ("numeric.flight.y(1 s, 1 m/s) > 0 > -1 kg", "mass"),
+        ("exp(numeric.flight.y(1 s, 1 m/s)) > 1", "dimensionless"),
+    ] {
+        dimension_error(
+            &format!("{FLIGHT}claim bad: {goal} by ode_enclosure\n"),
+            detail,
+        );
+    }
+    for discharge in ["", "claim bad discharges numeric.invalid by ode_enclosure"] {
+        dimension_error(
+            &format!(
+                r#"{FLIGHT}
+assumption numeric.invalid: NumericalApproximation "This compares a length to a mass."
+  states numeric.flight.y(1 s, 1 m/s) > 0.9 kg
+{discharge}
+claim downstream: 1 == 1 assuming numeric.invalid by exact_rational
+"#
+            ),
+            "mass",
+        );
+    }
+}
+
+#[test]
+fn certified_units_allow_exact_zeros_and_local_dimension_cancellation() {
+    let flight = FLIGHT.replace("v*t", "(let z = 0 in v*t + z)");
+    let result = report(&format!(
+        r#"{flight}
+def origin = 0
+def standstill = origin
+def duration(x) = (1 kg)^x / (1 g)^x * 1 ms
+assumption numeric.rest: NumericalApproximation "Constant at zero."
+  states ode t in [origin, 1 s] {{ y' = 0 from 0 within 0 approx 0 }}
+    residual <= 1e-8 m/s, error <= 1e-8 m
+claim rest discharges numeric.rest by ode_residual
+claim resting: abs(numeric.rest.y(1000 ms)) < 1 mm by ode_enclosure
+claim converted: numeric.flight.y(duration(1), 1 m/s) > 90 cm by ode_enclosure
+claim entry: abs(numeric.flight.y(1-1, standstill)) < 1 mm by ode_enclosure
+claim point: forall t in [0, 0],
+  abs(numeric.flight.y(t, (let v = 0 in v))) < 1 mm by ode_enclosure
+claim stopped: min(numeric.flight.y(1 s, 1 m/s), 0) < 1 mm by ode_enclosure
+claim rising: max(0, numeric.flight.y(1 s, 1 m/s)) > 90 cm by ode_enclosure
+claim piece: forall q in [0,1],
+  (if q < 0.5 then numeric.flight.y(1 s,1 m/s) else 0) < 2 m by ode_enclosure
+"#
+    ));
+    for name in [
+        "proof",
+        "rest",
+        "resting",
+        "converted",
+        "entry",
+        "point",
+        "stopped",
+        "rising",
+        "piece",
+    ] {
+        expect(&result, name, "conditional_result");
+    }
+
+    let exact = r#"
+assumption numeric.exact: NumericalApproximation "An exact linear surrogate."
+  states ode t in [0, 1 s] { y' = 1 m/s from 0 approx (1 m/s)*t }
+    residual <= 0, error <= 0
+claim read: numeric.exact.y(1 s) == 1 m by ode_enclosure
+"#;
+    expect(&report(exact), "read", "conditional_result");
+    dimension_error(&exact.replace("== 1 m", "== 1 kg"), "mass");
+}
+
+#[test]
+fn certified_components_keep_their_units_across_pieces_and_shadowing() {
+    let track = r#"
+assumption numeric.track: NumericalApproximation "Constant velocity from one metre."
+  states forall t in [100 cm, 1 m], forall v in [0, 2 kg], forall v in [0, 2 m/s],
+    ode t in [0, 1 s] { x' = v from t, v' = 0 from v }
+    on [0, 500 ms] {
+        v approx v residual <= 1e-8 m/s^2, error <= 1e-7 m/s,
+        x approx (let d = v*t in d + 1 m) residual <= 1e-8 m/s, error <= 1e-6 m
+    }
+    on [500 ms, 1 s] {
+        x approx v*t+1 m residual <= 1e-8 m/s, error <= 1e-6 m,
+        v approx v residual <= 1e-8 m/s^2, error <= 1e-7 m/s
+    }
+claim proof discharges numeric.track by ode_residual
+"#;
+    let result = report(&format!(
+        r#"{track}
+claim position: numeric.track.x(1000 ms, 1 m, 1 kg, 100 cm/s) > 199 cm by ode_enclosure
+claim speed: numeric.track.v(1 s, 100 cm, 1 kg, 1 m/s) > 150 cm/s by ode_enclosure
+claim across: forall t in [0, 2 kg], forall v in [400 ms, 1 s],
+  1.3 m < numeric.track.x(v, 1 m, t, 1 m/s) < 2.1 m by ode_enclosure
+claim ratios: forall q in [0, 1],
+  (if q <= 0.5 then numeric.track.x(1 s, 1 m, 1 kg, 1 m/s) / (1 m)
+   else numeric.track.v(1 s, 1 m, 1 kg, 1 m/s) / (1 m/s)) < 2.1 by ode_enclosure
+"#
+    ));
+    for name in ["proof", "position", "across", "ratios"] {
+        expect(&result, name, "conditional_result");
+    }
+    expect(&result, "speed", "conflict");
+    for (read, detail) in [
+        ("x(1 s, 1 kg, 1 kg, 1 m/s) > 1 m", "argument 2"),
+        ("x(1 s, 1 m, 1 m/s, 1 m/s) > 1 m", "argument 3"),
+        ("v(1 s, 1 m, 1 kg, 1 kg) > 0", "argument 4"),
+        ("v(1 s, 1 m, 1 kg, 1 m/s) > 0.9 m", "comparison"),
+        ("x(1 s, 1 m, 1 kg, 1 m/s) > 0.9 m/s", "comparison"),
+    ] {
+        dimension_error(
+            &format!("{track}claim bad: numeric.track.{read} by ode_enclosure\n"),
+            detail,
+        );
+    }
+    for (old, new, detail) in [
+        ("on [500 ms", "on [0.5 kg", "start of a piece"),
+        ("x approx v*t+1 m", "x approx 2 kg", "surrogate for `x`"),
+        ("1e-8 m/s^2", "1e-8 m/s", "residual bound for `v`"),
+        ("1e-7 m/s", "1e-7 m", "error bound for `v`"),
+    ] {
+        dimension_error(&track.replacen(old, new, 1), detail);
+    }
+}
+
+#[test]
+fn certified_open_premises_obey_the_same_dimensions_as_proofs() {
+    let (open, _) = FLIGHT.split_once("claim proof").unwrap();
+    let read = "claim read: numeric.flight.y(1 s, 1 m/s) > 90 cm by ode_enclosure\n";
+    let result = report(&format!("{open}{read}"));
+    expect(&result, "read", "conditional_result");
+    assert!(
+        result.findings["read"].assumptions.assumptions["numeric.flight"]
+            .discharged_by
+            .is_none()
+    );
+    for (old, new, detail) in [
+        ("0, 2 m/s", "1, 2 m/s", "range endpoints"),
+        ("0, 1 s", "1 kg, 1 s", "range endpoints"),
+        ("y' = v", "y' = 1 m", "rate of `y`"),
+        ("from 0 m", "from 0 kg", "surrogate for `y`"),
+        ("from 0 m", "from 0 m within 0 kg", "initial tolerance"),
+        ("approx v*t", "approx 1 kg", "surrogate for `y`"),
+        ("1e-8 m/s", "1e-8 m", "residual bound"),
+        ("error <= 1e-8 m", "error <= 1e-8 kg", "error bound"),
+    ] {
+        dimension_error(&format!("{}{read}", open.replace(old, new)), detail);
+    }
+}
+
+#[test]
+fn certified_reads_cannot_hide_unknown_units_in_a_definition() {
+    for (definition, detail) in [
+        (
+            "def hidden(x, y) = ((1 kg)^x)^y + 0 s",
+            "known scalar dimension",
+        ),
+        (
+            "def scale(x) = (1 kg)^x\ndef hidden(x, y) = scale(x) / scale(y) * 1 s",
+            "exponent",
+        ),
+        (
+            "def scale(x) = [(1 kg)^x]\ndef hidden(x, y) = scale(x)[0] / scale(y)[0] * 1 s",
+            "exponent",
+        ),
+        (
+            "def hidden(x, y) = sum(n in range(1,2), (1 kg)^n) / sum(n in range(2,3), (1 kg)^n) * 1 s",
+            "exponent",
+        ),
+    ] {
+        dimension_error(
+            &format!(
+                "{definition}\n{FLIGHT}claim bad: numeric.flight.y(hidden(1, 2), 1 m/s) > 0.9 m by ode_enclosure\n"
+            ),
+            detail,
+        );
+    }
+}
+
+#[test]
+fn certified_state_units_come_from_the_imported_premise() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("certificate.plumb"),
+        r#"
+def start = 1 m
+assumption numeric.distance: NumericalApproximation "A fixed length."
+  states ode t in [0, 1 s] { y' = 0 from start approx 100 cm }
+    residual <= 1e-8 m/s, error <= 1e-6 m
+claim certify discharges numeric.distance by ode_residual
+"#,
+    )
+    .unwrap();
+    for (unit, exit) in [("m", 0), ("kg", 2)] {
+        fs::write(
+            dir.path().join("read.plumb"),
+            format!(
+                r#"
+import certificate (numeric.distance as track, certify)
+def start = 1 kg
+claim reading: forall start in [0, 1 kg], track.y(1000 ms) > 0.9 {unit} by ode_enclosure
+"#
+            ),
+        )
+        .unwrap();
+        let out = cli(dir.path(), &["check", "--json", "--no-cache", "read.plumb"]);
+        assert_eq!(out.status.code(), Some(exit), "{out:?}");
+        let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+        if exit == 0 {
+            assert_eq!(
+                result["findings"]["reading"]["disposition"]["outcome"]["outcome"],
+                "conditional_result"
+            );
+        } else {
+            assert_eq!(result["diagnostics"][0]["code"], "P0301");
+        }
+    }
+}
+
 #[test]
 fn certified_time_binds_inside_the_parameters_even_when_their_names_repeat() {
     let report = report(
