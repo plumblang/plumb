@@ -2819,7 +2819,11 @@ scope frozen {
             ("conditioned on extra requires regime.extra", ""),
             ("", " after premise"),
         ] {
-            let prefix = if after.is_empty() { "" } else { "premise\n check " };
+            let prefix = if after.is_empty() {
+                ""
+            } else {
+                "premise\n check "
+            };
             let study = study
                 .replace("CHECK", &format!("{prefix}{check}{after}"))
                 .replace("GAP", condition);
