@@ -50,10 +50,12 @@ pub(super) fn check(
     routed: &Routed,
     findings: &BTreeMap<String, Finding>,
     named: &BTreeMap<String, CheckInputs>,
+    blocks: &BTreeSet<String>,
 ) -> CalibrationChecks {
     let p = &program.resolved;
     let mut members = BTreeMap::<_, BTreeSet<_>>::new();
     let mut separate = BTreeSet::new();
+    let mut partitions = BTreeMap::<_, BTreeSet<_>>::new();
     for &scope in scopes {
         let entry = &p.scopes[scope];
         for id in entry
@@ -74,13 +76,20 @@ pub(super) fn check(
             {
                 separate.insert(id.clone());
             }
+            if scopes.len() > 1
+                && entry.q_dmap_limit().is_some()
+                && blocks.contains(&id)
+                && block(p, routed, &id).method.name.text != "exclusion_contour"
+            {
+                partitions.entry(id.clone()).or_default().insert(scope);
+            }
             if p.compares.contains_key(&id) || p.fits.contains_key(&id) {
                 members.entry(id).or_default().insert(scope);
             }
         }
     }
     let mut checks = CalibrationChecks::default();
-    if separate.is_empty() || members.len() < 2 {
+    if (separate.is_empty() && partitions.is_empty()) || members.len() < 2 {
         return checks;
     }
     for (model, left) in &members {
@@ -90,7 +99,11 @@ pub(super) fn check(
         let compare = block(p, routed, model);
         for (measurement, right) in &members {
             if model == measurement
-                || (!separate.contains(model) && !separate.contains(measurement))
+                || (!separate.contains(model)
+                    && !separate.contains(measurement)
+                    && (left == right
+                        || (!partitions.contains_key(model)
+                            && !partitions.contains_key(measurement))))
             {
                 continue;
             }
@@ -109,7 +122,13 @@ pub(super) fn check(
                 measurement: measurement.clone(),
                 source,
             };
-            for &scope in left.intersection(right) {
+            // A linked calibration can invalidate a partition in either direction.
+            // A third scope's independent likelihood remains usable.
+            let affected = [model, measurement]
+                .into_iter()
+                .filter_map(|id| partitions.get(id))
+                .flatten();
+            for &scope in left.intersection(right).chain(affected) {
                 checks
                     .local
                     .entry(scope.to_owned())

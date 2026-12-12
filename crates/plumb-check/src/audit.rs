@@ -2048,7 +2048,14 @@ impl Audit<'_> {
                 }
             }
         }
-        let calibration = calibration::check(program, &scopes, routed, findings, &named_inputs);
+        let calibration = calibration::check(
+            program,
+            &scopes,
+            routed,
+            findings,
+            &named_inputs,
+            &block_ids,
+        );
         if calibration.shared.is_none() {
             self.reconcile_fixes(program, findings, &mut named_inputs);
         }

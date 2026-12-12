@@ -440,6 +440,12 @@ independent readings of 0 and 6 with unit errors give a minimum joint χ²
 of 18 at a common value of 3. Their separate minima are zero, so a
 `q_dmap` cut of 10 fails even if another question remains open.
 
+A required check that uses a likelihood block’s measured value to calibrate
+its prediction breaks independence. So does a likelihood prediction calibrated
+on that check’s observation. Plumb withholds the affected partition’s score in
+both cases, including across scopes that share a witness. An unrelated
+partition can still establish a conflict.
+
 If the audited scope links other scopes through `share witness with`, the
 receipt includes their findings and a combined `shared_witness` finding.
 Its measures identify the linked scopes (`joint.scopes`), Gaussian blocks

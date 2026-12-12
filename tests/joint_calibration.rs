@@ -168,3 +168,117 @@ scope frozen { check sky LINK check dawn: tight accept chi2 <= 1 }
         );
     }
 }
+
+#[test]
+fn linked_scopes_cannot_restore_a_partition_using_a_required_measurement() {
+    let study = r#"
+role green
+measurement close: green = 6 +- 1
+theory atlas {
+  param alpha in [-10,10]
+  predict red = alpha
+  predict green = alpha + SOURCE - 6
+  predict blue = CONTROL
+}
+theory polar extends atlas {}
+compare cal: tight ~ polar accept chi2 <= 1 by consistency_graph
+scope frozen {
+  check left: loose accept chi2 <= 100
+  check right: close accept chi2 <= 100
+  accept q_dmap <= LIMIT
+  share witness with companion
+}
+scope companion { check cal }
+"#;
+    let data = DATA.replace(
+        "measurement loose: red = 0 +- 1",
+        "def zero = 0
+measurement loose: red = zero +- 1
+def other_direction = zero fixed from loose assuming stat.hold",
+    );
+    for (limit, outcome) in [
+        ("10", EmpiricalResult::Conflict),
+        ("18", EmpiricalResult::Agreement),
+    ] {
+        let cases = format!("{data}{study}").replace("LIMIT", limit);
+        let direct = cases
+            .replace("check cal }", "check plain: tight accept chi2 <= 1 }")
+            .replace("SOURCE", "held")
+            .replace("CONTROL", "6");
+        let bad = audit(&direct, None);
+        circular(&bad, "frozen::shared_witness");
+        circular(&bad, "frozen::global_joint");
+        assert_eq!(
+            bad.findings["frozen::q_dmap"].measures["q_dmap.result"],
+            "unresolved"
+        );
+        for (input, control) in [("held", "6"), ("6", "6 + other_direction")] {
+            let bad = audit(
+                &cases.replace("SOURCE", input).replace("CONTROL", control),
+                None,
+            );
+            circular(&bad, "frozen::shared_witness");
+            circular(&bad, "frozen::global_joint");
+            let score = &bad.findings["frozen::q_dmap"];
+            assert!(!score.measures.contains_key("q_dmap"));
+            assert_eq!(score.measures["q_dmap.result"], "unresolved");
+        }
+        let good = audit(
+            &cases.replace("SOURCE", "clean").replace("CONTROL", "6"),
+            None,
+        );
+        assert_eq!(good.audit_summary.unwrap().empirical, outcome);
+        assert_eq!(
+            good.findings["frozen::q_dmap"].measures["q_dmap"]
+                .as_interval()
+                .unwrap()
+                .lo,
+            "18"
+        );
+    }
+}
+
+#[test]
+fn an_unrelated_linked_calibration_cannot_hide_a_certified_partition_conflict() {
+    let study = format!(
+        "{DATA}{}",
+        r#"
+role green
+role violet
+measurement close: green = 6 +- 1
+measurement target: violet = 6 +- 1
+theory atlas {
+  param alpha in [-10,10]
+  predict red = alpha
+  predict green = alpha
+  predict violet = held
+  predict blue = 6
+}
+theory polar extends atlas {}
+compare cal: tight ~ polar accept chi2 <= 1 by consistency_graph
+scope frozen {
+  check left: loose accept chi2 <= 100
+  check right: close accept chi2 <= 100
+  accept q_dmap <= 10
+  share witness with companion
+}
+scope companion { check sky: target accept chi2 <= 1 check cal }
+"#
+    );
+    let report = audit(&study, None);
+    assert_eq!(
+        report.audit_summary.unwrap().empirical,
+        EmpiricalResult::Conflict
+    );
+    assert_eq!(
+        report.findings["frozen::q_dmap"].measures["q_dmap.result"],
+        "conflict"
+    );
+    assert!(matches!(
+        report.findings["frozen::shared_witness"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::CircularCalibration,
+            ..
+        }
+    ));
+}
