@@ -1049,7 +1049,19 @@ compare replaced: further ~ near accept chi2 <= 9 by gaussian_ldlt
 
 #[test]
 fn transparent_names_and_interval_endpoints_do_not_hide_a_calibration() {
-    for center in ["reading", "alias", "identity(alias)"] {
+    for center in [
+        "reading",
+        "alias",
+        "identity(alias)",
+        "relay(alias)",
+        "provider.calibrated",
+        "(let v = reading in v)",
+        "reading + 0",
+        "1 * reading",
+        "(3 * reading - reading) / 2",
+        "(reading^2 - 1) / (reading + 1) + 1",
+        "guarded(reading)",
+    ] {
         for (original, derived, checker) in [
             (
                 "value CENTER noise gaussian(sigma = 10)",
@@ -1068,7 +1080,7 @@ fn transparent_names_and_interval_endpoints_do_not_hide_a_calibration() {
             ),
         ] {
             let original = original.replace("CENTER", center);
-            let report = evaluate(&format!(
+            let source = format!(
                 r#"
 role lab.signal: Dimensionless
 assumption ontology.instrument: PhysicalOntology "Original instrument."
@@ -1077,6 +1089,9 @@ assumption stat.other: StatisticalModel "Independent claimed error."
 def reading = 4
 def alias = reading
 def identity(x) = x
+def relay(x) = identity(x)
+def guarded(x) when x > 0 = x
+theory provider {{ def calibrated = reading }}
 inference anchor: lab.signal {{
   {original} assuming stat.fit
   conditioned on calibration_model requires ontology.instrument
@@ -1085,13 +1100,76 @@ inference derived_value: lab.signal {{ {derived} assuming stat.other }}
 theory trial {{ predict lab.signal = 4 }}
 compare attempted: derived_value ~ trial {checker}
 "#
-            ));
-            let f = &report.findings["attempted"];
-            assert_eq!(f.disposition.class_key(), "blocked", "{f:?}");
+            );
+            let checked = crate::support::Case::inline("test.plumb", &source).check();
+            checked.assert_clean();
+            let reason = if checker == "by exclusion_contour" {
+                RefusalReason::UnspecifiedUncertainty
+            } else {
+                RefusalReason::CircularCalibration
+            };
+            let f = checked.assert_blocked("attempted", reason);
             assert!(f.assumptions.contains("stat.fit"), "{f:?}");
             assert!(f.assumptions.contains("ontology.instrument"), "{f:?}");
+            assert!(!f.measures.contains_key("chi2"));
         }
     }
+}
+
+#[test]
+fn identity_is_formal_and_preserves_distinct_readings_and_the_original_domain() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.other: StatisticalModel "Assumed by the reanalysis alone."
+def reading = 4
+def separate = 4
+def shared_input = 4
+def baseline = 4
+def guard(x) when x > 0 = x
+def identity(x) = (let t = guard(x) in (t + x) / 2)
+measurement original: lab.signal = identity(reading) +- 10
+inference replacement: lab.signal = 0 + reading +- 1 {
+  derived from original
+  assuming stat.other
+}
+measurement independent: lab.signal = identity(separate) +- 1
+measurement another: lab.signal = shared_input +- 1
+inference different: lab.signal = shared_input + baseline - 4 +- 10 assuming stat.other
+measurement invalid: lab.signal = identity(-1) +- 1
+theory near { predict lab.signal = 0 }
+theory far { predict lab.signal = 40 }
+compare within: original ~ near accept chi2 <= 9 by gaussian_ldlt
+compare outside: original ~ far accept chi2 <= 9 by gaussian_ldlt
+compare duplicate: replacement ~ near accept chi2 <= 9 by gaussian_ldlt
+compare control: independent ~ near accept chi2 <= 9 by gaussian_ldlt
+compare distinct: another ~ near accept chi2 <= 9 by gaussian_ldlt
+compare domain: invalid ~ near accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["duplicate"]);
+    for (name, verdict, score) in [
+        ("within", "compared", "4/25"),
+        ("outside", "conflict", "324/25"),
+        ("control", "conflict", "16"),
+        ("distinct", "conflict", "16"),
+    ] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), verdict, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+        assert!(!f.assumptions.contains("stat.other"));
+    }
+    let f = &report.findings["domain"];
+    assert!(
+        matches!(
+            f.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                ..
+            }
+        ),
+        "{f:?}"
+    );
 }
 
 #[test]

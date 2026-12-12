@@ -98,6 +98,40 @@ fn expression_expander<'p>(
     }
 }
 
+pub(super) type StatisticBinding<'a> = dyn Fn(Option<&str>, &str, &Def) -> Option<Scalar> + 'a;
+
+// Prove identity in a formal input, independently of its measured value.
+// As for argument independence, the original evaluation still checks the domain.
+pub(crate) fn returns_reading(
+    p: &ResolvedProgram,
+    expr: &Expr,
+    is_reading: impl Fn(Option<&str>, &str) -> bool,
+) -> bool {
+    let input = Scalar::Variable("@reading".into());
+    let bind = |receiver: Option<&str>, name: &str, def: &Def| {
+        if is_reading(receiver, name) {
+            return Some(input.clone());
+        }
+        let mut dependent = false;
+        plumb_syntax::ast::visit_names(&def.body, &mut |_| dependent = true);
+        (def.fixed.is_some() || !dependent).then(|| {
+            let span = def.name.span;
+            Scalar::Variable(format!("@input:{}:{}", span.file.0, span.start))
+        })
+    };
+    let scope = Scope {
+        statistic: Some(&bind),
+        ..Scope::default()
+    };
+    let Ok(value) = expand_expr(p, None, None, &scope, expr, Expansion::Reading) else {
+        return false;
+    };
+    let Some(value) = deep(&value, Reduction::Reading, &mut CallArguments::new()) else {
+        return false;
+    };
+    value == input || Ratio::difference(&value, &input).is_some_and(|r| r.num.is_zero())
+}
+
 /// A first-order expansion f(c) + f'(c)(x-c) has zero partial derivative
 /// in c at x=c. A subtraction x-c does not. Keep the two formal inputs
 /// distinct until after differentiation, even if their printed values agree.

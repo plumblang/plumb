@@ -250,51 +250,34 @@ fn row_formula(p: &ResolvedProgram, obs: &ResolvedObservable, value: &Expr) -> b
 
 // A second noise clause cannot remove conditioning from a named centre or
 // endpoint. Do not treat every calculation that uses it as a new owner.
-fn supplies_statistic<'p>(p: &'p ResolvedProgram, reading: &str, id: &SymbolId) -> bool {
+fn supplies_statistic<'p>(program: &'p ElaboratedProgram, reading: &str, id: &SymbolId) -> bool {
+    let p = &program.resolved;
     let supplies = |mut e: &'p Expr| {
         let mut seen = BTreeSet::new();
-        loop {
-            match &e.kind {
-                ExprKind::Name(v) => {
-                    let name = v.dotted();
-                    if symbol_id(p, &name) == *id {
-                        return true;
-                    }
-                    let Some(def) = p.defs.get(&name) else {
-                        return false;
-                    };
-                    if def.def.fixed.is_some() || !seen.insert(name) {
-                        return false;
-                    }
-                    e = &def.def.body;
-                }
-                ExprKind::Call { callee, args } => {
-                    let Some(def) = p.defs.get(&callee.dotted()) else {
-                        return false;
-                    };
-                    let ExprKind::Name(ret) = &def.def.body.kind else {
-                        return false;
-                    };
-                    let Some(index) = def
-                        .def
-                        .params
-                        .iter()
-                        .position(|v| v.name.text == ret.dotted())
-                    else {
-                        return false;
-                    };
-                    let Some(arg) = args.get(index) else {
-                        return false;
-                    };
-                    e = &arg.value;
-                }
-                _ => return false,
+        while let ExprKind::Name(v) = &e.kind {
+            let name = v.dotted();
+            let Some(def) = p.defs.get(&name) else {
+                break;
+            };
+            if symbol_id(p, &name) == *id {
+                return true;
             }
+            if def.def.fixed.is_some() || !seen.insert(name) {
+                return false;
+            }
+            e = &def.def.body;
         }
+        crate::claims::derivative::returns_reading(p, e, |receiver, name| {
+            let node = match receiver {
+                Some(t) => Node::TheoryDef(t.into(), name.into()),
+                None => Node::Def(name.into()),
+            };
+            fixed_origin(program, &Target::Node(node), |origin| origin == id).is_some()
+        })
     };
     let obs = &p.observables[reading];
     obs.stages.iter().any(|stage| match &stage.node {
-        Stage::Value(v) => supplies(v) && !row_formula(p, obs, v),
+        Stage::Value(v) => !row_formula(p, obs, v) && supplies(v),
         Stage::Noise { model, .. } => interval_endpoints(model).any(supplies),
         _ => false,
     })
@@ -341,7 +324,7 @@ fn trace<'p>(
                 for reading in readings {
                     if usage.describes(p, reading)
                         || (!matches!(usage, Usage::Projection)
-                            && !supplies_statistic(p, reading, &id))
+                            && !supplies_statistic(program, reading, &id))
                     {
                         continue;
                     }

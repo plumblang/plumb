@@ -146,6 +146,7 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 struct Scope<'a> {
     locals: Symbols,
     formal_readings: Option<&'a Symbols>,
+    statistic: Option<&'a derivative::StatisticBinding<'a>>,
     certified: Option<&'a certified::Inputs<'a>>,
     captured_lets: CapturedLets,
     let_checks: BTreeMap<String, Rc<LetChecks<'a>>>,
@@ -162,6 +163,7 @@ impl<'a> Scope<'a> {
     fn global(&self) -> Self {
         Self {
             formal_readings: self.formal_readings,
+            statistic: self.statistic,
             parameters: self.parameters.clone(),
             ranges: self.ranges.clone(),
             intervals: self.intervals.clone(),
@@ -1160,8 +1162,20 @@ impl<'a> Expand<'a> {
         self.substitute(&value, &actuals)
     }
 
-    fn definition(&self, def: &'a Def, scope: &Scope<'_>, depth: u32) -> Option<Scalar> {
+    fn definition(
+        &self,
+        name: &str,
+        def: &'a Def,
+        scope: &Scope<'_>,
+        depth: u32,
+    ) -> Option<Scalar> {
         self.definition_guard(def, scope, depth)?;
+        if def.params.is_empty()
+            && let Some(bind) = scope.statistic
+            && let Some(symbol) = bind(scope.theory.map(|t| t.name.as_str()), name, def)
+        {
+            return Some(symbol);
+        }
         self.framed_call(&def.body, scope, depth)
     }
 
@@ -1489,6 +1503,7 @@ impl<'a> Expand<'a> {
                     return None;
                 }
                 return self.definition(
+                    name,
                     def,
                     &Scope {
                         locals,
@@ -1532,6 +1547,7 @@ impl<'a> Expand<'a> {
                 return None;
             }
             return self.definition(
+                name,
                 &def.def,
                 &Scope {
                     locals,
