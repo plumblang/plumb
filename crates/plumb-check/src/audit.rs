@@ -1249,6 +1249,45 @@ impl Audit<'_> {
             .is_some_and(|t| symbol_id(p, &t.name) == symbol_id(p, self.theory))
     }
 
+    // A passing contour removes its predicate from the search. Its certificate still
+    // assumes the candidate's box, fixed coordinates and restrictions.
+    fn control_restricts_domain(
+        &self,
+        p: &ResolvedProgram,
+        id: &str,
+        inputs: &CheckInputs,
+    ) -> bool {
+        if self.mode != AuditMode::Search
+            || p.audit_comparisons.is_empty()
+            || p.audit_comparisons.contains(id)
+        {
+            return false;
+        }
+        let Some(compare) = p.compares.get(id) else {
+            return false;
+        };
+        let Some(control) = comparison_theory(p, compare) else {
+            return false;
+        };
+        let candidate = &p.theories[self.theory];
+        let restrictions = constraint_parameters(p, candidate);
+        candidate.params.iter().any(|param| {
+            let span = param.name.span;
+            let name = param.name.text.as_str();
+            if !inputs.parameters.contains(&span) && !inputs.constrained_parameters.contains(&span)
+            {
+                return false;
+            }
+            self.fixed.is_some_and(|fixed| fixed.contains_key(name))
+                || restrictions.iter().any(|group| group.contains(name))
+                || at_bindings(compare).any(|binding| {
+                    control.params.iter().any(|other| {
+                        other.name.span == span && other.name.text == binding.name.text
+                    })
+                })
+        })
+    }
+
     pub(super) fn prepare(
         &self,
         entries: &mut [Module],
@@ -1903,7 +1942,8 @@ impl Audit<'_> {
                 let finding = &findings[&id];
                 if !is_block(&entry.node, &id) {
                     let coupled = named_inputs.get(&id).is_some_and(|inputs| {
-                        inputs.overlaps(program, &block_inputs)
+                        self.control_restricts_domain(p, &id, inputs)
+                            || inputs.overlaps(program, &block_inputs)
                             || named_inputs.iter().any(|(other_id, other)| {
                                 other_id != &id && inputs.overlaps(program, other)
                             })
@@ -2048,8 +2088,14 @@ impl Audit<'_> {
                 }
                 excluded.extend(skipped);
                 joint
-            } else if !incomplete_shared && !shared_endpoints.is_empty() {
+            } else if !incomplete_shared && !shared_endpoints.is_empty() && named_inputs.is_empty()
+            {
                 contour_witness(id, &shared_endpoints, findings)
+            } else if !incomplete_shared && !shared_endpoints.is_empty() {
+                conditional_gate(
+                    id,
+                    "Only the published contours cover the entire admitted domain. The independent named checks apply at their own verified points.",
+                )
             } else if !incomplete_shared && self.mode == AuditMode::Search && !named.is_empty() {
                 conditional_gate(
                     id,

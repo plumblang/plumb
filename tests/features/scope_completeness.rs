@@ -2640,3 +2640,108 @@ scope frozen {
             .all(|goal| goal.missing_premises.is_empty())
     );
 }
+
+fn run_on_slice(
+    study: &str,
+    seed: Option<&BTreeMap<String, String>>,
+    fixed: Option<&BTreeMap<String, String>>,
+) -> Report {
+    let report = plumb::check::audit_with_modules_and_fixed(
+        &[SourceFile::new("proposal.plumb", "")],
+        &BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", study),
+        )]),
+        &MemoryStore::default(),
+        "model",
+        "frozen",
+        seed,
+        fixed,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+#[test]
+fn passing_contours_retain_the_inherited_domain_of_the_candidate() {
+    let study = r#"
+role t
+role s
+assumption stat.source: StatisticalModel
+inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
+measurement b: s = 6 +- 1
+theory common { z in [-10,10] }
+theory model extends common { predict t = 2 + z/20 }
+theory control extends common { predict s = z }
+compare extra: b ~ control accept chi2 <= 1 by consistency_graph
+compare epi: endpt ~ model by exclusion_contour
+scope frozen { check epi
+  share witness with other }
+scope other { check extra }
+"#;
+    let zero = BTreeMap::from([("z".to_owned(), "0".to_owned())]);
+    for check in ["check epi", "check edge: endpt by exclusion_contour"] {
+        let linked = study.replace("check epi", check);
+        let local = linked.replace("share witness with other }\nscope other {", "");
+        for variant in [linked, local] {
+            let blocked = run_on_slice(&variant, None, Some(&zero));
+            assert_eq!(
+                blocked.audit_summary.unwrap().empirical,
+                EmpiricalResult::Undetermined
+            );
+            let standalone = variant.replace("control extends common {", "control { z in [-10,10]");
+            assert_eq!(
+                run_on_slice(&standalone, None, Some(&zero))
+                    .audit_summary
+                    .unwrap()
+                    .empirical,
+                EmpiricalResult::Agreement
+            );
+            for range in ["[0,1]", "[0,0]"] {
+                let pinned = variant
+                    .replace("[-10,10]", range)
+                    .replace("~ control accept", "~ control at z = 6 accept");
+                assert_eq!(
+                    run_on_slice(&pinned, None, None)
+                        .audit_summary
+                        .unwrap()
+                        .empirical,
+                    EmpiricalResult::Undetermined
+                );
+            }
+            assert_eq!(
+                run_on_slice(&variant, Some(&zero), None)
+                    .audit_summary
+                    .unwrap()
+                    .empirical,
+                EmpiricalResult::Agreement
+            );
+        }
+    }
+}
+
+#[test]
+fn linked_contour_success_does_not_certify_an_entire_gaussian_box() {
+    let study = r#"
+role r
+role t
+measurement a: r = 6 +- 1
+assumption stat.source: StatisticalModel
+inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
+theory model { x in [-10,10] predict r = x predict t = x/20 + 2 }
+compare probe: a ~ model accept chi2 <= 1 by consistency_graph
+compare epi: endpt ~ model by exclusion_contour
+scope frozen { check probe
+ share witness with companion }
+scope companion { check epi }
+"#;
+    let report = run_on_slice(study, None, None);
+    assert_eq!(number(&report, "probe", "witness.x"), q_int(6));
+    let shared = &report.findings["frozen::shared_witness"];
+    assert_eq!(shared.disposition.class_key(), "conditional_result");
+    assert_eq!(shared.measures["joint.endpoints"], "epi");
+    assert_eq!(
+        report.audit_summary.unwrap().empirical,
+        EmpiricalResult::Agreement
+    );
+}
