@@ -1,4 +1,4 @@
-use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
+use super::{ArtifactLookup, Disposition, ElaboratedProgram, Finding};
 use plumb_domain::{
     AssumptionLedger, ComparisonRecord, ConflictKind, EvidenceMethod, ExecutionState, ObligationId,
     Outcome, PremiseAdmissibility, RefusalReason, UnresolvedReason,
@@ -1173,6 +1173,7 @@ fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic 
 pub(super) fn resolve_referee(
     library: &BTreeMap<String, Module>,
     import: Import,
+    artifacts: ArtifactLookup<'_>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let referee = Module {
         study: None,
@@ -1182,7 +1183,15 @@ pub(super) fn resolve_referee(
         comments: vec![],
         unit_uses: vec![],
     };
-    resolve_program(&[referee], library, &BTreeSet::new())
+    plumb_syntax::resolve::resolve_with_witness(
+        &[referee],
+        library,
+        &BTreeSet::new(),
+        &mut BTreeMap::new(),
+        None,
+        artifacts,
+        &BTreeSet::new(),
+    )
 }
 
 fn reachable(
@@ -1213,8 +1222,8 @@ impl Audit<'_> {
         library: &BTreeMap<String, Module>,
         candidate_files: &mut BTreeSet<FileId>,
         referee_symbols: &mut BTreeSet<SymbolId>,
-        witness: &mut BTreeMap<String, Expr>,
-        fixed: &mut BTreeMap<String, Expr>,
+        (witness, fixed): (&mut BTreeMap<String, Expr>, &mut BTreeMap<String, Expr>),
+        artifacts: ArtifactLookup<'_>,
     ) -> Vec<Diagnostic> {
         let span = Span::new(FileId(0), 0, 0);
         let mut diags = Vec::new();
@@ -1351,7 +1360,7 @@ impl Audit<'_> {
             span,
         };
         // Resolve the referee independently so a candidate can never supply a missing premise or declaration.
-        let (referee, diags) = resolve_referee(library, import.clone());
+        let (referee, diags) = resolve_referee(library, import.clone(), artifacts);
         if !diags.is_empty() {
             return diags;
         }

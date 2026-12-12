@@ -36,7 +36,12 @@ pub fn decode(bytes: &[u8]) -> Result<DenseArtifact, DataError> {
     }
 }
 
-pub fn decode_with(bytes: &[u8], cfg: &Config) -> Result<(Data, usize), DataError> {
+/// Resolve an extension name or implicit selection without decoding any cells.
+pub fn hdu_index(bytes: &[u8], cfg: &Config) -> Result<usize, DataError> {
+    select_hdu(bytes, cfg).map(|(_, index)| index + 1)
+}
+
+fn select_hdu<'a>(bytes: &'a [u8], cfg: &Config) -> Result<(Vec<Hdu<'a>>, usize), DataError> {
     reject_lfs_pointer(bytes)?;
     let mut rest = bytes;
     let primary = Hdu::read(&mut rest, true)?;
@@ -75,6 +80,11 @@ pub fn decode_with(bytes: &[u8], cfg: &Config) -> Result<(Data, usize), DataErro
         None if hdus.len() == 1 => return Err(err("empty FITS primary HDU has no extension")),
         None => return Err(err("ambiguous FITS extensions; specify an hdu pin")),
     };
+    Ok((hdus, index))
+}
+
+pub fn decode_with(bytes: &[u8], cfg: &Config) -> Result<(Data, usize), DataError> {
+    let (hdus, index) = select_hdu(bytes, cfg)?;
     let hdu = &hdus[index];
     let data = if index == 0 {
         require_image_pins(cfg)?;

@@ -12,6 +12,7 @@ mod cosmology_supersedes;
 mod data_cache;
 mod data_formats;
 mod docs;
+mod empirical_columns;
 mod examples;
 mod fit_lineage;
 mod gls;

@@ -23,11 +23,11 @@ use plumb_evaluate::roles::{
 use plumb_syntax::ast::{ItemKind, Member, Module};
 use plumb_syntax::diag::{Code, Diagnostic, Severity};
 use plumb_syntax::elab::{
-    DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
+    ArtifactLookup, DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
 };
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
 use plumb_syntax::parser::{Parse, UnitSymbols};
-use plumb_syntax::resolve::{WitnessScope, resolve_program, std_modules};
+use plumb_syntax::resolve::{WitnessScope, std_modules};
 use plumb_syntax::span::FileId;
 use plumb_syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};
@@ -553,7 +553,8 @@ impl ParsedProgram {
             items: Vec::new(),
             span,
         };
-        let (resolved, diagnostics) = audit::resolve_referee(&self.library_modules, import);
+        let (resolved, diagnostics) =
+            audit::resolve_referee(&self.library_modules, import, ArtifactLookup::default());
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -772,6 +773,10 @@ impl ParsedProgram {
         let audit = audit.or(inline.as_ref());
         let mut candidate_files = BTreeSet::new();
         let mut referee_symbols = BTreeSet::new();
+        let artifacts = ArtifactLookup {
+            store: Some(store),
+            sources: all_sources,
+        };
         let mut witness = BTreeMap::new();
         let mut fixed = BTreeMap::new();
         if let Some(audit) = audit {
@@ -780,8 +785,8 @@ impl ParsedProgram {
                 library_modules,
                 &mut candidate_files,
                 &mut referee_symbols,
-                &mut witness,
-                &mut fixed,
+                (&mut witness, &mut fixed),
+                artifacts,
             ));
             if has_errors(&diagnostics) {
                 return Err(diagnostics);
@@ -796,9 +801,7 @@ impl ParsedProgram {
             entry_names,
             &mut external,
             witness_scope,
-            |module, artifact| {
-                plumb_syntax::elab::artifact_dependency_names(store, all_sources, module, artifact)
-            },
+            artifacts,
             &candidate_files,
         );
         for (name, expr) in external {

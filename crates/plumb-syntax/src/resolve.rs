@@ -9,6 +9,7 @@ use crate::ast::{
     visit_names,
 };
 use crate::diag::{Code, Diagnostic, Label};
+use crate::elab::ArtifactLookup;
 use crate::ir::ResolvedCorrelation;
 use crate::ir::{
     ArtifactKind, Discharge, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
@@ -146,7 +147,7 @@ pub fn resolve_program(
         entry_names,
         &mut BTreeMap::new(),
         None,
-        |_, _| None,
+        ArtifactLookup::default(),
         &BTreeSet::new(),
     )
 }
@@ -176,7 +177,7 @@ pub fn resolve_with_witness(
     entry_names: &BTreeSet<String>,
     witness: &mut BTreeMap<String, Expr>,
     witness_scope: Option<&mut WitnessScope>,
-    artifact_names: impl Fn(&str, &ResolvedArtifact) -> Option<Vec<String>>,
+    artifacts: ArtifactLookup<'_>,
     candidate_files: &BTreeSet<crate::span::FileId>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
@@ -389,13 +390,7 @@ pub fn resolve_with_witness(
     declarations
         .names
         .index_import_scopes(&declarations.program, &entry_node);
-    load_selection_dependencies(
-        &mut declarations,
-        library,
-        &selections,
-        witness,
-        &artifact_names,
-    );
+    load_selection_dependencies(&mut declarations, library, &selections, witness, artifacts);
 
     declarations
         .program
@@ -489,7 +484,6 @@ fn conditioning_labels(item: &Item) -> impl Iterator<Item = &str> {
 }
 
 type References = BTreeMap<String, BTreeSet<String>>;
-type ArtifactNames<'a> = dyn Fn(&str, &ResolvedArtifact) -> Option<Vec<String>> + 'a;
 
 struct SelectionReach<'p> {
     symbols: BTreeSet<String>,
@@ -499,14 +493,9 @@ struct SelectionReach<'p> {
 }
 
 impl<'p> SelectionReach<'p> {
-    fn add_role_needs(
-        &mut self,
-        key: &str,
-        lookup: &Resolver<'p>,
-        artifact_names: &ArtifactNames<'_>,
-    ) {
+    fn add_role_needs(&mut self, key: &str, lookup: &Resolver<'p>, artifacts: ArtifactLookup<'_>) {
         if self.role_sources.insert(key.to_owned()) {
-            let needs = lookup.needed_roles(key, self, artifact_names);
+            let needs = lookup.needed_roles(key, self, artifacts);
             for (requester, role) in needs {
                 self.symbols.insert(role.to_owned());
                 self.roles.insert((requester, role));
@@ -520,7 +509,7 @@ fn load_selection_dependencies(
     library: &BTreeMap<String, Module>,
     selections: &BTreeMap<String, Vec<usize>>,
     witness: &BTreeMap<String, Expr>,
-    artifact_names: &ArtifactNames<'_>,
+    artifacts: ArtifactLookup<'_>,
 ) {
     if selections.is_empty() {
         return;
@@ -562,7 +551,13 @@ fn load_selection_dependencies(
         &candidates.names,
         &mut candidates.diagnostics,
     );
-    reads.retain_sources(&lookup, selections, &declarations.program, &mut references);
+    reads.retain_sources(
+        &lookup,
+        selections,
+        &declarations.program,
+        &mut references,
+        artifacts,
+    );
     for (key, artifact) in &lookup.program.artifacts {
         let owner = lookup.module_of(key);
         if let (Some(record), Some((path, _))) = (&artifact.provenance, &artifact.from)
@@ -577,7 +572,7 @@ fn load_selection_dependencies(
         if !matches!(artifact.kind, ArtifactKind::Matrix | ArtifactKind::Axes) {
             continue;
         }
-        for raw in artifact_names(owner, artifact).into_iter().flatten() {
+        for raw in artifacts.names(owner, artifact).into_iter().flatten() {
             let dependencies = match artifact.kind {
                 ArtifactKind::Matrix => lookup
                     .direct_binding(owner, &raw)
@@ -632,7 +627,7 @@ fn load_selection_dependencies(
         role_sources: BTreeSet::new(),
     };
     for key in &symbols {
-        reached.add_role_needs(key, &lookup, artifact_names);
+        reached.add_role_needs(key, &lookup, artifacts);
     }
     let mut closures = BTreeMap::new();
     // A selection in one module can activate a relation in another. Close over both the
@@ -647,7 +642,7 @@ fn load_selection_dependencies(
                 &lookup,
                 &references,
                 &mut reached,
-                artifact_names,
+                artifacts,
             );
             closures.insert(name, items);
         }
@@ -670,7 +665,7 @@ fn same_module_closure<'m, 'p>(
     lookup: &Resolver<'p>,
     references: &References,
     global: &mut SelectionReach<'p>,
-    artifact_names: &ArtifactNames<'_>,
+    artifacts: ArtifactLookup<'_>,
 ) -> Vec<&'m Item> {
     let Some(exports) = lookup.names.exports.get(owner) else {
         return Vec::new();
@@ -807,7 +802,7 @@ fn same_module_closure<'m, 'p>(
             .collect();
         let previous_needs = global.roles.len();
         for key in &reached {
-            global.add_role_needs(key, lookup, artifact_names);
+            global.add_role_needs(key, lookup, artifacts);
         }
         // A retained rule needs its inputs from its own imports. An observation with an
         // already loaded producer does not pull unrelated alternatives into a selection.
@@ -2809,7 +2804,7 @@ impl<'a> Resolver<'a> {
         &self,
         key: &str,
         reached: &SelectionReach<'a>,
-        artifact_names: &ArtifactNames<'_>,
+        artifacts: ArtifactLookup<'_>,
     ) -> Vec<(&'a str, &'a str)> {
         if let Some((fit_key, fit, member)) = self.program.fit_target(key) {
             let owner = self.module_of(fit_key);
@@ -2856,7 +2851,7 @@ impl<'a> Resolver<'a> {
                     self.declared_role(owner, role).into_iter().collect()
                 }
                 ("Vector", [TypeArg::Name(axis), unit]) => {
-                    self.manifest_roles(owner, axis, unit, artifact_names)
+                    self.manifest_roles(owner, axis, unit, artifacts)
                 }
                 _ => Vec::new(),
             };
@@ -2874,7 +2869,7 @@ impl<'a> Resolver<'a> {
         owner: &str,
         axis: &Path,
         unit: &TypeArg,
-        artifact_names: &ArtifactNames<'_>,
+        artifacts: ArtifactLookup<'_>,
     ) -> Vec<&'a str> {
         let Some(key) = self.denoted(owner, &axis.dotted(), &|p, k| {
             Reference::AxesArtifact.is_declared(p, k)
@@ -2883,7 +2878,7 @@ impl<'a> Resolver<'a> {
         };
         let artifact = &self.program.artifacts[&key];
         let axis_owner = self.module_of(&key);
-        if let Some(names) = artifact_names(axis_owner, artifact) {
+        if let Some(names) = artifacts.names(axis_owner, artifact) {
             return names
                 .iter()
                 .filter_map(|name| {
@@ -3012,6 +3007,11 @@ impl<'a> Resolver<'a> {
             _ => &key,
         };
         self.record_reference(owner);
+        if matches!(reference, Reference::Indexable)
+            && let Some(reads) = &mut self.reads
+        {
+            reads.table(self.item, span, &key);
+        }
         if owner != key {
             self.record_reference(&key);
         }
@@ -3778,6 +3778,9 @@ impl<'a> Resolver<'a> {
                 {
                     // A named inline fold source denotes the table even under a scalar binder.
                     self.record_reference(&key);
+                    if let Some(reads) = &mut self.reads {
+                        reads.table(self.item, path.span, &key);
+                    }
                     self.rewrite_path(path.span, vec![key], true);
                 } else {
                     self.expr(over, locals, position);
@@ -3869,6 +3872,9 @@ impl<'a> Resolver<'a> {
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
             | ExprKind::Error => {}
+        }
+        if let Some(reads) = &mut self.reads {
+            reads.columns(self.item, expr, self.program);
         }
     }
 
@@ -4043,6 +4049,9 @@ impl<'a> Resolver<'a> {
         {
             self.record_reference(fit);
             self.record_reference(&key);
+            if let Some(reads) = &mut self.reads {
+                reads.operand(self.item, path.span);
+            }
             let declaration = declaration(self, &key);
             self.rewrite_path(path.span, vec![key], declaration);
             return true;
@@ -4059,10 +4068,16 @@ impl<'a> Resolver<'a> {
             self.record_reference(key);
             return match member {
                 None if admits(self, key) => {
-                    if let Some(reads) = &mut self.reads
-                        && self.program.defs.contains_key(key)
-                    {
-                        reads.global(self.item, path.span, key);
+                    if let Some(reads) = &mut self.reads {
+                        if self.program.defs.contains_key(key) {
+                            reads.global(self.item, path.span, key);
+                        } else if self.program.observables.contains_key(key) {
+                            reads.operand(self.item, path.span);
+                        } else if self.program.artifacts.contains_key(key)
+                            || self.program.tables.contains_key(key)
+                        {
+                            reads.table(self.item, path.span, key);
+                        }
                     }
                     let declaration = declaration(self, key);
                     self.rewrite_path(path.span, vec![key.to_string()], declaration);
@@ -4105,6 +4120,12 @@ impl<'a> Resolver<'a> {
                 || PRELUDE_FUNCTIONS.contains(first)
                 || (!call && PRELUDE_CONSTANTS.contains(first)))
         {
+            if call
+                && matches!(*first, "len" | "interp_linear" | "interp_monotone")
+                && let Some(reads) = &mut self.reads
+            {
+                reads.builtin(self.item, path.span);
+            }
             self.rewrite(path.span, vec![format!("{BUILTIN_PREFIX}{first}")]);
             return true;
         }
@@ -4112,10 +4133,12 @@ impl<'a> Resolver<'a> {
     }
 
     fn rewrite_member(&mut self, path: &Path, key: &str, member: &str) {
-        if let Some(reads) = &mut self.reads
-            && self.program.theories.contains_key(key)
-        {
-            reads.member(self.item, path.span, Some(key), member);
+        if let Some(reads) = &mut self.reads {
+            if self.program.theories.contains_key(key) {
+                reads.member(self.item, path.span, Some(key), member);
+            } else if self.program.tables.contains_key(key) {
+                reads.table(self.item, path.span, key);
+            }
         }
         self.rewrite_path(path.span, vec![key.to_owned(), member.to_owned()], true);
     }

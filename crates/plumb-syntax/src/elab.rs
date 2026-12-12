@@ -329,30 +329,74 @@ fn artifact_from_std(module: &str, art: &ResolvedArtifact, sources: &[SourceFile
                 .any(|source| source.id == art.span.file && source.is_std()))
 }
 
-/// Selective imports need the dependencies named in pinned matrix and axis manifests.
-pub fn artifact_dependency_names(
-    store: &dyn ArtifactStore,
-    sources: &[SourceFile],
-    module: &str,
-    artifact: &ResolvedArtifact,
-) -> Option<Vec<String>> {
-    let path = &artifact.from.as_ref()?.0.value;
-    let sha = artifact_pin(store, artifact_from_std(module, artifact, sources), path)?;
-    let bytes = store
-        .bytes(sha)
-        .filter(|bytes| store.digest_verified(sha) || sha256_hex(bytes) == sha)?;
-    match artifact.kind {
-        ArtifactKind::Matrix => {
-            parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
-                .ok()
-                .map(|matrix| matrix.includes)
+#[derive(Clone, Copy, Default)]
+pub struct ArtifactLookup<'a> {
+    pub store: Option<&'a dyn ArtifactStore>,
+    pub sources: &'a [SourceFile],
+}
+
+impl ArtifactLookup<'_> {
+    fn verified_bytes(&self, sha: &str) -> Option<&[u8]> {
+        let store = self.store?;
+        store
+            .bytes(sha)
+            .filter(|bytes| store.digest_verified(sha) || sha256_hex(bytes) == sha)
+    }
+
+    /// Selection precedes loading. A pin identifies a mirror even without its bytes.
+    pub(crate) fn dataset(&self, module: &str, artifact: &ResolvedArtifact) -> Option<String> {
+        let path = &artifact.from.as_ref()?.0.value;
+        let std = artifact_from_std(module, artifact, self.sources);
+        let pin = self.store.and_then(|store| artifact_pin(store, std, path));
+        let file_sha256 = pin.map_or_else(|| format!("unloaded:{std}:{path:?}"), str::to_owned);
+        let ArtifactOptions::Fits(cfg) = &artifact.options else {
+            return Some(file_sha256);
+        };
+        let hdu = match &cfg.hdu {
+            Some(fits_data::HduSelection::Index(index)) => *index,
+            _ => {
+                let Some(index) = pin
+                    .and_then(|sha| self.verified_bytes(sha))
+                    .and_then(|bytes| fits_data::hdu_index(bytes, cfg).ok())
+                else {
+                    return Some(format!("{file_sha256}#hdu{:?}", cfg.hdu));
+                };
+                index
+            }
+        };
+        Some(
+            ArtifactSource {
+                file_sha256,
+                fits_hdu: Some(hdu),
+            }
+            .dataset_sha256()
+            .into_owned(),
+        )
+    }
+
+    /// Selective imports need the dependencies named in pinned matrix and axis manifests.
+    pub(crate) fn names(&self, module: &str, artifact: &ResolvedArtifact) -> Option<Vec<String>> {
+        let store = self.store?;
+        let path = &artifact.from.as_ref()?.0.value;
+        let sha = artifact_pin(
+            store,
+            artifact_from_std(module, artifact, self.sources),
+            path,
+        )?;
+        let bytes = self.verified_bytes(sha)?;
+        match artifact.kind {
+            ArtifactKind::Matrix => {
+                parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
+                    .ok()
+                    .map(|matrix| matrix.includes)
+            }
+            ArtifactKind::Axes => {
+                parse_schema::<AxesArtifact>(bytes, path, AXES_SCHEMA, |a| &a.schema_version)
+                    .ok()
+                    .map(|axes| axes.items.into_iter().filter_map(|row| row.role).collect())
+            }
+            _ => None,
         }
-        ArtifactKind::Axes => {
-            parse_schema::<AxesArtifact>(bytes, path, AXES_SCHEMA, |a| &a.schema_version)
-                .ok()
-                .map(|axes| axes.items.into_iter().filter_map(|row| row.role).collect())
-        }
-        _ => None,
     }
 }
 
