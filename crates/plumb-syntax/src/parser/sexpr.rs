@@ -601,8 +601,21 @@ pub(crate) fn dump_coordinates(coordinates: &[Coordinate]) -> String {
     )
 }
 
+pub(crate) fn dump_provenance_file(tag: &str, file: &plumb_domain::ProvenanceFile) -> String {
+    sexpr(
+        tag,
+        [
+            if file.supplied { "from" } else { "declared" }.into(),
+            quoted(&file.path),
+            quoted(&file.sha256),
+        ],
+    )
+}
+
 fn dump_pin(pin: &Pin) -> String {
     match pin {
+        Pin::Producer(file) => dump_provenance_file("producer", file),
+        Pin::Input(file) => dump_provenance_file("input", file),
         Pin::Delimiter(s) => sexpr("delimiter", [quoted(&s.value)]),
         Pin::Objects(s) => sexpr("objects", [quoted(&s.value)]),
         Pin::Hdu(HduPin::Index(index)) => sexpr("hdu", [index.to_string()]),

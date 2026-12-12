@@ -761,6 +761,12 @@ pub struct ScopeNote {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuditBody {
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::provenance::deserialize_provenance"
+    )]
+    pub artifact_provenance: BTreeMap<String, crate::ArtifactProvenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_point: Option<BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

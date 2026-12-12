@@ -778,6 +778,17 @@ pub enum LoadedArtifact {
     Matrix(MatrixArtifact, String),
 }
 
+impl LoadedArtifact {
+    /// The digest of the complete file, even for one selected FITS extension.
+    pub fn file_sha256(&self) -> Option<&str> {
+        match self {
+            Self::Axes(_, sha) | Self::Matrix(_, sha) => Some(sha),
+            Self::Dense(_, source, _) | Self::Table(_, source) => Some(&source.file_sha256),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObservableShape {
     Scalar { role: String, dim: Dim },
@@ -913,6 +924,7 @@ impl ArtifactOptions {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
+    pub provenance: Option<plumb_domain::ArtifactProvenance>,
     pub options: ArtifactOptions,
     pub release: Option<Path>,
     pub name: String,
@@ -1343,6 +1355,8 @@ pub struct ResolvedProgram {
     pub catalogues: BTreeMap<String, String>,
     pub releases: BTreeMap<String, ResolvedRelease>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
+    /// Producer pins on other views in selectively imported modules, pending file identity.
+    pub(crate) selection_provenance: Vec<(bool, String, plumb_domain::ArtifactProvenance)>,
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
     pub conventions: BTreeMap<String, ResolvedConvention>,
@@ -1456,6 +1470,7 @@ impl ResolvedProgram {
             catalogues,
             releases,
             artifacts,
+            selection_provenance: _,
             tables,
             nuisances,
             conventions,
@@ -1533,6 +1548,7 @@ impl ResolvedProgram {
             catalogues,
             releases,
             artifacts,
+            selection_provenance: _,
             tables,
             nuisances,
             conventions,
@@ -2179,6 +2195,8 @@ pub struct ElaboratedProgram {
     pub axes_identity: BTreeMap<String, AxesIdentity>,
     pub resolved: ResolvedProgram,
     pub artifacts: BTreeMap<String, LoadedArtifact>,
+    /// Declared history keyed by the SHA-256 of each complete, verified output file.
+    pub artifact_provenance: BTreeMap<String, plumb_domain::ArtifactProvenance>,
     pub observable_shapes: BTreeMap<String, ObservableShape>,
     /// Per loaded `Axes` artifact, the canonical role key of every row that names a declared role.
     pub axes_roles: BTreeMap<String, Vec<Option<String>>>,

@@ -22,6 +22,7 @@ mod matrix_includes;
 mod module_cache;
 mod native_reductions;
 mod oracle_self;
+mod provenance;
 mod purity;
 mod quartic_emg_magnitude;
 mod receipts;

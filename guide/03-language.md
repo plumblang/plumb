@@ -139,6 +139,39 @@ artifact my_cov   : Matrix from "data/my.cov.json"    axes my_axes
 artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_cal
 ```
 
+#### Record an external reduction
+
+When an external script produced a file, record its SHA-256 and the SHA-256
+of each raw input on the output artifact. Replace these example digests with
+the hashes of your exact files.
+
+```plumb
+artifact bins: Axes
+  from "bins.json"
+  rows 1
+
+artifact counts: CSV[Dimensionless]
+  from "counts.csv"
+  axes bins
+  layout table
+  producer from "reduce.py" sha256
+      "ef4b31108b7aaebad544f89d0ff673fdd9538026850987678e57fdfe8e6fd66b"
+  input "samples.txt" sha256 "6f50d1619aec8d87cfda85a39fc9a71a7c270dd263d26a610b5c86c04fb70592"
+```
+
+Use one `producer` and at least one `input`. Give each a distinct relative
+path and a distinct digest of 64 lowercase hexadecimal digits. Add `from`
+to either kind of pin when you supply that file in the project. Plumb checks
+those bytes and includes them in `plumb lock`. Here `reduce.py` is required.
+The `samples.txt` pin records an archived input. Plumb neither opens nor
+downloads files named without `from`.
+
+Plumb never executes the producer. Matching hashes establish byte identity
+only. They cannot establish that the script generated the output or that its
+method is valid. Declare the assumptions and checks on the reduction in
+Plumb. See [the receipt](06-verdicts-and-receipts.md#save-and-inspect-a-receipt)
+for how to trace the output back to these pins.
+
 #### Strict JSON Schemas for Data Artifacts
 
 JSON artifacts reject duplicate keys and unknown fields. An optional

@@ -1,8 +1,8 @@
 use crate::evidence::sha256_hex;
 use plumb_check::{MemoryStore, ParseCache};
-use plumb_domain::ArtifactStore;
 use plumb_domain::data::fits;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
+use plumb_domain::{ArtifactStore, ProvenanceFile};
 use plumb_stdlib::{
     EMBEDDED_STD, EMBEDDED_STD_LOCK, STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL,
     STD_FILE_ID_BASE as STD_FILE_ID, is_std_module, is_std_source_path,
@@ -12,7 +12,7 @@ use plumb_syntax::ir::{
     ArtifactKind, ArtifactOptions, AxesArtifact, MatrixArtifact, TableArtifact,
 };
 use plumb_syntax::lexer::Kw;
-use plumb_syntax::parser::parse;
+use plumb_syntax::parser::{Parse, parse};
 use plumb_syntax::resolve::std_modules;
 use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
@@ -343,6 +343,11 @@ impl EmbeddedStd {
         let mut scopes = BTreeSet::new();
         for (name, source) in &self.modules {
             let module = &parses.get(source).module;
+            if supplied_files(module).next().is_some() {
+                return Err(LoaderError::EmbeddedStdLock(format!(
+                    "{name} must use archived provenance pins, since workspace files cannot be fetched"
+                )));
+            }
             if let Some(import) = source_imports(module).find(|import| !is_std_module(import)) {
                 return Err(LoaderError::StdWorkspaceImport {
                     module: name.clone(),
@@ -730,6 +735,11 @@ fn verify_module_pin(
             });
         }
     }
+    if !refs.is_empty() {
+        for declared in supplied_files(&parses.get(&file).module) {
+            check_provenance_pin(root, &lockfile.artifacts, declared)?;
+        }
+    }
     for artifact in &pin.artifacts {
         let pin =
             lockfile
@@ -1104,6 +1114,7 @@ pub fn generate_lockfile_with_existing(
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
     let mut artifact_kinds = BTreeMap::new();
+    let mut provenance = Vec::new();
     for path in plumb_files(&root)? {
         let relative = path.strip_prefix(&root).expect("walked from root");
         let relative_text = relative
@@ -1129,11 +1140,12 @@ pub fn generate_lockfile_with_existing(
         let sha256 = sha256_hex(&bytes);
         let byte_length = bytes.len() as u64;
         let source = source_file(&path, bytes)?;
-        let module = parse(&source).module;
-        let mod_artifacts: Vec<_> =
-            record_artifact_refs(&root, &module, &mut artifact_kinds, true)?
-                .into_iter()
-                .collect();
+        let parsed = parse(&source);
+        let module = locked_declarations(&source, &parsed)?;
+        provenance.extend(supplied_files(module).cloned());
+        let mod_artifacts: Vec<_> = record_artifact_refs(&root, module, &mut artifact_kinds, true)?
+            .into_iter()
+            .collect();
         let (revision, supersedes) = match existing.and_then(|prev| prev.modules.get(&name)) {
             Some(old) if old.sha256 == sha256 && old.byte_length == byte_length => {
                 (old.revision, old.supersedes)
@@ -1149,7 +1161,7 @@ pub fn generate_lockfile_with_existing(
                 byte_length,
                 revision,
                 supersedes,
-                imports: source_imports(&module).collect(),
+                imports: source_imports(module).collect(),
                 artifacts: mod_artifacts,
             },
         );
@@ -1173,6 +1185,9 @@ pub fn generate_lockfile_with_existing(
                 byte_length: bytes.len() as u64,
             },
         );
+    }
+    for file in &provenance {
+        check_provenance_pin(&root, &artifacts, file)?;
     }
     Ok(Lockfile {
         schema_version: LOCK_SCHEMA.into(),
@@ -2088,12 +2103,66 @@ fn pinned_source_artifact_refs(
     if !source.text.contains(Kw::Artifact.as_str()) && !source.text.contains("lean") {
         return Ok(BTreeSet::new());
     }
-    record_artifact_refs(root, &parses.get(source).module, kinds, true)
+    record_artifact_refs(
+        root,
+        locked_declarations(source, &parses.get(source))?,
+        kinds,
+        true,
+    )
+}
+
+fn locked_declarations<'a>(
+    source: &SourceFile,
+    parsed: &'a Parse,
+) -> Result<&'a Module, LoaderError> {
+    // Error recovery discards the whole declaration, including every file it pins.
+    for item in &parsed.module.items {
+        if matches!(item.kind, ItemKind::Error)
+            && source.slice(item.span).starts_with(Kw::Artifact.as_str())
+        {
+            let (line, _) = source.line_col(item.span.start);
+            return Err(LoaderError::InvalidDataArtifact {
+                path: source.name.clone().into(),
+                detail: format!("cannot lock malformed artifact declaration on line {line}"),
+            });
+        }
+    }
+    Ok(&parsed.module)
 }
 
 /// Paths of the data artifacts and Lean sources a workspace module references.
 pub(crate) fn module_file_refs(root: &Path, module: &Module) -> Option<BTreeSet<String>> {
     record_artifact_refs(root, module, &mut BTreeMap::new(), true).ok()
+}
+
+fn check_provenance_pin(
+    root: &Path,
+    artifacts: &BTreeMap<String, LockedArtifact>,
+    file: &ProvenanceFile,
+) -> Result<(), LoaderError> {
+    let actual = artifacts
+        .values()
+        .find(|pin| pin.path == file.path)
+        .map_or("missing", |pin| pin.sha256.as_str());
+    if actual != file.sha256 {
+        return Err(LoaderError::InvalidDataArtifact {
+            path: root.join(&file.path),
+            detail: format!("expected provenance SHA-256 {}, got {actual}", file.sha256),
+        });
+    }
+    Ok(())
+}
+
+fn supplied_files(module: &Module) -> impl Iterator<Item = &ProvenanceFile> {
+    module
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Artifact { pins, .. } => Some(pins),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|pin| pin.node.supplied_file())
 }
 
 fn record_artifact_refs(
@@ -2103,6 +2172,12 @@ fn record_artifact_refs(
     include_data: bool,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
+    if include_data {
+        for file in supplied_files(module) {
+            validate_relative(&file.path)?;
+            paths.insert(file.path.clone());
+        }
+    }
     for item in &module.items {
         if let ItemKind::Claim { method, .. } = &item.kind
             && method.name.text == "lean"

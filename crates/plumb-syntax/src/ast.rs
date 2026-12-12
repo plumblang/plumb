@@ -1,4 +1,5 @@
 use crate::span::{Span, Spanned};
+use plumb_domain::{ArtifactProvenance, ProvenanceFile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +334,8 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pin {
     From(StrLit),
+    Producer(ProvenanceFile),
+    Input(ProvenanceFile),
     Axes(Vec<Path>),
     Coordinates(Vec<Coordinate>),
     Release(Path),
@@ -343,6 +346,52 @@ pub enum Pin {
     Hdu(HduPin),
     Rows(u64),
     Includes(Vec<Path>),
+}
+
+impl Pin {
+    pub fn supplied_file(&self) -> Option<&ProvenanceFile> {
+        match self {
+            Self::Producer(file) | Self::Input(file) if file.supplied => Some(file),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn artifact_provenance(
+    pins: &[Spanned<Pin>],
+) -> Result<Option<ArtifactProvenance>, String> {
+    let mut script = None;
+    let mut inputs = Vec::new();
+    let mut output = None;
+    for pin in pins {
+        match &pin.node {
+            Pin::Producer(file) => {
+                if script.replace(file).is_some() {
+                    return Err("duplicate producer pin".into());
+                }
+            }
+            Pin::Input(file) => inputs.push(file.clone()),
+            Pin::From(path) => output = Some(&path.value),
+            _ => {}
+        }
+    }
+    let Some(script) = script else {
+        return if inputs.is_empty() {
+            Ok(None)
+        } else {
+            Err("raw inputs need a producer".into())
+        };
+    };
+    let output = output.ok_or("a reduced artifact needs a `from` path")?;
+    let record = ArtifactProvenance {
+        script: script.clone(),
+        inputs,
+    };
+    record.validate()?;
+    if record.files().any(|file| &file.path == output) {
+        return Err("a reduced file cannot supply its own provenance".into());
+    }
+    Ok(Some(record))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

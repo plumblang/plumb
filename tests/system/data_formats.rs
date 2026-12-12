@@ -568,6 +568,26 @@ fn distinct_fits_extensions_in_one_file_compare_jointly() {
 }
 
 #[test]
+fn provenance_uses_the_whole_fits_file_across_extensions() {
+    let pins = format!(
+        r#"producer "extract.py" sha256 "{}" input "raw.fits" sha256 "{}""#,
+        sha256_hex(b"producer"),
+        sha256_hex(b"raw")
+    );
+    let source = JOINT_FITS.replace(
+        r#"objects "object""#,
+        &format!(r#"objects "object" {pins}"#),
+    );
+    let (report, file_sha) = joint_fits_report(&source);
+    assert_eq!(report.artifact_provenance.len(), 1);
+    assert_eq!(
+        report.artifact_provenance[&file_sha].script.path,
+        "extract.py"
+    );
+    assert_eq!(report.findings, joint_fits_report(JOINT_FITS).0.findings);
+}
+
+#[test]
 fn alternate_pins_for_one_fits_extension_are_duplicate_data() {
     let (report, _) = joint_fits_report(&JOINT_FITS.replace(r#"hdu "RADIO""#, "hdu 2"));
     let joint = &report.findings["joint"];

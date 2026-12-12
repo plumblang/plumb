@@ -9,7 +9,7 @@ pub use format::{
     select_spelling, type_text,
 };
 pub use sexpr::{dump, dump_binding, dump_expr};
-pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode};
+pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode, dump_provenance_file};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::ast::*;
@@ -894,7 +894,14 @@ impl<'a> Parser<'a> {
             } else if self.at(TokenKind::Ident)
                 && matches!(
                     self.file.slice(self.current().span),
-                    "delimiter" | "layout" | "labels" | "objects" | "hdu" | "coordinates"
+                    "delimiter"
+                        | "layout"
+                        | "labels"
+                        | "objects"
+                        | "hdu"
+                        | "coordinates"
+                        | "producer"
+                        | "input"
                 )
             {
                 self.file.slice(self.current().span)
@@ -915,7 +922,7 @@ impl<'a> Parser<'a> {
                     _ => break,
                 }
             };
-            if !seen.insert(tag) {
+            if tag != "input" && !seen.insert(tag) {
                 return Err(self.error(
                     Code::DuplicateClause,
                     format!("duplicate `{tag}` pin"),
@@ -924,6 +931,22 @@ impl<'a> Parser<'a> {
             }
             let start = self.advance();
             let node = match tag {
+                "producer" | "input" => {
+                    let supplied = self.eat_word("from").is_some();
+                    let path = self.string()?.value;
+                    self.expect_word("sha256")?;
+                    let sha256 = self.string()?.value;
+                    let file = plumb_domain::ProvenanceFile {
+                        path,
+                        sha256,
+                        supplied,
+                    };
+                    if tag == "producer" {
+                        Pin::Producer(file)
+                    } else {
+                        Pin::Input(file)
+                    }
+                }
                 "delimiter" => Pin::Delimiter(self.string()?),
                 "objects" => Pin::Objects(self.string()?),
                 "hdu" if self.at(TokenKind::Str) => Pin::Hdu(HduPin::Name(self.string()?)),
@@ -974,6 +997,14 @@ impl<'a> Parser<'a> {
                 node,
                 span: self.through(start),
             });
+        }
+        if let Err(message) = artifact_provenance(&pins) {
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::InvalidDataArtifact,
+                name.span,
+                message,
+                "declare the output with `from`, one producer and distinct raw inputs with their SHA-256 digests",
+            )));
         }
         Ok(ItemKind::Artifact { name, ty, pins })
     }

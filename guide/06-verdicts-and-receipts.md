@@ -71,6 +71,15 @@ record the digests of the files they actually read. Pass `--force` with
 - The `body` records coverage counts, findings, expectation checks, `axiom_summary`, `open_goals` when anything is missing, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. Active biases list the observation's stages in declared order, then each bounded shift a theory's prediction carries as `<theory>.shared.<bounded>`. The `bridge_id` field identifies the prediction or rule chain when applicable.
 - In an audit, `coverage.incomplete` counts individually blocked and unassessed obligations. `coverage.joint_excluded` lists evaluated Gaussian blocks skipped by `global_joint` because they share data with included blocks, or because shared nuisances are already absorbed into the reported covariances and the cross-covariance is unknown. Published endpoint blocks (`by exclusion_contour`) are evaluated individually and recorded in `global_joint.measures["joint.endpoints"]` rather than `coverage.joint_excluded`. The field is omitted when the list is empty. The terminal summary and `report.md` show the count and IDs when any blocks were skipped.
 
+For [external reductions](03-language.md#record-an-external-reduction),
+`body.artifact_provenance` maps each verified output file's SHA-256 to a
+`script` and an `inputs` array. Each entry gives `path`, `sha256` and
+`supplied`. A value of `true` means Plumb checked that file's bytes. A value
+of `false` records a declared digest. Multiple names or FITS extensions of
+the same file share one history. Conflicting histories fail the check.
+Changing a pin changes the replay identity even when the result is unchanged.
+The field is omitted for runs without these declarations.
+
 ### Reading numerical results in JSON
 
 Receipts and JSON reports use strings for exact scalars such as `"0"` or

@@ -603,6 +603,12 @@ fn project(
     projected
         .artifacts
         .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected.artifact_provenance.retain(|sha, _| {
+        projected
+            .artifacts
+            .values()
+            .any(|art| art.file_sha256() == Some(sha.as_str()))
+    });
     projected
         .observable_shapes
         .retain(|key, _| kept_keys.contains(key.as_str()));
@@ -650,6 +656,7 @@ fn project(
         &q.symbol_origins,
         &q.audit_obligation_scopes,
         &q.referee_symbols,
+        &projected.artifact_provenance,
         files,
         tables,
     ))

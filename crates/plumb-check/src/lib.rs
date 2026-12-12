@@ -165,6 +165,12 @@ impl ArtifactStore for MemoryStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Report {
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "plumb_domain::provenance::deserialize_provenance"
+    )]
+    pub artifact_provenance: BTreeMap<String, plumb_domain::ArtifactProvenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_point: Option<plumb_domain::verdict::BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,6 +194,7 @@ pub struct Report {
 impl Report {
     pub fn to_audit_body(&self, scope_id: Option<ScopeId>) -> AuditBody {
         AuditBody {
+            artifact_provenance: self.artifact_provenance.clone(),
             backend_point: self.backend_point.clone(),
             audit_summary: self.audit_summary.clone(),
             axiom_summary: self.axiom_summary.clone(),
@@ -1079,6 +1086,7 @@ pub fn check_with_memo(
     });
 
     Report {
+        artifact_provenance: elaborated.artifact_provenance.clone(),
         backend_point: None,
         audit_summary,
         axiom_summary: plumb_evaluate::ledger::axiom_report(
@@ -1586,6 +1594,7 @@ pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 
 pub fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
+        artifact_provenance: BTreeMap::new(),
         backend_point: None,
         audit_summary: None,
         axiom_summary: Default::default(),

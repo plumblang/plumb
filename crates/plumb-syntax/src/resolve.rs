@@ -532,10 +532,19 @@ fn load_selection_dependencies(
     );
     retain_empirical_sources(&lookup, selections, &mut references);
     for (key, artifact) in &lookup.program.artifacts {
+        let owner = lookup.module_of(key);
+        if let (Some(record), Some((path, _))) = (&artifact.provenance, &artifact.from)
+            && selections.contains_key(owner)
+        {
+            declarations.program.selection_provenance.push((
+                plumb_stdlib::is_std_module(owner),
+                path.value.clone(),
+                record.clone(),
+            ));
+        }
         if !matches!(artifact.kind, ArtifactKind::Matrix | ArtifactKind::Axes) {
             continue;
         }
-        let owner = lookup.module_of(key);
         for raw in artifact_names(owner, artifact).into_iter().flatten() {
             let dependencies = match artifact.kind {
                 ArtifactKind::Matrix => lookup
@@ -1595,7 +1604,16 @@ impl Declarations {
                 return;
             }
         };
+        let provenance = match crate::ast::artifact_provenance(pins) {
+            Ok(provenance) => provenance,
+            Err(message) => {
+                self.diagnostics
+                    .push(error(Code::InvalidDataArtifact, span, message));
+                return;
+            }
+        };
         let mut artifact = ResolvedArtifact {
+            provenance,
             options,
             name: name.clone(),
             kind,
@@ -1612,6 +1630,8 @@ impl Declarations {
         for pin in pins {
             match &pin.node {
                 Pin::Coordinates(_)
+                | Pin::Producer(_)
+                | Pin::Input(_)
                 | Pin::Delimiter(_)
                 | Pin::Layout(_)
                 | Pin::Labels(_)
@@ -4526,7 +4546,9 @@ pub(crate) fn visit_program(program: &mut ResolvedProgram, f: &mut dyn Visit) {
                     }
                 }
                 Pin::Includes(paths) => visit.paths(paths),
-                Pin::Delimiter(_)
+                Pin::Producer(_)
+                | Pin::Input(_)
+                | Pin::Delimiter(_)
                 | Pin::Layout(_)
                 | Pin::Labels(_)
                 | Pin::Objects(_)

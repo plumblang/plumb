@@ -1,5 +1,6 @@
 mod coordinates;
 mod fits;
+mod provenance;
 mod releases;
 mod typed_tables;
 use crate::ast::{
@@ -128,6 +129,8 @@ pub fn elaborate_with_dims(
         retain_lexemes: !resolved.correlations.is_empty() || !resolved.fits.is_empty(),
     };
     let mut artifacts = load_artifacts(&resolved, sources, store, &mut csv_covariances, &mut diags);
+    let artifact_provenance =
+        provenance::bind(&mut resolved, sources, store, &artifacts, &mut diags);
     check_matrix_includes(&mut resolved, &artifacts, &mut diags);
     let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
     let CsvCovariances {
@@ -171,6 +174,7 @@ pub fn elaborate_with_dims(
         axes_identity,
         resolved,
         artifacts,
+        artifact_provenance,
         observable_shapes,
         axes_roles,
         expectations,
@@ -5722,12 +5726,10 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
         Some((lit, _)) => quoted(&lit.value),
     };
     let bound_sha = match loaded {
-        Some(LoadedArtifact::Axes(_, sha)) | Some(LoadedArtifact::Matrix(_, sha)) => quoted(sha),
-        Some(LoadedArtifact::Dense(_, source, _) | LoadedArtifact::Table(_, source)) => {
-            quoted(&source.file_sha256)
-        }
         Some(LoadedArtifact::MissingBytes { expected_sha256 }) => quoted(expected_sha256),
-        _ => "unbound".to_string(),
+        _ => loaded
+            .and_then(LoadedArtifact::file_sha256)
+            .map_or_else(|| "unbound".to_string(), quoted),
     };
     sexpr(
         "artifact",
@@ -5769,7 +5771,16 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
             )),
             _ => None,
         })
-        .chain(art.release.iter().map(|r| sexpr("release", [r.dotted()]))),
+        .chain(art.release.iter().map(|r| sexpr("release", [r.dotted()])))
+        .chain(art.provenance.iter().flat_map(|record| {
+            use crate::parser::dump_provenance_file;
+            std::iter::once(dump_provenance_file("producer", &record.script)).chain(
+                record
+                    .inputs
+                    .iter()
+                    .map(|file| dump_provenance_file("input", file)),
+            )
+        })),
     )
 }
 

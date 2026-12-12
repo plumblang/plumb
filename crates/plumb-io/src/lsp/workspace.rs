@@ -366,29 +366,28 @@ impl Workspace {
                 let ItemKind::Artifact { pins, .. } = &item.kind else {
                     continue;
                 };
-                let Some(path) = pins.iter().find_map(|pin| match &pin.node {
+                for path in pins.iter().filter_map(|pin| match &pin.node {
                     Pin::From(path) => Some(path.value.as_str()),
-                    _ => None,
-                }) else {
-                    continue;
-                };
-                if !seen.insert((from_std, path)) {
-                    continue;
-                }
-                let artifact = if from_std {
-                    std_root.and_then(|root| locked_file(root, path).ok())
-                } else {
-                    root.and_then(|root| locked_file(root, path).ok())
-                };
-                if let Some(file) = artifact
-                    && let Ok(bytes) = fs::read(file)
-                {
-                    let key = if from_std {
-                        format!("{STD_ARTIFACT_PREFIX}{path}")
+                    other => other.supplied_file().map(|file| file.path.as_str()),
+                }) {
+                    if !seen.insert((from_std, path)) {
+                        continue;
+                    }
+                    let artifact = if from_std {
+                        std_root.and_then(|root| locked_file(root, path).ok())
                     } else {
-                        path.to_owned()
+                        root.and_then(|root| locked_file(root, path).ok())
                     };
-                    store.insert_hashed(key, bytes);
+                    if let Some(file) = artifact
+                        && let Ok(bytes) = fs::read(file)
+                    {
+                        let key = if from_std {
+                            format!("{STD_ARTIFACT_PREFIX}{path}")
+                        } else {
+                            path.to_owned()
+                        };
+                        store.insert_hashed(key, bytes);
+                    }
                 }
             }
         }

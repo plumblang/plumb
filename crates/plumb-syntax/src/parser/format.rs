@@ -1120,6 +1120,19 @@ impl Formatter<'_> {
 
     fn pin(&mut self, pin: &Pin, end: u32) -> Doc {
         let text = match pin {
+            Pin::Producer(file) | Pin::Input(file) => {
+                let kind = if matches!(pin, Pin::Producer(_)) {
+                    "producer"
+                } else {
+                    "input"
+                };
+                let from = if file.supplied { " from" } else { "" };
+                let head = format!("{kind}{from} {} sha256", quoted(&file.path));
+                let hash = quoted(&file.sha256);
+                return self.laid(format!("{head} {hash}"), |_| {
+                    vec![head.into(), Doc::nest(vec![Doc::Break(" "), hash.into()])]
+                });
+            }
             Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
             Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
             Pin::Hdu(HduPin::Index(index)) => format!("hdu {index}"),

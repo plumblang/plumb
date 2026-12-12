@@ -84,6 +84,7 @@ mod tests {
             compared("rate", "chi2", "70", "km/s/Mpc"),
         ];
         let body = AuditBody {
+            artifact_provenance: Default::default(),
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,
@@ -126,6 +127,7 @@ mod tests {
                 execution: ExecutionState::Completed,
             },
             body: AuditBody {
+                artifact_provenance: Default::default(),
                 backend_point: None,
                 axiom_summary: Default::default(),
                 open_goals: Vec::new(),
@@ -267,6 +269,7 @@ mod tests {
             ),
         ]);
         let body = AuditBody {
+            artifact_provenance: Default::default(),
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,

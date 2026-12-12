@@ -9,6 +9,7 @@ mod tests {
 
     fn sample_receipt() -> Receipt {
         let body = AuditBody {
+            artifact_provenance: Default::default(),
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,
