@@ -49,3 +49,46 @@ fn siren_host_velocities_constrain_the_product_of_hubble_rate_and_distance() {
         assert_eq!(run.report.audit_summary.unwrap().status, status, "{theory}");
     }
 }
+
+#[test]
+fn gw170817_provenance_tracks_the_extractor_and_its_release_pins() {
+    use crate::support::fixtures::sha256_hex;
+    use plumb::check::{MemoryStore, check_with_lean_evidence, prepare};
+    use plumb::syntax::{resolve::std_modules, span::SourceFile};
+
+    let mut store = MemoryStore::default();
+    store.insert_hashed(
+        "data/gw170817_h0_bins.axes.json",
+        include_bytes!("../../std/data/gw170817_h0_bins.axes.json").as_slice(),
+    );
+    let output = store.insert_hashed(
+        "data/gw170817_h0_bins.table.json",
+        include_bytes!("../../std/data/gw170817_h0_bins.table.json").as_slice(),
+    );
+    let source = SourceFile::new(
+        "siren.plumb",
+        r#"
+import std.astronomy.sirens.gw170817 (gw170817_posterior_counts as counts)
+claim released: sum(r in counts, r["draws"]) == 131072 expect conditional_result by exact_rational
+"#,
+    );
+    let prepared = prepare(&[source], &std_modules(), &store, None).unwrap();
+    let report = check_with_lean_evidence(&prepared, &Default::default(), None);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(report.expectations["released"]);
+    let body = report.to_audit_body(None);
+    assert_eq!(
+        body.artifact_provenance,
+        prepared.program.artifact_provenance
+    );
+    assert_eq!(body.artifact_provenance.len(), 1);
+    let record = &body.artifact_provenance[&output];
+    let script = include_str!("../../examples/astronomy/extract_gw170817.py");
+    assert_eq!(record.script.path, "examples/astronomy/extract_gw170817.py");
+    assert_eq!(record.script.sha256, sha256_hex(script.as_bytes()));
+    assert!(record.files().all(|file| !file.supplied));
+    assert_eq!(record.inputs.len(), 4);
+    for input in &record.inputs {
+        assert!(script.contains(&format!(r#""{}": "{}""#, input.path, input.sha256)));
+    }
+}

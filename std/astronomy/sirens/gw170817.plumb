@@ -89,9 +89,10 @@ inference gw170817_hubble_mode: cosmo.hubble_constant {
       stat.gw170817_velocity_likelihood
 }
 
--- Figure2.csv, public release https://dcc.ligo.org/LIGO-P1700296-v5/public.
--- Original SHA-256 aae86e0a84a43804e04de21f4316abc9baec02b1f244dd840fee43a3c883218d.
--- All 131072 paired draws, reduced by examples/astronomy/extract_gw170817.py.
+-- LIGO-P1700296-v5, https://dcc.ligo.org/LIGO-P1700296-v5/public.
+-- The extractor bins all 131072 paired draws from Figure2.csv, checks the
+-- H0 sequence against Figure1.csv and ExtendedDataFigure2.csv, and reads
+-- Figure3.csv for a separate inclination count.
 -- Rows are ascending half-open H0 bins. Columns give bounds in km/s/Mpc,
 -- then counts (all, cos(iota) <= -0.951, -0.944, -0.905 and -0.898).
 artifact gw170817_h0_bins: Axes
@@ -102,6 +103,13 @@ artifact gw170817_posterior_counts: Table[km/s/Mpc, km/s/Mpc, Dimensionless, Dim
   from "data/gw170817_h0_bins.table.json"
   axes gw170817_h0_bins
   rows 283
+  producer "examples/astronomy/extract_gw170817.py" sha256
+      "cab6367ebe6d48cb1a0f3a92f564cd577b5f130308cdf228d240bf8214617066"
+  input "Figure2.csv" sha256 "aae86e0a84a43804e04de21f4316abc9baec02b1f244dd840fee43a3c883218d"
+  input "Figure1.csv" sha256 "d1901efa8c4a76b5045e86c19be208f6f0a94256ee9b5c6423908fe5de3c77d2"
+  input "ExtendedDataFigure2.csv" sha256
+      "1f33c087c1d9304cef2bb48548856f32f6dea09fd313004cba6e0775c5d26136"
+  input "Figure3.csv" sha256 "49f4c261d309702267860718b740d77931e89b6200271768cc12924d6dc7b6fc"
 
 -- Eq. (13) divided by Eq. (7)'s H0 prior. The Gaussian normalizing constant
 -- cancels in an inclination quantile. Bound H0 and the exponent separately.

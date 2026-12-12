@@ -7,4 +7,5 @@ plumb.lock -text
 *.rs text eol=lf
 *.toml text eol=lf
 *.md text eol=lf
+examples/astronomy/extract_gw170817.py text eol=lf
 *.fits binary
