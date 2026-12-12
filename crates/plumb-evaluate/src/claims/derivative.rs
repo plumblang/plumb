@@ -771,7 +771,32 @@ pub fn effective_parameters<'p>(
             _ => None,
         })
     };
-    let simplified = simplify_deep(&term, true)?;
+    remaining_parameters(program, active, &term)
+}
+
+pub(crate) fn bridge_parameters<'p>(
+    program: &'p ResolvedProgram,
+    active: &'p ResolvedTheory,
+    bridge: &'p ResolvedBridge,
+    expr: &Expr,
+    binders: impl Iterator<Item = String>,
+    ranges: &BTreeMap<String, Interval>,
+    normalize: impl FnOnce(&mut Scalar),
+) -> Option<BTreeSet<String>> {
+    let mut scope = calculus_scope(Some(active), Some(active), binders);
+    scope.bridge = Some(bridge);
+    scope.ranges = Rc::new(global_ranges(Some(&active.name), Some(ranges)));
+    let mut term = expand_expr(program, None, None, &scope, expr, Expansion::Calculus).ok()?;
+    normalize(&mut term);
+    remaining_parameters(program, active, &term)
+}
+
+fn remaining_parameters(
+    program: &ResolvedProgram,
+    active: &ResolvedTheory,
+    term: &Scalar,
+) -> Option<BTreeSet<String>> {
+    let simplified = simplify_deep(term, true)?;
     let mut used = BTreeSet::new();
     simplified.visit(&mut |node| {
         let parameter = match node {

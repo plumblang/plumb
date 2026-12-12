@@ -132,3 +132,79 @@ fn each_addend_requires_its_own_parameter_evidence() {
         }
     }
 }
+
+#[test]
+fn repeated_role_calls_cancel_only_with_the_same_arguments() {
+    let library = format!("role t\n{PAIR}");
+    for arm in [
+        "z*sin(x*1 rad)",
+        "exp(z*x/8)/4",
+        "z*x*certified_root(u in range(-1,1), u-0.5)/3",
+        "z*x*integral(h in range(0,1), exp(h))/12",
+        "1/(2+z*x)",
+    ] {
+        for (difference, live) in [("t(1) - t(1)", false), ("t(1) - t(0)", true)] {
+            let proposal = format!(
+                "theory model {{ param x in [0,8] predict s = x
+                 predict response {{ t(z) = {arm}\n r = {difference} }} }}"
+            );
+            let summary = audit(&library, &proposal, &[("x", "6")], &[]);
+            assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{proposal}");
+            let result = &summary.predictive_surplus.baselines["reference"];
+            assert!(
+                result.unverified_observations.is_empty(),
+                "{proposal} {result:?}"
+            );
+            assert_eq!(result.readers["x"].contains("a"), live, "{proposal}");
+            assert!(result.readers["x"].contains("b"));
+        }
+    }
+}
+
+#[test]
+fn integral_identity_respects_binders_bounds_and_captures() {
+    let area = "integral(h in range(0,1), exp(h))";
+    for (other, live) in [
+        ("integral(t in range(0,1), exp(t))", false),
+        ("integral(t in range(0,1), exp(t/2))", true),
+        ("integral(t in range(0,1/2), exp(t))", true),
+        ("integral(t in range(0,1), exp(x/8))", true),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] predict r = x * ({area} - {other})/16 predict s = x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{other}");
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert!(
+            result.unverified_observations.is_empty(),
+            "{other} {result:?}"
+        );
+        assert_eq!(result.readers["x"].contains("a"), live, "{other}");
+    }
+}
+
+#[test]
+fn matching_values_never_identify_two_independent_role_arguments() {
+    let proposal = r#"
+theory model {
+  param x in [0,8]
+  param y in [0,8]
+  predict s = x
+  predict response {
+    t(z) = exp(z/8)/4
+    r = t(x) - t(y)
+  }
+}
+"#;
+    let library = format!("role t\n{PAIR}");
+    let equal = &[("x", "6"), ("y", "6")];
+    for (seed, fixed) in [(equal.as_slice(), &[][..]), (&[], equal.as_slice())] {
+        let summary = audit(&library, proposal, seed, fixed);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.readers["x"], ["a".into(), "b".into()].into());
+        assert_eq!(result.readers["y"], ["a".into()].into());
+        assert!(result.unverified_observations.is_empty());
+    }
+}

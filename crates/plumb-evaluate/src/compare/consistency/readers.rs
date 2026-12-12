@@ -1,4 +1,6 @@
 //! Effective parameters of observation rows on the audit and comparison domains.
+mod identity;
+
 use super::super::{Factors, RowCtx, eval::calculus_value, factors::affine_range};
 use super::*;
 use crate::claims::{
@@ -745,7 +747,9 @@ impl Slice {
                 continue;
             }
             let range = range.get_or_init(|| self.bindings(&self.values(&self.outer)));
+            let before = ctx.uncertain_interpolations.get();
             let enclosure = prediction.enclosure(range);
+            let deterministic = enclosure.is_some() && ctx.uncertain_interpolations.get() == before;
             match &enclosure {
                 Some(iv) if iv.is_point() => continue,
                 None if defer_numerics
@@ -769,10 +773,17 @@ impl Slice {
                     true
                 });
             }
-            if enclosure.is_some()
+            if deterministic
                 && !candidates.is_empty()
                 && let Some(support) = prediction.addend_axes(body, range, axes)
             {
+                candidates.retain(|i| support.contains(i));
+            }
+            if deterministic
+                && !candidates.is_empty()
+                && let Some(names) = prediction.bridge_dependencies(plan, body, &fallback, &inputs)
+            {
+                let support = self.axes(&names);
                 candidates.retain(|i| support.contains(i));
             }
             uncertain.extend(candidates);
@@ -927,20 +938,11 @@ impl Row<'_> {
             Owner::Bridge(_) => {
                 let program = self.ev.cx.program;
                 let inputs = inputs();
-                let locals = self
-                    .arm
-                    .binders
-                    .iter()
-                    .filter(|b| {
-                        !fallback.contains(&b.span)
-                            || !self.theory.params.iter().any(|p| p.name.text == b.text)
-                    })
-                    .map(|b| b.text.clone());
                 effective_parameters(
                     &program.resolved,
                     &self.theory.name,
                     body,
-                    locals,
+                    self.locals(fallback),
                     &inputs.ranges,
                     &inputs.bindings,
                 )
@@ -961,6 +963,20 @@ impl Row<'_> {
                 )
             }
         }
+    }
+
+    fn locals<'a>(
+        &'a self,
+        fallback: &'a BTreeSet<plumb_syntax::span::Span>,
+    ) -> impl Iterator<Item = String> + 'a {
+        self.arm
+            .binders
+            .iter()
+            .filter(|b| {
+                !fallback.contains(&b.span)
+                    || !self.theory.params.iter().any(|p| p.name.text == b.text)
+            })
+            .map(|b| b.text.clone())
     }
 
     // Treat any opaque input as a distinct indeterminate. Only use this composition to
