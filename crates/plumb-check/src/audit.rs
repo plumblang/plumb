@@ -2698,49 +2698,122 @@ pub fn global_joint(
             covered = &ordered;
         }
     }
-    // Seed with the first independent pair, then greedily extend it to a
-    // maximal independent subset. A composite probe may overlap both members.
-    let mut pair = None;
-    'pairs: for (i, left) in covered.iter().enumerate() {
-        for (j, right) in covered.iter().enumerate().skip(i + 1) {
-            joint.observed.clear();
-            append(&mut joint, left);
-            append(&mut joint, right);
-            if detect_aliased_data_leaves(program, &joint).is_none() {
-                pair = Some((i, j));
-                break 'pairs;
-            }
+    let extend = |joint: &mut ResolvedCompare, seed: &[usize], rest: &[usize]| {
+        joint.observed.clear();
+        for &i in seed {
+            append(joint, covered[i]);
         }
-    }
-    joint.observed.clear();
-    let mut included = Vec::new();
-    let mut skipped = Vec::new();
-    if let Some((i, j)) = pair {
-        for k in [i, j] {
-            append(&mut joint, covered[k]);
-            included.push(k);
+        if detect_aliased_data_leaves(program, joint).is_some() {
+            return None;
         }
-        for (k, block) in covered.iter().enumerate() {
-            if k == i || k == j {
+        let mut blocks: Vec<_> = seed.iter().map(|&i| covered[i]).collect();
+        let mut skipped = Vec::new();
+        for &i in rest {
+            if seed.contains(&i) {
                 continue;
             }
+            let block = covered[i];
             let before = joint.observed.len();
-            append(&mut joint, block);
-            if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
+            append(joint, block);
+            if let Some(detail) = detect_aliased_data_leaves(program, joint) {
                 skipped.push((&block.name, detail.detail));
                 joint.observed.truncate(before);
             } else {
-                included.push(k);
+                blocks.push(block);
             }
         }
-    } else {
-        // With no independent pair the kernel records its usual shared-data refusal.
-        for (k, block) in covered.iter().enumerate() {
-            append(&mut joint, block);
-            included.push(k);
+        Some((blocks, skipped))
+    };
+    let check =
+        |subset| evaluate_joint_subset(program, name, subset, findings, fixed_point, memo, factors);
+    let all: Vec<_> = (0..covered.len()).collect();
+    // Start with the first independent pair. A composite probe may overlap both members.
+    let (blocks, skipped) = all
+        .iter()
+        .find_map(|&i| (i + 1..covered.len()).find_map(|j| extend(&mut joint, &[i, j], &all)))
+        .unwrap_or_else(|| {
+            // With no independent pair the kernel records its usual shared-data refusal.
+            joint.observed.clear();
+            for block in covered {
+                append(&mut joint, block);
+            }
+            (covered.to_vec(), Vec::new())
+        });
+    let conflict = |finding: &Finding| {
+        matches!(
+            finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict { .. }
+            }
+        )
+    };
+    let primary = check(JointSubset {
+        joint,
+        blocks,
+        skipped,
+    });
+    if primary.1.is_empty() || conflict(&primary.0) {
+        return primary;
+    }
+
+    // Only a certified exclusion can replace the original partial result. Seed
+    // with an omitted block or pair, then add compatible originals first.
+    const MAX_ALTERNATIVE_SEEDS: usize = 16;
+    let excluded: BTreeSet<_> = primary.1.iter().collect();
+    let (mut omitted, mut rest): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|&i| excluded.contains(&covered[i].name));
+    omitted.sort_by_key(|&i| &covered[i].name);
+    rest.extend_from_slice(&omitted);
+    let singles = omitted.iter().map(|&i| vec![i]);
+    let pairs = omitted
+        .iter()
+        .enumerate()
+        .flat_map(|(k, &i)| omitted[..k].iter().map(move |&j| vec![j, i]));
+    let mut tried = BTreeSet::new();
+    for seed in singles.chain(pairs).take(MAX_ALTERNATIVE_SEEDS) {
+        let mut joint = covered[seed[0]].clone();
+        let Some((blocks, skipped)) = extend(&mut joint, &seed, &rest) else {
+            continue;
+        };
+        if blocks.len() < 2 || skipped.is_empty() {
+            continue;
+        }
+        let omissions: Vec<_> = skipped.iter().map(|(id, _)| *id).collect();
+        if tried.insert(omissions) {
+            let alternative = check(JointSubset {
+                joint,
+                blocks,
+                skipped,
+            });
+            if conflict(&alternative.0) {
+                return alternative;
+            }
         }
     }
-    let blocks: Vec<_> = included.into_iter().map(|i| covered[i]).collect();
+    primary
+}
+
+struct JointSubset<'a> {
+    joint: ResolvedCompare,
+    blocks: Vec<&'a ResolvedCompare>,
+    skipped: Vec<(&'a ObligationId, String)>,
+}
+
+fn evaluate_joint_subset(
+    program: &ElaboratedProgram,
+    name: &str,
+    subset: JointSubset<'_>,
+    findings: &BTreeMap<String, Finding>,
+    fixed_point: bool,
+    memo: &ComparisonMemo,
+    factors: &Factors,
+) -> (Finding, Vec<ObligationId>) {
+    let JointSubset {
+        mut joint,
+        blocks,
+        skipped,
+    } = subset;
     if blocks[0].name != joint.name {
         joint = ResolvedCompare {
             observed: joint.observed,
