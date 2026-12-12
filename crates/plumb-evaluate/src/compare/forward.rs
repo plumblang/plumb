@@ -266,7 +266,8 @@ pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String>
     scale_coordinates(units, plumb_syntax::coordinates::parse(units, text, &[])?)
 }
 
-pub(super) fn manifest_coordinates(units: &Units, item: &AxesItem) -> Result<Vec<Coord>, String> {
+#[doc(hidden)]
+pub fn manifest_coordinates(units: &Units, item: &AxesItem) -> Result<Vec<Coord>, String> {
     match item.typed_coordinates() {
         Some(values) => scale_coordinates(units, values.to_vec()),
         None => parse_coordinate(units, &item.coordinate),

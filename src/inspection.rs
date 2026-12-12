@@ -214,7 +214,15 @@ fn print_requirements(report: &Requirements) {
         }
         for (role, data) in &observation.roles {
             print!("    {role}  {}", data.expected_unit);
-            if !data.coordinate_axes.is_empty() {
+            if !data.coordinates.is_empty() {
+                let signature = data
+                    .coordinates
+                    .iter()
+                    .map(|c| format!("{}: {} [{}]", c.name, c.role, c.expected_unit))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                print!("  over ({signature})");
+            } else if !data.coordinate_axes.is_empty() {
                 print!("  over ({})", joined(&data.coordinate_axes));
             }
             println!();

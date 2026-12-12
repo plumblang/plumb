@@ -2,11 +2,12 @@ use super::{CheckCache, Provenance, RunOptions, RunnerError};
 use crate::loader::{declares_scope, load_scope_in, warm_std_parses};
 use crate::runner::{prepare_embedded_std, structure_diagnostics};
 use plumb_check::Report;
+use plumb_check::inspect::{CoordinateRole, coordinate_roles};
 use plumb_domain::verdict::ExperimentRecord;
 use plumb_domain::{
     AssumptionKind, AuditStatus, AxiomReport, CoverageMatrix, Disposition, OpenGoal, RefusalReason,
 };
-use plumb_evaluate::compare::row_coordinate_names;
+use plumb_evaluate::compare::forward::manifest_coordinates;
 use plumb_evaluate::graph::{Node, Target, audit_observation, compare_upstreams, lineage};
 use plumb_evaluate::ledger::{axiom_report, own_obligation_ledger};
 use plumb_syntax::ast::{Judge, Path, ScopeEntry, ScopePolicy, Stage};
@@ -71,6 +72,8 @@ pub struct Observation {
 pub struct Role {
     pub expected_unit: String,
     pub coordinate_axes: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub coordinates: Vec<CoordinateRole>,
 }
 
 #[derive(Debug, Serialize)]
@@ -405,18 +408,21 @@ impl Observation {
     fn read(program: &ElaboratedProgram, name: &str) -> Self {
         let p = &program.resolved;
         let mut roles = BTreeMap::<String, Role>::new();
-        let mut add = |role: &str, coordinate: Option<&str>| {
+        let mut add = |role: &str, row: Option<&plumb_syntax::ir::AxesItem>| {
             let Some(decl) = p.roles.get(role) else {
                 return;
             };
             let entry = roles.entry(role.to_owned()).or_insert_with(|| Role {
                 expected_unit: type_text(&decl.ty),
+                coordinates: coordinate_roles(p, decl),
                 ..Default::default()
             });
-            if let Some(value) = coordinate {
+            if let Some(row) = row
+                && let Ok(values) = manifest_coordinates(&p.units, row)
+            {
                 entry
                     .coordinate_axes
-                    .extend(row_coordinate_names(&p.units, value));
+                    .extend(values.into_iter().map(|c| c.name));
             }
         };
         match program.observable_shapes.get(name) {
@@ -427,7 +433,7 @@ impl Observation {
                 {
                     for (role, row) in rows.iter().zip(&manifest.items) {
                         if let Some(role) = role {
-                            add(role, Some(&row.coordinate));
+                            add(role, Some(row));
                         }
                     }
                 }

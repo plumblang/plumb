@@ -1,7 +1,7 @@
 use super::*;
 use plumb_evaluate::compare::Real;
 use plumb_evaluate::compare::eval::{Ctx, Env, Ev};
-use plumb_evaluate::compare::forward::parse_coordinate;
+use plumb_evaluate::compare::forward::manifest_coordinates;
 use plumb_evaluate::num::{UnitScale, q_canonical};
 use plumb_syntax::ir::{
     ArtifactKind, AxesArtifact, Dim, DimRatVec, LoadedArtifact, ObservableShape, role_type_dim,
@@ -26,6 +26,24 @@ impl From<Real> for Value {
             },
         }
     }
+}
+
+pub fn coordinate_roles(
+    p: &ResolvedProgram,
+    role: &plumb_syntax::ir::ResolvedRole,
+) -> Vec<CoordinateRole> {
+    role.coordinates
+        .iter()
+        .map(|coordinate| {
+            let name = coordinate.role.dotted();
+            let (module, original) = symbol_id(p, &name);
+            CoordinateRole {
+                name: coordinate.name.text.clone(),
+                role: format!("{module}::{original}"),
+                expected_unit: type_text(&p.roles[&name].ty),
+            }
+        })
+        .collect()
 }
 
 impl Quantity {
@@ -136,10 +154,19 @@ impl Build<'_> {
                 role.name_span,
                 Detail::Role {
                     description: role.doc.clone(),
+                    coordinates: coordinate_roles(self.p, role),
                 },
                 Some(Quantity::typed(&self.p.units, &role.ty)),
             );
             self.units(&id, &role.ty);
+            for axis in &role.coordinates {
+                self.edge(
+                    &id,
+                    &self.id(&axis.role.dotted()),
+                    Relation::CoordinateRole,
+                    Some(axis.role.span),
+                );
+            }
         }
         self.data();
         for (key, d) in &self.p.defs {
@@ -410,15 +437,23 @@ impl Build<'_> {
                 if let Some(role) = &role {
                     self.edge(&id, role, Relation::Role, None);
                 }
-                let parsed = parse_coordinate(&self.p.units, &row.coordinate);
+                let parsed = manifest_coordinates(&self.p.units, row);
                 let coordinate_error = parsed.as_ref().err().cloned();
                 let components = parsed
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|c| Coordinate {
-                        name: c.name,
-                        dimension: Dim::from_vec(c.dim),
-                        coherent_value: c.value_si.into(),
+                    .map(|c| {
+                        let role = c.role.as_deref().map(|name| self.id(name));
+                        if let Some(key) = &role {
+                            self.edge(&id, key, Relation::CoordinateRole, None);
+                        }
+                        Coordinate {
+                            source_key: c.source.unwrap_or_else(|| c.name.clone()),
+                            role,
+                            name: c.name,
+                            dimension: Dim::from_vec(c.dim),
+                            coherent_value: c.value_si.into(),
+                        }
                     })
                     .collect();
                 Axis {

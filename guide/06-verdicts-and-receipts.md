@@ -609,6 +609,7 @@ any scientific conflict or blocked result. Time and cache hits do not enter
 this test. `status: "mismatch"` includes both body hashes and the scientific
 changes. A missing input, changed executable or unverified lock gives an
 error before replay can establish a match.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -633,6 +634,13 @@ With `--json`, both results contain `entry`, `theories` and `graph`.
   `declared_by` and optional `mixin` and `overrides` IDs. `assumes` lists
   theory grants. `premises` also follows effective members' dependencies.
   `--theory` filters this list of theories and keeps the program graph available.
+- A role's `coordinates` list names its physical axes and their expected
+  units. The same signature appears under the observation in
+  `plumb requirements --json`. A manifest can publish `elapsed=250 ms`
+  and map `elapsed` to a time coordinate `t`. Under the axis row's
+  `components`, `name` is then `t`, `source_key` is `elapsed` and the
+  coherent value is 1/4 second. Follow `coordinate_role` edges to the
+  definitions behind those bindings.
 - Index `graph.nodes` by `id`. Each node has `name`, `aliases`, `kind`,
   `location` and kind-specific fields. A `quantity` can carry the written
   `source`, resolved `expression`, `ty`, `dimension`, `unit`, `role` or

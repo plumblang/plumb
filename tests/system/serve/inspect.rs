@@ -942,3 +942,54 @@ audit suggested: light_time against std.gravity.cassini {{
     assert_eq!(tampered["result"], error);
     session.finish();
 }
+
+#[test]
+fn inspection_resolves_the_physical_axis_and_keeps_the_release_label() {
+    let tmp = workspace(
+        r#"
+role lab.time: s
+role lab.distance(t: lab.time): m
+artifact epochs: Axes from "axis.json" rows 2 coordinates (t: lab.time from "elapsed")
+measurement raw: Vector[epochs, m] { value 2 m noise gaussian(sigma = 1 m) }
+theory trial { speed in [0, 3] m/s }
+compare at_times: raw ~ trial accept chi2 <= 9 by consistency_graph
+"#,
+    );
+    let root = tmp.path();
+    let axis = json!({"schema_version":"plumb.axis_manifest/v1","id":"epochs","items":[
+        {"id":"near","role":"lab.distance","unit":"m","coordinate":"elapsed=250 ms"},
+        {"id":"far","role":"lab.distance","unit":"m","coordinate":"elapsed=3000 ms"}
+    ]});
+    fs::write(root.join("axis.json"), axis.to_string()).unwrap();
+    let result = inspect(root, &["expand", "input.plumb"]);
+    let signature = json!([{"name":"t","role":"<entry>::lab.time","expected_unit":"s"}]);
+    assert_eq!(
+        node(&result, "<entry>::lab.distance")["coordinates"],
+        signature
+    );
+    let component = &node(&result, "<entry>::epochs")["coordinates"][0]["components"][0];
+    assert_eq!(component["name"], "t");
+    assert_eq!(component["source_key"], "elapsed");
+    assert_eq!(component["role"], "<entry>::lab.time");
+    assert_eq!(component["coherent_value"]["coefficient"], "1/4");
+    edge(
+        &result,
+        "<entry>::epochs",
+        "coordinate_role",
+        "<entry>::lab.time",
+    );
+    edge(
+        &result,
+        "<entry>::lab.distance",
+        "coordinate_role",
+        "<entry>::lab.time",
+    );
+    let requirements = cli(root, &root.join("cache"), &["requirements", "input.plumb"]);
+    let role = &requirements["observations"]["raw"]["roles"]["lab.distance"];
+    assert_eq!(role["coordinates"], signature, "{requirements}");
+    assert_eq!(role["coordinate_axes"], json!(["t"]));
+    assert_eq!(
+        requirements["open_goals"][0]["coordinate_axes"],
+        json!(["t"])
+    );
+}

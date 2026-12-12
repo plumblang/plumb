@@ -15,6 +15,7 @@ use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, ResolvedTheory, symbo
 use plumb_syntax::parser::{expr_text, type_text};
 use plumb_syntax::resolve::ENTRY;
 use plumb_syntax::span::{FileId, SourceFile, Span};
+pub use quantities::coordinate_roles;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Default)]

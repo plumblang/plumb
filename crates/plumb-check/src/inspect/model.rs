@@ -148,6 +148,7 @@ pub enum Detail {
     },
     Role {
         description: String,
+        coordinates: Vec<CoordinateRole>,
     },
     Bridge {
         theory: Id,
@@ -347,8 +348,18 @@ pub struct Axis {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct CoordinateRole {
+    pub name: String,
+    pub role: Id,
+    pub expected_unit: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Coordinate {
     pub name: String,
+    pub source_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<Id>,
     pub dimension: Dim,
     pub coherent_value: Value,
 }
@@ -506,6 +517,7 @@ pub enum Relation {
     Calls,
     UsesUnit,
     Role,
+    CoordinateRole,
     Assumes,
     Requires,
     Ledger,
