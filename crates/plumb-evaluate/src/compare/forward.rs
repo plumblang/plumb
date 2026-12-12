@@ -1401,6 +1401,7 @@ impl<'a> Kernel<'a> {
             let Some((axis, sha)) = self.axes_of(obs)? else {
                 continue;
             };
+            let observed_axis = vector_axes(obs).expect("a vector axis");
             let labels: Vec<_> = axis.items.iter().map(|i| &i.id).collect();
             if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
                 && let Some((reference, _)) = reference
@@ -1424,9 +1425,9 @@ impl<'a> Kernel<'a> {
                 };
                 if self.p.artifacts.get(&name).is_some_and(|art| {
                     art.axes.iter().any(|declared| {
-                        matches!(self.prog.artifacts.get(&declared.dotted()),
-                            Some(LoadedArtifact::Axes(other, digest))
-                            if digest == sha && !axis.same_coordinate_bindings(other))
+                        let key = declared.dotted();
+                        matches!(self.prog.artifacts.get(&key), Some(LoadedArtifact::Axes(_, digest))
+                            if digest == sha && !self.prog.aligned_axes(&observed_axis, &key))
                     })
                 }) {
                     return mismatch("declares different physical coordinates on");
@@ -2559,6 +2560,60 @@ impl<'a> Kernel<'a> {
         })))
     }
 
+    fn gate_noise_axes(&self, obs: &ResolvedObservable, name: &str) -> Run<()> {
+        let mismatch = || {
+            Halt::Blocked(
+                RefusalReason::AxisMismatch,
+                Some(name.to_string()),
+                format!(
+                    "matrix `{name}` does not match the physical rows of `{}`",
+                    obs.name
+                ),
+            )
+        };
+        let axes = &self.p.artifacts[name].axes;
+        let first = axes.first().ok_or_else(mismatch)?.dotted();
+        if let Some(LoadedArtifact::Matrix(matrix, _)) = self.prog.artifacts.get(name)
+            && !matrix.matches_manifest(self.prog.artifacts.get(&first))
+        {
+            return Err(mismatch());
+        }
+        let observed = vector_axes(obs);
+        for axis in axes {
+            let key = axis.dotted();
+            let Some(LoadedArtifact::Axes(manifest, digest)) = self.prog.artifacts.get(&key) else {
+                return Err(mismatch());
+            };
+            if let Some(expected) = &observed {
+                if !matches!(self.prog.artifacts.get(expected), Some(LoadedArtifact::Axes(_, sha)) if sha == digest)
+                    || !self.prog.aligned_axes(expected, &key)
+                {
+                    return Err(mismatch());
+                }
+            } else {
+                let [row] = manifest.items.as_slice() else {
+                    return Err(mismatch());
+                };
+                let role = scalar_role(obs)
+                    .and_then(|role| self.p.canonical_role(&role))
+                    .ok_or_else(mismatch)?;
+                let (_, unit) = observable_unit(&self.p.units, obs).map_err(|_| mismatch())?;
+                let (_, label) = symbol_id(self.p, &obs.name);
+                if (row.id != label && row.id != obs.name)
+                    || self.p.axis_item_role(row) != Ok(role)
+                    || !self.p.same_row_unit(&row.unit, &unit)
+                    || !self
+                        .p
+                        .same_physical_coordinates(self.prog.scalar_axis(&obs.name), Some(row))
+                    || !self.prog.aligned_axes(&first, &key)
+                {
+                    return Err(mismatch());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn noise(
         &self,
         ctx: &Ctx<'_>,
@@ -2593,20 +2648,7 @@ impl<'a> Kernel<'a> {
                 };
                 if let Some(ExprKind::Name(path)) = named_arg(args, matrix_name).map(|e| &e.kind) {
                     let name = path.dotted();
-                    if precision
-                        && let Some((_, observable_sha)) = self.axes_of(obs)?
-                        && !self.p.artifacts[&name].axes.iter().all(|axis| {
-                            matches!(self.prog.artifacts.get(&axis.dotted()),
-                                Some(LoadedArtifact::Axes(_, sha)) if sha == observable_sha)
-                        })
-                    {
-                        return Err(Halt::Blocked(
-                            RefusalReason::AxisMismatch,
-                            Some(name),
-                            "the precision matrix axes differ from the observation's row order"
-                                .into(),
-                        ));
-                    }
+                    self.gate_noise_axes(obs, &name)?;
                     let mut normalization = q_one();
                     if let Type::Named { args, .. } = &self.p.artifacts[&name].ty
                         && let [unit] = args.as_slice()
@@ -2696,21 +2738,6 @@ impl<'a> Kernel<'a> {
                     else {
                         return failed(format!("`{}` is not a loaded matrix", path.dotted()));
                     };
-                    if precision
-                        && vector_axes(obs).is_some()
-                        && !m
-                            .labels
-                            .iter()
-                            .map(|label| Some(label.as_str()))
-                            .eq(rows.iter().map(|row| row.id.as_deref()))
-                    {
-                        return Err(Halt::Blocked(
-                            RefusalReason::AxisMismatch,
-                            Some(name),
-                            "precision matrix labels differ from the observation's row order"
-                                .into(),
-                        ));
-                    }
                     let entries = m
                         .entries
                         .iter()

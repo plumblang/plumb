@@ -274,3 +274,119 @@ compare joint: first, second ~ model accept chi2 <= 1.5 by consistency_graph
         }
     }
 }
+
+fn noise_conflict(report: &Report, expected: &str) {
+    use plumb::evaluate::num::{q_from_str, q_int};
+
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for id in THREE {
+        let f = &report.findings[*id];
+        assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
+        let m = f
+            .measures
+            .get("chi2")
+            .or_else(|| f.measures.get("chi2_min"))
+            .unwrap();
+        if let Some(bounds) = m.as_interval() {
+            let (lo, hi) = bounds.rationals().unwrap();
+            let exact = q_from_str(expected).unwrap();
+            assert!(q_int(1) < lo && lo <= exact && exact <= hi, "{f:?}");
+        } else {
+            assert_eq!(m.as_str(), Some(expected), "{f:?}");
+        }
+    }
+}
+
+#[test]
+fn scalar_covariance_and_precision_check_the_declared_physical_row() {
+    let source = r#"
+role demo.length: m
+role demo.other: m
+artifact rows_axis: Axes from "a.json"
+artifact noise_data: Matrix from "noise.json" axes rows_axis
+measurement observed: demo.length { value 1 m noise gaussian(cov = noise_data) }
+theory model { predict demo.length = 1 m }
+compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
+compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
+"#;
+    let run = |src: &str, row: (&str, &str, &str)| {
+        let mut store = MemoryStore::default();
+        axis(&mut store, "a.json", &[row]);
+        let matrix = json!({"schema_version":"plumb.matrix/v1","id":"noise","labels":[row.0],
+            "entries":[["1"]],"includes":[]});
+        store.insert_hashed("noise.json", serde_json::to_vec(&matrix).unwrap());
+        store.insert_hashed("noise.csv", b"1\n".to_vec());
+        evaluate(src, &store)
+    };
+    let valid = ("observed", "demo.length", "");
+    for src in [
+        source.to_owned(),
+        source.replace(
+            r#"Matrix from "noise.json" axes rows_axis"#,
+            r#"CSV layout matrix from "noise.csv" axes rows_axis, rows_axis"#,
+        ),
+    ] {
+        for src in [src.clone(), src.replace("cov =", "precision =")] {
+            score(&run(&src, valid), THREE, "compared", "0");
+            noise_conflict(
+                &run(&src.replace("length = 1 m", "length = 3 m"), valid),
+                "4",
+            );
+            for other in [
+                ("other", valid.1, ""),
+                (valid.0, "demo.other", ""),
+                (valid.0, valid.1, "z=3"),
+            ] {
+                axis_refusal(&run(&src, other), THREE);
+            }
+        }
+    }
+}
+
+#[test]
+fn dense_covariance_requires_both_axes_to_identify_the_same_release() {
+    let source = r#"
+role demo.length: m
+release survey: "The measured rows"
+release second: "Another release"
+artifact samples: Axes from "axis.json" release survey
+artifact other: Axes from "axis.json" release survey
+artifact noise_data: CSV layout matrix from "noise.csv" axes samples, other
+measurement observed: Vector[samples, m] { value 1 m noise gaussian(cov = noise_data) }
+theory model { predict demo.length = 1 m }
+compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
+compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
+"#;
+    let mut store = data(["z=0.5", "z=3"]);
+    store.insert_hashed("noise.csv", b"1,0\n0,1\n".to_vec());
+    let wrong = source.replace(
+        r#"other: Axes from "axis.json" release survey"#,
+        r#"other: Axes from "axis.json" release second"#,
+    );
+    let bind = |src: &str| {
+        src.replace(
+            r#""The measured rows""#,
+            r#""The measured rows" covariance noise_data"#,
+        )
+    };
+    for src in [source.to_owned(), bind(source)] {
+        score(&evaluate(&src, &store), THREE, "compared", "0");
+        noise_conflict(
+            &evaluate(&src.replace("length = 1 m", "length = 3 m"), &store),
+            "8",
+        );
+    }
+    for mode in ["cov", "precision"] {
+        axis_refusal(
+            &evaluate(&wrong.replace("cov =", &format!("{mode} =")), &store),
+            THREE,
+        );
+    }
+    diagnostic(
+        &evaluate(&bind(&wrong), &store),
+        Code::ArtifactShapeMismatch,
+        "must cover all",
+    );
+}

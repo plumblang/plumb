@@ -140,10 +140,23 @@ pub(super) fn register(
         let id = symbol_id(p, key);
         let name = cov.dotted();
         let n = releases[&id].rows.len();
-        let valid = p.artifacts.get(&name).and_then(|art| art.axes.first()).is_some_and(|ax| {
-            let ax = ax.dotted();
-            axes.get(&ax).is_some_and(|a| a.release == id && a.rows.len() == n) &&
-            (matches!(arts.get(&name), Some(LoadedArtifact::Matrix(m, _)) if m.matches_manifest(arts.get(&ax))) || matches!(arts.get(&name), Some(LoadedArtifact::Dense(d,_,_)) if d.shape==[n,n] && p.artifacts[&name].axes.iter().all(|a| matches!((arts.get(&a.dotted()),arts.get(&ax)), (Some(LoadedArtifact::Axes(_,s)),Some(LoadedArtifact::Axes(_,t))) if s==t))))
+        let valid = p.artifacts.get(&name).is_some_and(|art| {
+            let Some(ax) = art.axes.first().map(Path::dotted) else {
+                return false;
+            };
+            let Some(LoadedArtifact::Axes(rows, digest)) = arts.get(&ax) else {
+                return false;
+            };
+            let covers = |key: &str| axes.get(key).is_some_and(|a| a.release == id && a.rows.len() == n);
+            covers(&ax) && match arts.get(&name) {
+                Some(LoadedArtifact::Matrix(m, _)) => m.matches_manifest(arts.get(&ax)),
+                Some(LoadedArtifact::Dense(d, _, _)) => d.shape == [n, n] && art.axes.iter().all(|other| {
+                    let key = other.dotted();
+                    covers(&key) && matches!(arts.get(&key), Some(LoadedArtifact::Axes(cols, sha))
+                        if sha == digest && rows.same_coordinate_bindings(cols) && p.same_axis_rows(rows, cols))
+                }),
+                _ => false,
+            }
         });
         if !valid {
             report(

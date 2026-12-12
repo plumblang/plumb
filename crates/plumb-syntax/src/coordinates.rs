@@ -1,6 +1,9 @@
 //! Parse the manifest number and unit once, retaining the release's original label.
 use crate::ast::Coordinate;
-use crate::ir::{AxesArtifact, AxesItem, DimRatVec, Frac, ResolvedProgram, Units};
+use crate::ir::{
+    AxesArtifact, AxesItem, DimRatVec, ElaboratedProgram, Frac, LoadedArtifact, ResolvedProgram,
+    Units,
+};
 use num_rational::BigRational;
 use num_traits::{One, Zero};
 use plumb_domain::data::rational::q_from_str;
@@ -151,7 +154,7 @@ impl ResolvedProgram {
             })
     }
 
-    fn same_row_unit(&self, left: &str, right: &str) -> bool {
+    pub fn same_row_unit(&self, left: &str, right: &str) -> bool {
         let spec = |text| Some((DimRatVec::from_unit_text(&self.units, text)?, unit_scale(&self.units, text)?));
         left == right || matches!((spec(left), spec(right)), (Some(a), Some(b)) if a == b)
     }
@@ -176,5 +179,20 @@ impl ResolvedProgram {
                     .iter()
                     .zip(&right.items)
                     .all(|(a, b)| self.same_axis_row(a, b)))
+    }
+}
+
+impl ElaboratedProgram {
+    /// Equal manifest bytes alone do not identify the release or the roles attached by a module.
+    pub fn aligned_axes(&self, left: &str, right: &str) -> bool {
+        let (Some(LoadedArtifact::Axes(a, x)), Some(LoadedArtifact::Axes(b, y))) =
+            (self.artifacts.get(left), self.artifacts.get(right))
+        else {
+            return false;
+        };
+        let release = |name: &str| self.axes_identity.get(name).map(|id| &id.release);
+        release(left) == release(right)
+            && (x != y || a.same_coordinate_bindings(b))
+            && self.resolved.same_axis_rows(a, b)
     }
 }
