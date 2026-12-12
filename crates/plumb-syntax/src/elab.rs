@@ -4063,9 +4063,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                                 return Dim::Any;
                             }
                             if let Some(row) = &mut self.coordinate_row {
-                                // Match the evaluator's unit for untyped cells on the comparison row.
-                                if let Some((&name, dim)) =
-                                    row.coordinates.get_key_value(column.value.as_str())
+                                if let Some(key) =
+                                    coordinates::column_binder(self.p, &name, &column.value)
+                                    && let Some((&name, dim)) = row.coordinates.get_key_value(key)
                                 {
                                     row.matched_column.get_or_insert(name);
                                     return dim.clone();

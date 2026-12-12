@@ -2,6 +2,25 @@ use super::*;
 use crate::ast::Coordinate;
 use crate::coordinates::{Value, parse};
 
+// Aligned axes agree on physical binders but can print different source keys.
+pub(super) fn column_binder<'a>(
+    p: &'a ResolvedProgram,
+    table: &str,
+    column: &'a str,
+) -> Option<&'a str> {
+    let [source] = p.artifacts.get(table)?.axes.as_slice() else {
+        return None;
+    };
+    let declared = p.artifacts.get(&source.dotted())?.coordinates();
+    if declared.is_empty() {
+        return Some(column);
+    }
+    declared
+        .iter()
+        .find(|c| c.source_key() == column)
+        .map(|c| c.name.text.as_str())
+}
+
 pub(super) fn check_manifest(
     p: &ResolvedProgram,
     art: &ResolvedArtifact,

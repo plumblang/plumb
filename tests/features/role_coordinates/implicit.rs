@@ -284,6 +284,72 @@ fn raw_coordinate_columns_use_the_unit_of_the_read_axis() {
     axis_refusal(&evaluate(&source, &store), THREE);
 }
 
+const CLOCK: &str = r#"
+role lab.time: s
+role lab.radius: m
+role demo.length(t: lab.time, x: lab.radius): m
+artifact samples: Axes from "axis.json" coordinates (t: lab.time from "T", x: lab.radius from "X")
+artifact grid: Axes from "grid.json" coordinates (x: lab.radius from "T", t: lab.time from "X")
+artifact readings: Table from "readings.json" axes samples
+artifact template: Table from "template.json" axes grid
+def clock_cell = template["X"]
+def elapsed = clock_cell
+measurement observed: Vector[samples, m] {
+  value readings["length"]
+  noise gaussian(sigma = 1 m)
+}
+theory model { predict demo.length(t, x) = elapsed * (1 m / 1 s) }
+compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
+compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
+"#;
+
+fn clock_data() -> MemoryStore {
+    let mut store = fit_data(["T=0.5 s, X=3 m", "X=0.5 m, T=3 s"]);
+    axis(
+        &mut store,
+        "grid.json",
+        &[
+            (A.0, A.1, "X=500 ms, T=3000 mm"),
+            (B.0, B.1, "T=500 mm, X=3000 ms"),
+        ],
+    );
+    let table = json!({"schema_version":"plumb.table/v1", "id":"grid", "columns":["X", "T"],
+        "rows":[{"label":A.0, "values":{"X":"500","T":"3000"}},{"label":B.0,"values":{"X":"3000","T":"500"}}]});
+    store.insert_hashed("template.json", serde_json::to_vec(&table).unwrap());
+    store
+}
+
+#[test]
+fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
+    let store = clock_data();
+    let run = |src: &str| evaluate(src, &store);
+    let converted = "elapsed * (1 m / 1 s)";
+    score(&run(CLOCK), THREE, "compared", "0");
+    for expr in [r#"template["T"]"#, "x"] {
+        score(
+            &run(&CLOCK.replace(converted, expr)),
+            THREE,
+            "conflict",
+            "25/2",
+        );
+    }
+    let independent = CLOCK.replace(converted, "t * (1 m / 1 s)");
+    score(
+        &run(&independent.replace(r#"readings["length"]"#, converted)),
+        THREE,
+        "compared",
+        "0",
+    );
+    for wrong in [
+        CLOCK.replace(converted, "elapsed"),
+        independent.replace(r#"readings["length"]"#, "elapsed"),
+        independent.replace("sigma = 1 m", "sigma = elapsed"),
+    ] {
+        axis_refusal(&run(&wrong), THREE);
+    }
+}
+
 #[test]
 fn hidden_offsets_in_transforms_and_stacks_report_axis_mismatches() {
     let base = SOURCE

@@ -2198,8 +2198,11 @@ impl<'a> Kernel<'a> {
     ) -> Run<()> {
         let mut checked = BTreeSet::new();
         for row in rows.iter().filter(|row| !row.coords.is_empty()) {
-            let signature: BTreeMap<_, _> =
-                row.coords.iter().map(|c| (c.source_key(), c.dim)).collect();
+            let signature: BTreeMap<_, _> = row
+                .coords
+                .iter()
+                .map(|c| (c.name.as_str(), c.dim))
+                .collect();
             if checked.insert(signature.clone()) {
                 let dimensions = signature
                     .into_iter()
@@ -2981,7 +2984,7 @@ impl<'a> Kernel<'a> {
                 let coordinate_dims: BTreeMap<_, _> = row
                     .coords
                     .iter()
-                    .map(|coord| (coord.source_key(), Dim::from_vec(coord.dim)))
+                    .map(|coord| (coord.name.as_str(), Dim::from_vec(coord.dim)))
                     .collect();
                 if checked.insert((role.clone(), dims.clone(), coordinate_dims.clone())) {
                     let arms = plan
