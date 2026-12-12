@@ -183,7 +183,9 @@ artifact rings: Axes from "rings.json"
   coordinates (ratio: ring.scaled_radius from "R/R0.3")
 ```
 
-This maps the printed key to `ratio` and leaves the row ID, table column names and data bytes intact. List all coordinates on the axis, omitting `from` where the names already coincide. Each source key must occur once and denote the same role as the corresponding coordinate in the signature. A label mapping asserts that the source already measures that quantity. Use a rule for a change of physical coordinate.
+This maps the printed key to `ratio` and leaves the row ID, table column names and data bytes intact. List all coordinates on the axis, omitting `from` where the names already coincide. Each source key must occur once. If the measured role has a coordinate signature, the axis must agree with it by both name and physical role. Tables and matrices aligned with the same vector must agree on the coordinate declarations, even when they use identical manifest bytes.
+
+A label mapping asserts that the source already measures that quantity. Use a rule for a change of physical coordinate.
 
 **2. `Table` (`plumb.table/v1`):**
 ```json
@@ -420,13 +422,17 @@ Key stage notes:
 - Comparisons report shared release rows as `Duplicate`, repeated lineage as `SharedLineage`, common catalogue objects as `SharedObjects`, and nonzero cross-covariance between disjoint release rows as `ReleaseCoupled`. The receipt records the class, count and up to eight identifiers.
 - A **lineage-only** `inference` (no `value` stage) can represent a shared posterior origin (like `planck_2018_base_lcdm_posterior` in `std.cosmology.cmb.planck_2018`) so downstream marginals (`planck_2018_h0`, `planck_2018_rd`) share a common `derived from` parent and cannot be combined as independent Gaussians.
 
-For a published upper-limit curve declared as `Table[GeV, cm^2]`, the vector inference can select by the candidate's rest energy:
+In a published upper-limit curve, the quantity being limited can be a scalar model parameter. Declare the scan coordinate on the axis itself. For instance, the LZ and XENONnT axes in `std.astroparticle.dark_matter_recoil` use `coordinates (rest_energy: wimp.rest_energy from "m_chi_c2")`.
+
+For a curve declared as `Table[GeV, cm^2]`, the vector inference can select by the candidate's rest energy.
 
 ```plumb
 value curve["upper_limit"]
 select model coordinate curve["rest_energy"] == wimp.rest_energy
 noise published_limit(confidence = 0.9)
 ```
+
+When the axis or role declares coordinates, the selected table column must name one of those coordinates and the model must supply its declared role. The column and manifest must agree in physical units on every row, including rows outside the selected point.
 
 A candidate that predicts `wimp.rest_energy = 9000 MeV` selects the 9 GeV row, even with a separate binding `at wimp_rest_energy = 40 GeV`. An imported alias denotes the same role. The role must have one certified value across the supplied point or box, and the selection must identify exactly one row. With `exclusion_contour`, an off-grid prediction yields `unassessed no_applicable_checker`. Selecting an observed response column through an alias of the same table yields `blocked unconsumed_bias`.
 

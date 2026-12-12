@@ -29,26 +29,25 @@ compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
 fn data(coordinates: [&str; 2]) -> MemoryStore {
     let ids = ["release/A", "release/B"];
     let mut store = MemoryStore::default();
+    let axis = json!({
+        "schema_version": "plumb.axis_manifest/v1", "id": "untouched",
+        "items": ids.iter().zip(coordinates).map(|(id,coordinate)|
+            json!({"id": id, "role": "demo.length", "unit":"m", "coordinate": coordinate})).collect::<Vec<_>>(),
+    });
+    let sha = format!("{:x}", Sha256::digest(serde_json::to_vec(&axis).unwrap()));
     for (name, value) in [
-        (
-            "axis.json",
-            json!({
-                "schema_version": "plumb.axis_manifest/v1", "id": "untouched",
-                "items": ids.iter().zip(coordinates).map(|(id,coordinate)|
-                    json!({"id": id, "role": "demo.length", "unit":"m", "coordinate": coordinate})).collect::<Vec<_>>(),
-            }),
-        ),
+        ("axis.json", axis),
         (
             "readings.json",
             json!({
-                "schema_version":"plumb.table/v1","id":"readings","columns":["length"],
+                "schema_version":"plumb.table/v1","id":"readings","columns":["length"], "axis_manifest_sha256":sha,
                 "rows": ids.iter().zip(["1/2","3"]).map(|(id,x)| json!({"label":id,"values":{"length":x}})).collect::<Vec<_>>(),
             }),
         ),
         (
             "cov.json",
             json!({
-                "schema_version":"plumb.matrix/v1","id":"cov","labels":ids,
+                "schema_version":"plumb.matrix/v1","id":"cov","labels":ids, "axis_manifest_sha256":sha,
                 "entries":[["1","0"],["0","1"]],"includes":[],
             }),
         ),
@@ -547,6 +546,145 @@ fn dimensional_source_coordinates_are_scaled_and_raw_labels_are_unique() {
 }
 
 #[test]
+fn coordinate_declarations_only_come_from_plumb_axes_and_roles() {
+    let rows = ["z=0.5", "z=3"];
+    let source = format!("{DATA}{MODEL}{CHECK}");
+    let pin = "coordinates (z: epoch.redshift)";
+    diagnostic(
+        &run(
+            &source.replace(
+                "rows 2\nartifact readings",
+                &format!("rows 2 {pin} {pin}\nartifact readings"),
+            ),
+            rows,
+        ),
+        Code::DuplicateClause,
+        "duplicate `coordinates`",
+    );
+    diagnostic(
+        &run(
+            &source.replace(
+                "rows 2\nartifact cov",
+                &format!("rows 2 {pin}\nartifact cov"),
+            ),
+            rows,
+        ),
+        Code::InvalidDataArtifact,
+        "only be declared on an Axes",
+    );
+    for field in [
+        "typed_coordinates",
+        "role_key",
+        "role_module",
+        "coordinates",
+    ] {
+        let axis = json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "untouched",
+            "items": [
+                {"id":"release/A", "role":"demo.length", "unit":"m", "coordinate": "a=0.5", (field): "z"},
+                {"id":"release/B", "role":"demo.length", "unit":"m", "coordinate": "z=3"}
+            ],
+        });
+        let bytes = serde_json::to_vec(&axis).unwrap();
+        let mut store = data(rows);
+        store.insert_path("axis.json", format!("{:x}", Sha256::digest(&bytes)), bytes);
+        let report = plumb::check::check(&[SourceFile::new("entry.plumb", &source)], &store);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::InvalidDataArtifact && d.message.contains(field)),
+            "{:?}",
+            report.diagnostics
+        );
+        for id in ["point", "joint"] {
+            let f = &report.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::MissingAsset,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lookup_axis_can_declare_coordinates_without_a_measured_role() {
+    let src = r#"
+role lab.radius: m
+role demo.length: m
+artifact samples: Axes from "axis.json" rows 1
+  coordinates (R: lab.radius from "radius")
+"#;
+    let check = |src: &str, coordinate: &str| {
+        let mut store = MemoryStore::default();
+        let bytes = serde_json::to_vec(&json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "lookup",
+            "items":[{"id":"catalogue/1", "unit":"m", "coordinate": coordinate}]
+        }))
+        .unwrap();
+        store.insert_path("axis.json", format!("{:x}", Sha256::digest(&bytes)), bytes);
+        plumb::check::check(&[SourceFile::new("entry.plumb", src)], &store)
+    };
+    let pass = check(src, "radius=1 m");
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    diagnostic(
+        &check(src, "radius=1 s"),
+        Code::DimensionMismatch,
+        "catalogue/1",
+    );
+    let observed = format!(
+        "{src}\nmeasurement observed: Vector[samples, m] {{ value 1 m noise gaussian(sigma = 1 m) }}"
+    );
+    diagnostic(&check(&observed, "radius=1 m"), Code::RoleMismatch, "role");
+}
+
+#[test]
+fn identical_matrix_bytes_cannot_conflate_different_axis_roles() {
+    let source = format!("{DATA}{MODEL}{CHECK}")
+        .replace("role demo.length(z: epoch.redshift)", "role epoch.scale_factor\nrole demo.length")
+        .replace("rows 2\nartifact readings", "rows 2 coordinates (z: epoch.redshift)\nartifact readings")
+        .replace("artifact cov:", "artifact same_bytes: Axes from \"axis.json\" coordinates (z: epoch.redshift)\nartifact cov:")
+        .replace("\"cov.json\" axes samples", "\"cov.json\" axes same_bytes");
+    let rows = ["z=0.5", "z=3"];
+    for src in [
+        source.clone(),
+        source.replace("gaussian(cov =", "gaussian(precision ="),
+    ] {
+        let pass = run(&src, rows);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        for id in ["point", "joint"] {
+            let f = &pass.findings[id];
+            assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+        }
+        let wrong = src.replace(
+            "\"axis.json\" coordinates (z: epoch.redshift)",
+            "\"axis.json\" coordinates (z: epoch.scale_factor)",
+        );
+        let report = run(&wrong, rows);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for id in ["point", "joint"] {
+            let f = &report.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::AxisMismatch,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_called_constant_prediction_still_checks_the_coordinate_without_capturing_it() {
     let source = format!(
         r#"{DATA}
@@ -660,6 +798,104 @@ compare joint: length, time ~ model at x = 1 accept chi2 <= 1 by consistency_gra
                 }
             ),
             "{f:?}"
+        );
+    }
+}
+
+#[test]
+fn a_model_selector_confirms_the_axis_role_and_every_printed_grid_value() {
+    let source = r#"
+role lab.distance: m
+role lab.wavelength: m
+role demo.length: m
+artifact samples: Axes from "axis.json" rows 2
+  coordinates (range_km: lab.distance from "L/axis")
+artifact readings: Table[km, m] from "readings.json" axes samples rows 2
+measurement edge: Vector[samples, m] {
+  value readings["limit"]
+  select model coordinate readings["range_km"] == lab.distance
+  noise published_limit(confidence = 0.9)
+}
+theory model {
+  predict lab.distance = 500 m
+  predict lab.wavelength = 500 m
+  predict demo.length = 1 m
+}
+compare point: edge ~ model by exclusion_contour
+"#;
+    let check = |src: &str, second: &str| {
+        let mut store = data(["L/axis=500 m", second]);
+        let table = serde_json::to_vec(&json!({
+            "schema_version": "plumb.table/v1", "id":"scan", "columns":["range_km","limit"],
+            "rows":[
+                {"label":"release/A","values":{"range_km":"1/2","limit":"2"}},
+                {"label":"release/B","values":{"range_km":"3","limit":"4"}}
+            ]
+        }))
+        .unwrap();
+        store.insert_path(
+            "readings.json",
+            format!("{:x}", Sha256::digest(&table)),
+            table,
+        );
+        plumb::check::check(&[SourceFile::new("scan.plumb", src)], &store)
+    };
+    let alternate = source
+        .replace(
+            "artifact readings:",
+            r#"artifact same_bytes: Axes from "axis.json" rows 2
+  coordinates (range_km: lab.wavelength from "L/axis")
+artifact readings:"#,
+        )
+        .replace("axes samples rows", "axes same_bytes rows")
+        .replace("== lab.distance", "== lab.wavelength");
+    diagnostic(
+        &check(&alternate, "L/axis=3 km"),
+        Code::RoleMismatch,
+        "physical coordinates",
+    );
+    for source in [
+        source.to_string(),
+        source.replace(
+            "role demo.length:",
+            "role demo.length(range_km: lab.distance):",
+        ),
+    ] {
+        for (src, class) in [
+            (&source, "compared"),
+            (&source.replace("length = 1 m", "length = 5 m"), "conflict"),
+        ] {
+            let report = check(src, "L/axis=3000 m");
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["point"].disposition.class_key(),
+                class,
+                "{:?}",
+                report.findings
+            );
+        }
+        let wrong_role = source.replace("== lab.distance", "== lab.wavelength");
+        diagnostic(
+            &check(&wrong_role, "L/axis=3 km"),
+            Code::RoleMismatch,
+            "lab.wavelength",
+        );
+        let wrong_cell = check(&source, "L/axis=3 m");
+        assert!(
+            wrong_cell.diagnostics.is_empty(),
+            "{:?}",
+            wrong_cell.diagnostics
+        );
+        assert!(
+            matches!(
+                wrong_cell.findings["point"].disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ),
+            "{:?}",
+            wrong_cell.findings
         );
     }
 }

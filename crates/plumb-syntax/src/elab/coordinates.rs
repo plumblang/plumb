@@ -1,7 +1,6 @@
 use super::*;
 use crate::ast::Coordinate;
 use crate::coordinates::{Value, parse};
-use crate::ir::ResolvedRole;
 
 pub(super) fn check_manifest(
     p: &ResolvedProgram,
@@ -10,31 +9,42 @@ pub(super) fn check_manifest(
     diags: &mut Vec<Diagnostic>,
 ) {
     let declared = art.coordinates();
+    let mut roles = BTreeMap::new();
     for row in &mut manifest.items {
-        let role = match p.axis_item_role(row) {
-            Ok(key) => &p.roles[key],
+        let resolved = roles
+            .entry(row.role.as_deref())
+            .or_insert_with(|| p.axis_item_role(row));
+        let role = match resolved.as_ref() {
+            Ok(key) => Some(&p.roles[*key]),
+            // Lookup tables can declare an input axis without measuring an output role.
+            Err(AxesRoleError::Missing) => None,
             Err(why) if !declared.is_empty() => {
                 diags.push(axis_role_diagnostic(
                     art.name_span,
                     &format!("axis row `{}` of `{}`", row.id, art.name),
                     row.role.as_deref(),
-                    why,
+                    why.clone(),
                 ));
                 return;
             }
             Err(_) => continue,
         };
-        if role.coordinates.is_empty() && declared.is_empty() {
+        let signature = role
+            .filter(|role| !role.coordinates.is_empty())
+            .map_or(declared, |role| role.coordinates.as_slice());
+        if signature.is_empty() {
             continue;
         }
-        match check_row(p, role, declared, &row.coordinate) {
+        match check_row(p, signature, declared, &row.coordinate) {
             Ok(values) => row.typed_coordinates = Some(values),
             Err((code, detail)) => {
+                let context =
+                    role.map_or_else(String::new, |role| format!(" for role `{}`", role.name));
                 diags.push(error(
                     code,
                     art.name_span,
-                    format!("axis row `{}` of `{}` for role `{}`: {detail}", row.id, art.name, role.name),
-                    "match the declared coordinate names, physical roles and units. For a different source label, write `coordinates (z: cosmo.redshift from \"z_eff\")` on the Axes artifact",
+                    format!("axis row `{}` of `{}`{context}: {detail}", row.id, art.name),
+                    "match the declared coordinate names, roles and units. Map a different source label with `from` in the Axes artifact's `coordinates` clause",
                 ));
                 return;
             }
@@ -44,12 +54,11 @@ pub(super) fn check_manifest(
 
 fn check_row(
     p: &ResolvedProgram,
-    role: &ResolvedRole,
+    signature: &[Coordinate],
     declared: &[Coordinate],
     text: &str,
 ) -> Result<Vec<Value>, (Code, String)> {
-    let signature = &role.coordinates;
-    let values = parse(text, declared).map_err(|detail| (Code::RoleMismatch, detail))?;
+    let mut values = parse(text, declared).map_err(|detail| (Code::RoleMismatch, detail))?;
     if values.len() != signature.len()
         || (!declared.is_empty() && values.len() != declared.len())
         || signature
@@ -69,11 +78,11 @@ fn check_row(
         return Err((
             Code::RoleMismatch,
             format!(
-                "coordinate keys [{actual}] must match the role signature [{expected}] and the declared axis keys"
+                "coordinate keys [{actual}] must match the declared signature [{expected}] and the axis keys"
             ),
         ));
     }
-    for value in &values {
+    for value in &mut values {
         let Some(expected) = signature.iter().find(|c| c.name.text == value.name) else {
             return Err((
                 Code::RoleMismatch,
@@ -106,6 +115,7 @@ fn check_row(
                 ),
             ));
         }
+        value.role = Some(key);
     }
     Ok(values)
 }
@@ -156,6 +166,41 @@ fn literal(expr: &Expr) -> bool {
 }
 
 impl<'p> Typer<'p, '_> {
+    pub(super) fn check_model_coordinate(&mut self, cell: &Expr, table: &Path, role: &Path) {
+        let ExprKind::Index { column, .. } = &cell.kind else {
+            return;
+        };
+        let Some(axis) = self
+            .p
+            .artifacts
+            .get(&table.dotted())
+            .and_then(|a| a.axes.first())
+        else {
+            return;
+        };
+        let Some(LoadedArtifact::Axes(axis, _)) = self.artifacts.get(&axis.dotted()) else {
+            return;
+        };
+        let key = role.dotted();
+        for row in &axis.items {
+            let Some(values) = row.typed_coordinates() else {
+                continue;
+            };
+            if !values
+                .iter()
+                .any(|v| v.name == column.value && v.role.as_ref() == Some(&key))
+            {
+                self.diags.push(error(
+                    Code::RoleMismatch,
+                    cell.span,
+                    format!("model coordinate column `{}` does not denote `{key}` on axis row `{}`", column.value, row.id),
+                    "select the column named by the axis coordinate and compare it with the same physical role",
+                ));
+                break;
+            }
+        }
+    }
+
     pub(super) fn arm_scope(&mut self, role: &str, arm: &Arm, scope: &mut Scope<'p>) {
         let signature = self
             .p

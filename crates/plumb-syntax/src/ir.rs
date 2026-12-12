@@ -572,6 +572,18 @@ pub struct AxesArtifact {
     pub json_schema: Option<String>,
 }
 
+impl AxesArtifact {
+    /// Two imports of the same manifest bytes can have different physical declarations.
+    pub fn same_coordinate_bindings(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+            || self
+                .items
+                .iter()
+                .map(AxesItem::typed_coordinates)
+                .eq(other.items.iter().map(AxesItem::typed_coordinates))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AxesItem {

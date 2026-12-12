@@ -4284,10 +4284,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                 mode: SelectMode::ModelCoordinate,
                 ..
             } => {
-                if let Some((cell, _, role)) = stage.model_coordinate()
+                if let Some((cell, table, role)) = stage.model_coordinate()
                     && let Some(decl) = self.p.roles.get(&role.dotted())
                 {
                     self.expect_dim(cell, &decl.dim(), &mut scope, "a model coordinate column");
+                    self.check_model_coordinate(cell, table, role);
                 }
             }
             Stage::Select { mode, predicate } => {

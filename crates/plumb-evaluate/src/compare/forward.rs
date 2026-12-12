@@ -1,6 +1,6 @@
 use super::*;
 use crate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_grants};
-use plumb_syntax::ir::ResolvedReduction;
+use plumb_syntax::ir::{AxesArtifact, ResolvedReduction};
 use plumb_syntax::{ast::BindingValue, elab, elab::check_bound_arm_dimensions, ir::Dim};
 
 pub fn carried_ontology<'a>(
@@ -246,6 +246,12 @@ pub(super) fn parse_unit_text(units: &Units, text: &str) -> Option<UnitScale> {
     })
 }
 
+fn scaled_coordinate(value: &Q, scale: &UnitScale) -> (Q, i32) {
+    let q = value * &scale.exact;
+    let power = if q.is_zero() { 0 } else { scale.pi_pow };
+    (q, power)
+}
+
 pub(super) fn same_physical_coordinates(
     units: &Units,
     left: Option<&AxesItem>,
@@ -257,9 +263,10 @@ pub(super) fn same_physical_coordinates(
             .iter()
             .map(|v| {
                 let scale = parse_unit_text(units, &v.unit)?;
-                let q = &v.value * scale.exact;
-                let power = if q.is_zero() { 0 } else { scale.pi_pow };
-                Some((v.name.clone(), (v.dim, q, power)))
+                Some((
+                    v.name.clone(),
+                    (v.role.clone(), v.dim, scaled_coordinate(&v.value, &scale)),
+                ))
             })
             .collect::<Option<BTreeMap<_, _>>>()
     };
@@ -1267,12 +1274,12 @@ impl<'a> Kernel<'a> {
         Ok(cx)
     }
 
-    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(Vec<AxesItem>, String)>> {
+    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(&AxesArtifact, &str)>> {
         let Some(axes) = vector_axes(obs) else {
             return Ok(None);
         };
         match self.prog.artifacts.get(&axes) {
-            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((a.items.clone(), sha.clone()))),
+            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((a, sha))),
             _ => failed(format!("`{axes}` is not a loaded axis manifest")),
         }
     }
@@ -1315,6 +1322,51 @@ impl<'a> Kernel<'a> {
     ) -> Run<()> {
         self.check_axes(observed, Some(model))
     }
+
+    fn gate_selector_values(&self, obs: &ResolvedObservable, items: &[AxesItem]) -> Run<()> {
+        for (cell, table, role) in obs.stages.iter().filter_map(|s| s.node.model_coordinate()) {
+            let ExprKind::Index { column, .. } = &cell.kind else {
+                continue;
+            };
+            let Some((ty, values)) = self
+                .prog
+                .typed_tables
+                .get(&table.dotted())
+                .and_then(|t| t.columns.get(&column.value))
+            else {
+                continue;
+            };
+            let scale = crate::num::type_arg_scale(&self.p.units, ty);
+            let key = role.dotted();
+            for (index, row) in items.iter().enumerate() {
+                let Some(coords) = row.typed_coordinates() else {
+                    continue;
+                };
+                let axis_value = coords
+                    .iter()
+                    .find(|c| c.name == column.value && c.role.as_ref() == Some(&key))
+                    .and_then(|c| {
+                        parse_unit_text(&self.p.units, &c.unit)
+                            .map(|unit| scaled_coordinate(&c.value, &unit))
+                    });
+                let cell_value = values
+                    .get(index)
+                    .zip(scale.as_ref())
+                    .map(|(q, unit)| scaled_coordinate(q, unit));
+                if axis_value.is_none() || axis_value != cell_value {
+                    return Err(axis_binding_error(
+                        &obs.name,
+                        &row.id,
+                        format!(
+                            "model coordinate column `{}` disagrees with the manifest",
+                            column.value
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
     pub(super) fn gate_observation_axes(&self, obs: &'a ResolvedObservable) -> Run<()> {
         self.check_axes(&[obs], None)
     }
@@ -1336,13 +1388,13 @@ impl<'a> Kernel<'a> {
         }
         model_obs.extend(observed.iter().filter_map(|o| self.fiducial_of(o)));
         for obs in observed.iter().chain(model_obs.iter()) {
-            let Some((items, sha)) = self.axes_of(obs)? else {
+            let Some((axis, sha)) = self.axes_of(obs)? else {
                 continue;
             };
-            let labels: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+            let labels: Vec<_> = axis.items.iter().map(|i| &i.id).collect();
             if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
-                && let Some((ref_items, _)) = &reference
-                && *ref_items != items
+                && let Some((reference, _)) = reference
+                && reference.items != axis.items
             {
                 return Err(Halt::Blocked(
                     RefusalReason::AxisMismatch,
@@ -1360,9 +1412,18 @@ impl<'a> Kernel<'a> {
                         format!("`{name}` {what} the axis manifest of `{}`", obs.name),
                     ))
                 };
+                if self.p.artifacts.get(&name).is_some_and(|art| {
+                    art.axes.iter().any(|declared| {
+                        matches!(self.prog.artifacts.get(&declared.dotted()),
+                            Some(LoadedArtifact::Axes(other, digest))
+                            if digest == sha && !axis.same_coordinate_bindings(other))
+                    })
+                }) {
+                    return mismatch("declares different physical coordinates on");
+                }
                 match self.prog.artifacts.get(&name) {
                     Some(LoadedArtifact::Table(t, _)) => {
-                        if t.axis_manifest_sha256.as_deref() != Some(sha.as_str()) {
+                        if t.axis_manifest_sha256.as_deref() != Some(sha) {
                             return mismatch("is pinned to a different revision of");
                         }
                         if t.rows.len() != labels.len() {
@@ -1374,12 +1435,12 @@ impl<'a> Kernel<'a> {
                         }
                     }
                     Some(LoadedArtifact::Dense(..)) => {
-                        if self.p.artifacts[&name].axes.iter().any(|axis| !matches!(self.prog.artifacts.get(&axis.dotted()),Some(LoadedArtifact::Axes(_, s)) if s==&sha)) {
+                        if self.p.artifacts[&name].axes.iter().any(|axis| !matches!(self.prog.artifacts.get(&axis.dotted()),Some(LoadedArtifact::Axes(_, s)) if s==sha)) {
                             return mismatch("is pinned to different axes from");
                         }
                     }
                     Some(LoadedArtifact::Matrix(m, _)) => {
-                        if m.axis_manifest_sha256.as_deref() != Some(sha.as_str()) {
+                        if m.axis_manifest_sha256.as_deref() != Some(sha) {
                             return mismatch("is pinned to a different revision of");
                         }
                         if m.labels.len() != labels.len() {
@@ -1573,6 +1634,7 @@ impl<'a> Kernel<'a> {
         let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {
             return failed(format!("`{axes}` is not a loaded axis manifest"));
         };
+        self.gate_selector_values(obs, &a.items)?;
         let roles = self.prog.axes_roles.get(&axes);
         a.items
             .iter()
@@ -1756,7 +1818,7 @@ impl<'a> Kernel<'a> {
             name: obs.name.clone(),
             scale: scale.clone(),
             unit,
-            axis_sha: self.axes_of(obs)?.map(|(_, sha)| sha),
+            axis_sha: self.axes_of(obs)?.map(|(_, sha)| sha.to_owned()),
             value_sha: None,
             conditioning: Vec::new(),
             vals: Vec::new(),
@@ -2490,7 +2552,7 @@ impl<'a> Kernel<'a> {
                         && let Some((_, observable_sha)) = self.axes_of(obs)?
                         && !self.p.artifacts[&name].axes.iter().all(|axis| {
                             matches!(self.prog.artifacts.get(&axis.dotted()),
-                                Some(LoadedArtifact::Axes(_, sha)) if sha == &observable_sha)
+                                Some(LoadedArtifact::Axes(_, sha)) if sha == observable_sha)
                         })
                     {
                         return Err(Halt::Blocked(

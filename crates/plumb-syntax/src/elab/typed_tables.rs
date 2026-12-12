@@ -37,8 +37,8 @@ pub(super) fn materialize(
             let Some(ObservableShape::Vector { axes, .. }) = shape_of(&observable.ty) else {
                 continue;
             };
-            let axis_digest = match artifacts.get(&axes) {
-                Some(LoadedArtifact::Axes(_, digest)) => Some(digest.as_str()),
+            let axis = match artifacts.get(&axes) {
+                Some(LoadedArtifact::Axes(axis, digest)) => Some((axis, digest.as_str())),
                 _ => None,
             };
             for stage in &observable.stages {
@@ -55,14 +55,27 @@ pub(super) fn materialize(
                     if matches!(usage, NameUse::TableColumn(_))
                         && tables.contains_key(&name)
                         && let Some(LoadedArtifact::Table(table, _)) = artifacts.get(&name)
-                        && axis_digest != table.axis_manifest_sha256.as_deref()
                     {
-                        diags.push(error(
-                            Code::InvalidFoldTable,
-                            path.span,
-                            format!("typed column in `{name}` requires the same pinned axis manifest as vector `{}`", observable.name),
-                            "use the table's pinned manifest as the vector axis",
-                        ));
+                        if axis.map(|(_, digest)| digest) != table.axis_manifest_sha256.as_deref() {
+                            diags.push(error(
+                                Code::InvalidFoldTable,
+                                path.span,
+                                format!("typed column in `{name}` requires the same pinned axis manifest as vector `{}`", observable.name),
+                                "use the table's pinned manifest as the vector axis",
+                            ));
+                        } else if let Some((observed, _)) = axis
+                            && let [declared] = p.artifacts[&name].axes.as_slice()
+                            && let Some(LoadedArtifact::Axes(data, _)) =
+                                artifacts.get(&declared.dotted())
+                            && !observed.same_coordinate_bindings(data)
+                        {
+                            diags.push(error(
+                                Code::RoleMismatch,
+                                path.span,
+                                format!("table `{name}` and vector `{}` declare different physical coordinates on the same manifest", observable.name),
+                                "use the same coordinate names and roles on both declarations of the axis",
+                            ));
+                        }
                     }
                 });
             }

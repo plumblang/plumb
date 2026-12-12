@@ -48,15 +48,13 @@ pub(super) fn register(
             && let Some(params) = design.axes.first().and_then(|path| manifest(arts, path))
         {
             for e in &emissions {
-                if p.roles
-                    .get(&e.role.dotted())
-                    .is_none_or(|r| r.coordinates.is_empty())
-                {
-                    continue;
-                }
                 if let Some(row) = projected_row(p, params, f, e) {
                     projections.insert(&e.label.text, row.clone());
-                } else {
+                } else if p
+                    .roles
+                    .get(&e.role.dotted())
+                    .is_some_and(|r| !r.coordinates.is_empty())
+                {
                     diags.push(error(
                         Code::RoleMismatch,
                         e.expr.span,

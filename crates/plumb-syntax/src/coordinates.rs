@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub struct Value {
     pub name: String,
     pub source: Option<String>,
+    pub role: Option<String>,
     pub unit: String,
     pub value: BigRational,
     pub dim: DimRatVec,
@@ -84,6 +85,7 @@ pub fn parse(text: &str, declared: &[Coordinate]) -> Result<Vec<Value>, String> 
             Ok(Value {
                 name: binder.to_owned(),
                 source: (binder != name).then(|| name.to_owned()),
+                role: None,
                 unit: unit.trim().to_owned(),
                 value,
                 dim,
