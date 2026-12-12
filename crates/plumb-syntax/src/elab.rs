@@ -2213,27 +2213,17 @@ pub fn check_coordinate_arm(
     bound_roles: &BoundCoordinateRoles<'_>,
 ) -> Result<(), String> {
     let mut memo = DefDimensions::new();
-    let mut typer = Typer::new(
-        &program.resolved,
-        &program.typed_tables,
-        &program.artifacts,
-        &program.observable_shapes,
-        &mut memo,
-    );
+    let unit = program
+        .resolved
+        .roles
+        .get(role)
+        .map_or(Dim::Any, |r| r.dim(&program.resolved.units));
+    let mut typer = Typer::in_row(program, unit, coordinates, &mut memo);
     typer.coordinate_calls = Some(CoordinateCalls {
         root: role,
         arms,
         bound_roles,
         definitions: BTreeMap::new(),
-    });
-    typer.coordinate_row = Some(CoordinateRow {
-        unit: program
-            .resolved
-            .roles
-            .get(role)
-            .map_or(Dim::Any, |r| r.dim(&program.resolved.units)),
-        coordinates,
-        matched_column: None,
     });
     typer.coordinate_arm(role, dimensions);
     typer
@@ -2250,19 +2240,11 @@ pub fn check_coordinate_stage(
     coordinates: &BTreeMap<&str, Dim>,
 ) -> Result<(), String> {
     let mut memo = DefDimensions::new();
-    let mut typer = Typer::new(
-        &program.resolved,
-        &program.typed_tables,
-        &program.artifacts,
-        &program.observable_shapes,
-        &mut memo,
-    );
-    let unit = typer.observable_dim(&observable.name);
-    typer.coordinate_row = Some(CoordinateRow {
-        unit: unit.clone(),
-        coordinates,
-        matched_column: None,
-    });
+    let unit = program
+        .observable_shapes
+        .get(&observable.name)
+        .map_or(Dim::Any, |shape| shape.dim().clone());
+    let mut typer = Typer::in_row(program, unit.clone(), coordinates, &mut memo);
     let bounded = bounded_names(&program.resolved, &observable.stages);
     typer.check_observable_stage(observable, stage, &unit, &bounded);
     if let Some(column) = typer.coordinate_row.and_then(|row| row.matched_column)
@@ -2274,6 +2256,23 @@ pub fn check_coordinate_stage(
         ));
     }
     Ok(())
+}
+
+pub fn check_fit_offset(
+    program: &ElaboratedProgram,
+    offset: &Expr,
+    unit: &Dim,
+    coordinates: &BTreeMap<&str, Dim>,
+) -> Result<(), String> {
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::in_row(program, unit.clone(), coordinates, &mut memo);
+    typer.known_dimensions = true;
+    typer.expect_dim(offset, unit, &mut Scope::default(), "fit offset");
+    typer
+        .diags
+        .into_iter()
+        .next()
+        .map_or(Ok(()), |diag| Err(diag.message))
 }
 
 struct Typer<'p, 'm> {
@@ -2300,6 +2299,27 @@ struct Typer<'p, 'm> {
 }
 
 impl<'p, 'm> Typer<'p, 'm> {
+    fn in_row(
+        program: &'p ElaboratedProgram,
+        unit: Dim,
+        coordinates: &'p BTreeMap<&'p str, Dim>,
+        memo: &'m mut DefDimensions,
+    ) -> Self {
+        let mut typer = Self::new(
+            &program.resolved,
+            &program.typed_tables,
+            &program.artifacts,
+            &program.observable_shapes,
+            memo,
+        );
+        typer.coordinate_row = Some(CoordinateRow {
+            unit,
+            coordinates,
+            matched_column: None,
+        });
+        typer
+    }
+
     fn new(
         p: &'p ResolvedProgram,
         typed_tables: &'p BTreeMap<String, TypedTable>,
@@ -2799,6 +2819,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                         return dim;
                     }
                     return bind_value(&type_bind(&self.p.units, &convention.ty));
+                }
+                if let Some(row) = &self.coordinate_row
+                    && let Some(LoadedArtifact::Dense(data, ..)) = self.artifacts.get(name)
+                    && data.shape.len() == 1
+                {
+                    return row.unit.clone();
                 }
                 if let Some(art) = p.artifacts.get(name)
                     && let Some(dim) = matrix_element_dim(&self.p.units, &art.ty)

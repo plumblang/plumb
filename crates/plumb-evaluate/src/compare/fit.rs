@@ -1,6 +1,7 @@
 use super::*;
 use plumb_syntax::ast::{Emission, FitDecl};
 use plumb_syntax::diag::{Code, Diagnostic};
+use plumb_syntax::{elab, ir::Dim};
 
 fn design_axis<'a>(
     prog: &'a ElaboratedProgram,
@@ -810,6 +811,7 @@ impl Kernel<'_> {
             return Err(axis_error());
         }
         let observation_axis = design_axis(self.prog, f, 1).ok_or_else(axis_error)?;
+        let mut checked_offsets = BTreeSet::new();
         let mut row_scales = Vec::new();
         let mut selected = Vec::new();
         let mut y = Vec::new();
@@ -851,6 +853,20 @@ impl Kernel<'_> {
                 row_scales.push(ratio);
                 let mut v = r.vals[i].clone();
                 if let Some(offset) = &f.offset {
+                    let coordinates = r.rows[i].coordinate_dimensions();
+                    if checked_offsets.insert((unit, coordinates.clone())) {
+                        let dimension = DimRatVec::from_unit_text(&self.p.units, unit)
+                            .map(Dim::from_vec)
+                            .ok_or_else(axis_error)?;
+                        elab::check_fit_offset(self.prog, offset, &dimension, &coordinates)
+                            .map_err(|detail| {
+                                super::forward::axis_binding_error(
+                                    &r.name,
+                                    &observation_axis[start + i].id,
+                                    detail,
+                                )
+                            })?;
+                    }
                     let z = Ev::root(&ctx, Some(&r.rows[i]), native)
                         .real(offset, &Env::new())?
                         .unscale_unit(native)

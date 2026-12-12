@@ -146,8 +146,16 @@ theory model { predict demo.length = 0 m }"#,
     let run = |src: &str, rows, values| evaluate(src, &fixture(rows, values));
     score(&run(&source, [A, B], [0.5, 3.0]), THREE, "compared", "0");
     score(&run(&source, [A, B], [3.0, 0.5]), THREE, "conflict", "25/2");
+    let dense = source
+        .replace(
+            r#"Table from "template.json""#,
+            r#"FITS from "template.fits""#,
+        )
+        .replace(r#"template["mean"]"#, "template");
+    score(&run(&dense, [A, B], [0.5, 3.0]), THREE, "compared", "0");
     for report in [
         run(&source, [B, A], [0.5, 3.0]),
+        run(&dense, [B, A], [0.5, 3.0]),
         run(&other_role(&source), [A, B], [0.5, 3.0]),
     ] {
         axis_refusal(&report, &["summary"]);
@@ -304,8 +312,10 @@ compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
 compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
 "#;
 
-fn clock_data() -> MemoryStore {
-    let mut store = fit_data(["T=0.5 s, X=3 m", "X=0.5 m, T=3 s"]);
+const CLOCK_ROWS: [&str; 2] = ["T=0.5 s, X=3 m", "X=0.5 m, T=3 s"];
+
+fn clock_data(rows: [&str; 2]) -> MemoryStore {
+    let mut store = fit_data(rows);
     axis(
         &mut store,
         "grid.json",
@@ -322,7 +332,7 @@ fn clock_data() -> MemoryStore {
 
 #[test]
 fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
-    let store = clock_data();
+    let store = clock_data(CLOCK_ROWS);
     let run = |src: &str| evaluate(src, &store);
     let converted = "elapsed * (1 m / 1 s)";
     score(&run(CLOCK), THREE, "compared", "0");
@@ -348,6 +358,40 @@ fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
     ] {
         axis_refusal(&run(&wrong), THREE);
     }
+}
+
+#[test]
+fn fit_offsets_require_the_observation_dimension_even_without_coordinates() {
+    let source = CLOCK
+        .replace(
+            "theory model { predict demo.length(t, x) = elapsed * (1 m / 1 s) }",
+            r#"artifact design: CSV layout matrix from "design.csv" axes samples, samples
+fit summary: observed ~ linear(design) + OFFSET as q
+  emit (near: demo.length = q["release/A"], far: demo.length = q["release/B"])
+  by validated_gls
+theory model { predict demo.length(t, x) = 0 m }"#,
+        )
+        .replace("observed ~ model", "summary ~ model");
+    let store = clock_data(CLOCK_ROWS);
+    let run = |offset: &str| evaluate(&source.replace("OFFSET", offset), &store);
+    score(&run("elapsed * (1 m / 1 s)"), THREE, "compared", "0");
+    score(&run("elapsed * (2 m / 1 s)"), THREE, "conflict", "37/4");
+    score(&run("1000 mm"), THREE, "conflict", "17/4");
+    for expr in [r#"template["X"]"#, "elapsed", "1 s", "0 s", "1"] {
+        axis_refusal(&run(expr), &["summary"]);
+    }
+
+    let unlocated = source
+        .replace("(t: lab.time, x: lab.radius)", "")
+        .replace(
+            r#" coordinates (t: lab.time from "T", x: lab.radius from "X")"#,
+            "",
+        )
+        .replace("demo.length(t, x)", "demo.length");
+    let store = clock_data(["", ""]);
+    let run = |offset: &str| evaluate(&unlocated.replace("OFFSET", offset), &store);
+    score(&run("1 m"), THREE, "conflict", "17/4");
+    axis_refusal(&run("1 s"), &["summary"]);
 }
 
 #[test]

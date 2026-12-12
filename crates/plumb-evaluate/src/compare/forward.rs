@@ -298,12 +298,21 @@ fn scale_coordinates(
         .collect()
 }
 
-fn axis_binding_error(observation: &str, row: &str, detail: String) -> Halt {
+pub(super) fn axis_binding_error(observation: &str, row: &str, detail: String) -> Halt {
     Halt::Blocked(
         RefusalReason::AxisMismatch,
         Some(observation.to_string()),
         format!("axis row `{row}` of `{observation}`: {detail}"),
     )
+}
+
+impl RowCtx {
+    pub(super) fn coordinate_dimensions(&self) -> BTreeMap<&str, Dim> {
+        self.coords
+            .iter()
+            .map(|c| (c.name.as_str(), Dim::from_vec(c.dim)))
+            .collect()
+    }
 }
 
 pub fn row_coordinate_names(units: &Units, text: &str) -> Vec<String> {
@@ -2199,16 +2208,8 @@ impl<'a> Kernel<'a> {
     ) -> Run<()> {
         let mut checked = BTreeSet::new();
         for row in rows.iter().filter(|row| !row.coords.is_empty()) {
-            let signature: BTreeMap<_, _> = row
-                .coords
-                .iter()
-                .map(|c| (c.name.as_str(), c.dim))
-                .collect();
-            if checked.insert(signature.clone()) {
-                let dimensions = signature
-                    .into_iter()
-                    .map(|(key, dim)| (key, Dim::from_vec(dim)))
-                    .collect();
+            let dimensions = row.coordinate_dimensions();
+            if checked.insert(dimensions.clone()) {
                 elab::check_coordinate_stage(self.prog, obs, stage, &dimensions).map_err(
                     |detail| {
                         axis_binding_error(&obs.name, row.id.as_deref().unwrap_or("?"), detail)
@@ -3009,11 +3010,7 @@ impl<'a> Kernel<'a> {
                         )));
                     }
                 }
-                let coordinate_dims: BTreeMap<_, _> = row
-                    .coords
-                    .iter()
-                    .map(|coord| (coord.name.as_str(), Dim::from_vec(coord.dim)))
-                    .collect();
+                let coordinate_dims = row.coordinate_dimensions();
                 if checked.insert((role.clone(), dims.clone(), coordinate_dims.clone())) {
                     let arms = plan
                         .closure_producers(std::slice::from_ref(&role))
