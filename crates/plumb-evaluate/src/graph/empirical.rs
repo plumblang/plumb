@@ -141,6 +141,21 @@ pub(crate) fn fit_projections<'p>(
     )
 }
 
+// A second noise clause cannot remove conditioning from a named centre or
+// endpoint. Do not treat every calculation that uses it as a new owner.
+fn supplies_statistic(p: &ResolvedProgram, reading: &str, id: &SymbolId) -> bool {
+    let supplies =
+        |e: &Expr| matches!(&e.kind, ExprKind::Name(v) if symbol_id(p, &v.dotted()) == *id);
+    p.observables[reading]
+        .stages
+        .iter()
+        .any(|stage| match &stage.node {
+            Stage::Value(v) => supplies(v),
+            Stage::Noise { model, .. } => interval_endpoints(model).any(supplies),
+            _ => false,
+        })
+}
+
 fn trace<'p>(
     program: &'p ElaboratedProgram,
     model: Vec<Step<'p>>,
@@ -153,11 +168,18 @@ fn trace<'p>(
     }
     let p = &program.resolved;
     let mut todo = BTreeSet::new();
-    let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>| {
+    let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>, declaring: Option<&str>| {
         observed.extend(inputs.operands);
         for (id, scalar) in inputs.scalars {
             if let Some(readings) = source.get(&id) {
                 for reading in readings {
+                    if let Some(name) = declaring
+                        && (reading == name
+                            || symbol_id(p, reading) == symbol_id(p, name)
+                            || !supplies_statistic(p, reading, &id))
+                    {
+                        continue;
+                    }
                     result
                         .entry(reading.as_str())
                         .or_insert_with(|| scalar.clone());
@@ -165,7 +187,7 @@ fn trace<'p>(
             }
         }
     };
-    record(Inputs::collect(program, model, false), &mut todo);
+    record(Inputs::collect(program, model, false), &mut todo, None);
     todo.extend(observed);
     let mut seen = BTreeSet::new();
     while let Some(name) = todo.pop_first() {
@@ -179,17 +201,22 @@ fn trace<'p>(
             match &stage.node {
                 Stage::Value(expr) => {
                     let inputs = Inputs::value(program, expr, &[], false);
-                    if !inputs.operands.is_empty() || obs.layer == Layer::Prediction {
-                        record(inputs, &mut todo);
-                    }
+                    let declaring = (inputs.operands.is_empty() && obs.layer != Layer::Prediction)
+                        .then_some(name.as_str());
+                    record(inputs, &mut todo, declaring);
                 }
                 Stage::Transform { var, body } => {
-                    record(Inputs::value(program, body, &[&var.text], false), &mut todo);
+                    record(
+                        Inputs::value(program, body, &[&var.text], false),
+                        &mut todo,
+                        None,
+                    );
                 }
                 Stage::Select { mode, predicate } => {
                     record(
                         Inputs::value(program, predicate, mode.predicate_locals(), false),
                         &mut todo,
+                        None,
                     );
                 }
                 _ => {}

@@ -827,3 +827,43 @@ compare raw_test: raw ~ trial accept chi2 <= 9 by gaussian_ldlt
     checked.assert_class("sibling_test", "compared");
     checked.assert_class("raw_test", "conflict");
 }
+
+#[test]
+fn a_new_noise_clause_does_not_replace_a_named_calibrations_uncertainty() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.fit: StatisticalModel "Independent calibration noise."
+assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+def reading = 4
+inference anchor: lab.signal = reading +- 10 {
+  assuming stat.fit
+  conditioned on physical_model requires ontology.instrument
+}
+convention adopted: Dimensionless = reading "Calibration."
+def nominal = reading fixed from anchor assuming stat.hold
+inference added: lab.signal = 0 + reading +- 1
+inference wrapped: lab.signal = 0 + adopted +- 1
+inference held: lab.signal = 0 + nominal +- 1
+theory trial { assume ontology.instrument predict lab.signal = 4 }
+theory excluded { assume ontology.instrument predict lab.signal = 0 }
+compare added_test: added ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare wrapped_test: wrapped ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare held_test: held ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare held_excluded: held ~ excluded accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    for key in ["added_test", "wrapped_test"] {
+        let f = &report.findings[key];
+        assert_eq!(f.disposition.class_key(), "blocked", "{f:?}");
+        assert!(f.assumptions.contains("stat.fit"));
+    }
+    assert_eq!(report.findings["held_test"].measures["chi2"], "0");
+    assert!(
+        report.findings["held_test"]
+            .assumptions
+            .contains("stat.hold")
+    );
+    assert_eq!(report.findings["held_excluded"].measures["chi2"], "16");
+}
