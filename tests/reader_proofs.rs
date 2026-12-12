@@ -790,3 +790,24 @@ fn quadratic_guard_witnesses_need_an_admissible_interval_and_distinct_outputs() 
         assert!(!result.readers["x"].contains("a"), "{proposal}");
     }
 }
+
+#[test]
+fn a_single_irrational_guard_in_the_domain_can_witness_variation() {
+    for (guard, exceptional, active) in [
+        ("x*x==2", "1", true),
+        ("(8-x)^2==2", "1", true),
+        ("(x+2)^2==5", "1", true),
+        ("(x-10)^2==5", "1", true),
+        ("x*x==2", "2*x^2-4", false),
+        ("2==(x-4)^2", "(x-4)^2-2", false),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] where 0 < x < 8 predict r=if {guard} then {exceptional} else 0 predict s=x }}"
+        );
+        let summary = audit(PAIR, &proposal, &[("x", "6")], &[]);
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        let result = &summary.predictive_surplus.baselines["reference"];
+        assert_eq!(result.readers["x"].contains("a"), active, "{proposal}");
+        assert!(result.unverified_observations.is_empty(), "{proposal}");
+    }
+}

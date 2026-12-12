@@ -25,7 +25,12 @@ impl Slice {
             match self.guard(row, globals, guard) {
                 Some(Guard::Decided(truth)) => body = if truth { yes } else { no },
                 Some(Guard::Split(op, cuts)) => return (body, Some(Branch { op, cuts, yes, no })),
-                None => break,
+                None => {
+                    let Some(ordinary) = equal_on_guard(row, globals, guard, yes, no) else {
+                        break;
+                    };
+                    body = ordinary;
+                }
             }
         }
         (body, None)
@@ -116,8 +121,8 @@ impl Slice {
         if branch.op == CmpOp::Eq { no } else { yes }
     }
 
-    // Two distinct interior roots and the vertex witness both outcomes of
-    // an equality, even if neither root can be represented as a rational.
+    // Bracket an interior root without rounding an irrational coordinate.
+    // The full segment must be admissible, including its exceptional point.
     pub(super) fn quadratic_witness(
         &self,
         row: &Row<'_>,
@@ -137,15 +142,26 @@ impl Slice {
             ..
         } = quadratic(&diff)?;
         let bounds = &self.inner[axis];
-        let room = (&center - &bounds.lo).min(&bounds.hi - &center);
-        if !squared.is_positive() || !room.is_positive() || &room * &room <= squared {
+        let right = &bounds.hi - &center;
+        let left = &center - &bounds.lo;
+        let (near, far, sign) = if right >= left {
+            ((-left).max(q_zero()), right, q_one())
+        } else {
+            ((-right).max(q_zero()), left, -q_one())
+        };
+        if &near * &near >= squared || &far * &far <= squared {
             return None;
         }
-        // The arithmetic mean is strictly between the root distance and
-        // the nearer endpoint, including when that endpoint is excluded.
-        let radius = (&room + squared / &room) / q_int(2);
+        // For a root distance d, 2*far exceeds both d+near and d+far.
+        // Move each endpoint strictly inside, preserving opposite signs.
+        let inward = |r: &Q| &center + &sign * (r + (&squared - r * r) / (q_int(2) * &far));
+        let (a, b) = (inward(&near), inward(&far));
         let mut segment = self.midpoint();
-        segment[axis] = Interval::new(&center - &radius, center + radius);
+        segment[axis] = if a < b {
+            Interval::new(a, b)
+        } else {
+            Interval::new(b, a)
+        };
         let values = self.admissible(row, &segment)?;
         let image = |expr| Some(row.evaluate(&values, expr)?.into_real().ok()?.iv());
         image(yes)?
@@ -224,6 +240,37 @@ impl Slice {
         }
         false
     }
+}
+
+// If the two arms differ by a constant multiple of the guard polynomial,
+// the ordinary arm agrees with the other one on every zero of the guard.
+fn equal_on_guard<'a>(
+    row: &Row<'_>,
+    globals: &Env<MPoly>,
+    guard: &Expr,
+    yes: &'a Expr,
+    no: &'a Expr,
+) -> Option<&'a Expr> {
+    let (op, guard) = difference(row, globals, guard)?;
+    let ordinary = match op {
+        CmpOp::Eq => no,
+        CmpOp::Ne => yes,
+        _ => return None,
+    };
+    let delta = row
+        .evaluate(globals, yes)?
+        .sub(&row.evaluate(globals, no)?)?;
+    if delta.0.is_empty() {
+        return Some(ordinary);
+    }
+    let (key, divisor) = guard.0.first_key_value()?;
+    let multiple = delta.0.get(key)?;
+    (delta.0.len() == guard.0.len()
+        && guard
+            .0
+            .iter()
+            .all(|(m, c)| delta.0.get(m).is_some_and(|v| v * divisor == c * multiple)))
+    .then_some(ordinary)
 }
 
 fn difference(row: &Row<'_>, globals: &Env<MPoly>, guard: &Expr) -> Option<(CmpOp, MPoly)> {
