@@ -287,6 +287,45 @@ compare score: seen ~ point accept chi2 <= cap by gaussian_ldlt
 }
 
 #[test]
+fn a_cut_using_a_table_length_depends_on_its_row_count_alone() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let source = r#"
+role signal
+measurement seen: signal = 2 +- 1
+theory point { predict signal = 0 }
+table members(v)
+  | first => 1
+  | second => 2
+compare score: seen ~ point accept chi2 <= 5 + len(members) by gaussian_ldlt
+"#;
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let input = source.replace("gaussian_ldlt", method);
+        let shorter = format!("shorter-{method}");
+        let edited = format!("edited-{method}");
+        let base = save(&mut server, root, method, &input);
+        let changed = save(
+            &mut server,
+            root,
+            &shorter,
+            &input.replace("| second => 2", ""),
+        );
+        assert_eq!(base["measures"]["chi2"], "4");
+        assert_eq!(base["measures"], changed["measures"]);
+        compare(&mut server, method, &shorter, "refused");
+        save(
+            &mut server,
+            root,
+            &edited,
+            &input.replace("first => 1", "first => 20"),
+        );
+        compare(&mut server, method, &edited, "comparable");
+    }
+    server.finish();
+}
+
+#[test]
 fn selection_efficiency_is_empirical_even_at_a_fixed_admissible_limit() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

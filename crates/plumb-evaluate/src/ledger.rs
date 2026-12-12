@@ -10,6 +10,7 @@ use plumb_syntax::ir::{
     ResolvedProgram, ResolvedReduction, ResolvedTheory, SymbolId, symbol_id,
 };
 use plumb_syntax::span::Spanned;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One pending step of the closure walk; effects stay in declaration order because children are
@@ -34,30 +35,11 @@ enum Work<'p> {
     Compare(&'p ResolvedCompare, Option<Plan<'p>>),
 }
 
-fn expr_targets<'p: 'l, 'l>(
-    p: &'p ResolvedProgram,
-    expr: &'p Expr,
-    lex: Lexical<'p>,
-    locals: &mut Vec<&'l str>,
-    out: &mut Vec<Work<'p>>,
-) {
-    plumb_syntax::ast::walk_expression_names(
-        expr,
-        locals,
-        false,
-        Some(&|path| p.is_table_name(path, lex.theory)),
-        &mut |path, use_kind| {
-            if let Some(target) = resolve(p, lex, path, use_kind) {
-                out.push(Work::Target(target));
-            }
-        },
-    );
-}
-
 #[derive(Default)]
 pub(crate) struct EmpiricalDeclarations<'a> {
     pub helpers: BTreeSet<(SymbolId, &'a str)>,
     pub members: BTreeSet<(&'a str, &'a str)>,
+    pub lengths: RefCell<BTreeSet<(SymbolId, usize)>>,
     pub observations: BTreeSet<&'a str>,
     pub artifacts: BTreeSet<&'a str>,
 }
@@ -140,6 +122,54 @@ impl<'p> Closure<'p> {
         self.seen.insert(key)
     }
 
+    fn record_length(&self, name: &str) {
+        if let Some(declarations) = &self.declarations
+            && let Some(n) = self
+                .program
+                .typed_tables
+                .get(name)
+                .map(|t| t.nrows)
+                .or_else(|| self.p.tables.get(name).map(|t| t.rows.len()))
+        {
+            declarations
+                .lengths
+                .borrow_mut()
+                .insert((symbol_id(self.p, name), n));
+        }
+    }
+
+    // The dependency walker skips table cells for len(table), but the row
+    // count itself can set a cut or enter a premise.
+    fn table_length(&self, path: &Path, theory: Option<&ResolvedTheory>) -> bool {
+        if !self.p.is_table_name(path, theory) {
+            return false;
+        }
+        self.record_length(&path.dotted());
+        true
+    }
+
+    fn expr_targets<'l>(
+        &self,
+        expr: &'p Expr,
+        lex: Lexical<'p>,
+        locals: &mut Vec<&'l str>,
+        out: &mut Vec<Work<'p>>,
+    ) where
+        'p: 'l,
+    {
+        plumb_syntax::ast::walk_expression_names(
+            expr,
+            locals,
+            false,
+            Some(&|path| self.table_length(path, lex.theory)),
+            &mut |path, usage| {
+                if let Some(target) = resolve(self.p, lex, path, usage) {
+                    out.push(Work::Target(target));
+                }
+            },
+        );
+    }
+
     fn declaration(&mut self, kind: &str, name: &str) {
         if let Some(declarations) = &mut self.declarations
             && let Some(item) = self.program.canonical_items.get(&format!("{kind}:{name}"))
@@ -200,23 +230,13 @@ impl<'p> Closure<'p> {
         match work {
             Work::Target(target) => return self.target(target),
             Work::Expr(e, lex, mut locals) => {
-                plumb_syntax::ast::walk_expression_names(
-                    e,
-                    &mut locals,
-                    false,
-                    Some(&|path| p.is_table_name(path, lex.theory)),
-                    &mut |path, usage| {
-                        if let Some(target) = resolve(p, lex, path, usage) {
-                            out.push(Work::Target(target));
-                        }
-                    },
-                );
+                self.expr_targets(e, lex, &mut locals, &mut out);
             }
             Work::Prop(prop, mut locals) => {
                 plumb_syntax::ast::proposition_names(
                     prop,
                     &mut locals,
-                    Some(&|path| p.is_table_name(path, None)),
+                    Some(&|path| self.table_length(path, None)),
                     &mut |path, usage| {
                         if let Some(target) = resolve(p, none, path, usage) {
                             out.push(Work::Target(target));
@@ -422,7 +442,7 @@ impl<'p> Closure<'p> {
                             }
                         }
                         Judge::Accept(e) => {
-                            expr_targets(p, e, none, &mut locals, &mut out);
+                            self.expr_targets(e, none, &mut locals, &mut out);
                         }
                         Judge::Assuming(paths) => out.push(Work::Paths(paths, by)),
                         Judge::Expect { .. } => {}
@@ -752,7 +772,10 @@ impl<'p> Closure<'p> {
             )
             | Target::Release(_)
             | Target::Opaque(_) => Vec::new(),
-            Target::InlineRows(_) => Vec::new(),
+            Target::InlineRows(name) => {
+                self.record_length(name);
+                Vec::new()
+            }
             Target::InlineTable(name, column) => {
                 if !self.first(format!("table:{name}:{column:?}")) {
                     return Vec::new();

@@ -445,6 +445,7 @@ impl Kernel<'_> {
                 fields(|r| &r.conditions),
                 declarations.helpers,
                 members,
+                declarations.lengths.into_inner(),
                 cuts,
                 controls,
             )),
