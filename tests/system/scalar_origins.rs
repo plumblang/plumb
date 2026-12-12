@@ -151,7 +151,7 @@ fn juno_fixed_point_cannot_reuse_a_published_zonal_coefficient() {
         r#"
 import std.planetary.jupiter_gravity
 theory polar {
-  amplitude
+  param amplitude
   assume calibration.juno_2018_orbit, regime.juno_zonal_field
   predict jupiter.j3 = amplitude
 }
@@ -358,8 +358,8 @@ compare contrast: a ~ b accept chi2 <= 9 by gaussian_ldlt
         ))
     };
     let independent = r#"
-theory left extends template { def sensor = 1 }
-theory right extends template { def sensor = 3 }
+theory left extends template { override def sensor = 1 }
+theory right extends template { override def sensor = 3 }
 "#;
     for (formula, joint, contrast) in [
         ("sensor", "10", "2"),
@@ -382,7 +382,7 @@ theory right extends template { def sensor = 3 }
         }
     }
     let shared = r#"
-theory calibrated extends template { def sensor = 3 }
+theory calibrated extends template { override def sensor = 3 }
 theory left extends calibrated { def unused = 1 }
 theory right extends calibrated { def unused = 2 }
 "#;

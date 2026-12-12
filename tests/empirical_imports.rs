@@ -163,7 +163,7 @@ fn inherited_members_use_the_child_override_and_the_declaring_modules_globals() 
         )
         .replace(
             "extends provider {}",
-            "extends provider { def convert(x) = x + spare def reading = 7 }",
+            "extends provider { override def convert(x) = x + spare def reading = 7 }",
         );
     for selected in ["reading", "spare"] {
         refused(
@@ -239,7 +239,7 @@ compare independent: raw ~ control accept chi2 <= 9 by gaussian_ldlt"
 fn predicted_members_follow_inheritance_and_mixin_bindings() {
     for model in [
         "theory base { def estimate = 1 predict lab.signal = estimate }
-         theory model extends base { def estimate = reading }",
+         theory model extends base { override def estimate = reading }",
         "theory base { def estimate = reading }
          theory model extends base { predict lab.signal = estimate }",
         "mixin sensor { def estimate = reading predict lab.signal = estimate }

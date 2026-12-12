@@ -29,7 +29,7 @@ claim slope: ∀ θ ∈ [0,1], deriv(θ,θ^2)==2*θ by exact_symbolic
 role demo.ρ: Dimensionless
 measurement observed: demo.ρ = 32 +- 1 {}
 theory model {
-  Ω_m in [0, 5]
+  param Ω_m in [0, 5]
   predict demo.ρ = δ(α = Ω_m, θ = θ)
 }
 compare equal: observed ~ model at Ω_m = 3 accept chi2 ≤ 4 expect compared by gaussian_ldlt

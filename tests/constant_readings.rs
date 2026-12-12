@@ -262,7 +262,7 @@ theory source {{
     def reading(x) = 4 + x - gain(x)
 }}
 theory constant extends source {{}}
-theory varying extends source {{ def gain(x) = 2*x }}
+theory varying extends source {{ override def gain(x) = 2*x }}
 measurement a: lab.signal = {first}.reading(1) +- 1
 measurement b: lab.signal = {first}.reading(3) +- 1
 measurement c: lab.signal = {second}.reading(1) +- 1
@@ -305,7 +305,7 @@ theory source {
 }
 theory sensor extends source {}
 theory copy extends source {}
-theory varied extends source { def gain(x) = 2*x }
+theory varied extends source { override def gain(x) = 2*x }
 measurement sample: lab.signal = sensor.reading(1) +- 1
 measurement other: lab.signal = 1 +- 1
 prediction reference: lab.signal = sensor.reading(2) +- 1 {

@@ -882,7 +882,7 @@ role epoch.redshift
 role length(z: epoch.redshift): m
 measurement reading: length = 2 +- 1 m
 theory point {
-    scale in [-3, 3]
+    param scale in [-3, 3]
     predict length(z) = scale * z * 1 m
 }
 compare score: reading ~ point at z = 1, scale = 0 accept chi2 <= 20 by gaussian_ldlt

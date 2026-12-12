@@ -9,8 +9,8 @@ role r
 role s
 measurement a: r = 0 +- 1
 measurement b: s = 0 +- 1
-theory reference { y in [0,1] predict r = 0 }
-theory model extends reference { x in [0,8] predict s = y*x/6 }
+theory reference { param y in [0,1] predict r = 0 }
+theory model extends reference { param x in [0,8] predict s = y*x/6 }
 compare probe: b ~ model at y = 0 accept chi2 <= 1 by consistency_graph
 scope frozen { baseline reference check first: a accept chi2 <= 1 }
 scope other { baseline reference check probe }

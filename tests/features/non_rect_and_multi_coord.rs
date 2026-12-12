@@ -944,7 +944,7 @@ theory candidate {
 #[test]
 fn audit_checks_unread_boxes_without_searching_them() {
     let spare = (0..12)
-        .map(|i| format!("p{i} in [0,1]\n"))
+        .map(|i| format!("param p{i} in [0,1]\n"))
         .collect::<String>();
     let library = BTreeMap::from([(
         "referee".into(),
@@ -952,12 +952,14 @@ fn audit_checks_unread_boxes_without_searching_them() {
             FileId(1),
             "referee.plumb",
             format!(
-                "role r\nmeasurement reading: r = 0 +- 1\ntheory prior {{ {spare} z in [0,1] predict r = 0 }}\nscope frozen {{ baseline prior check probe: reading accept chi2 <= 1 }}"
+                "role r\nmeasurement reading: r = 0 +- 1\ntheory prior {{ {spare} param z in [0,1] predict r = 0 }}\nscope frozen {{ baseline prior check probe: reading accept chi2 <= 1 }}"
             ),
         ),
     )]);
     let audit = |bounds, value| {
-        let src = format!("theory proposal extends prior {{ z in {bounds} predict r = {value} }}");
+        let src = format!(
+            "theory proposal extends prior {{ override param z in {bounds} override predict r = {value} }}"
+        );
         audit_with_modules_and_fixed(
             &[SourceFile::new("main.plumb", src)],
             &library,
@@ -1016,7 +1018,7 @@ fn audit_types_external_parameters_even_without_a_candidate_block() {
         let report = audit_with_modules_and_fixed(
             &[SourceFile::new(
                 "main.plumb",
-                "theory proposal { x in [-1, 1] }",
+                "theory proposal { param x in [-1, 1] }",
             )],
             &library,
             &MemoryStore::default(),
@@ -1047,7 +1049,7 @@ fn check_coupled_domain_even_when_only_a_control_is_required() {
             r#"
 role signal
 measurement a: signal = 0 +- 1
-theory control { x in [-10,10] predict signal = x }
+theory control { param x in [-10,10] predict signal = x }
 compare reference_check: a ~ control at x = 0 accept chi2 <= 1 by consistency_graph
 scope frozen { check reference_check }
 "#,
@@ -1061,7 +1063,7 @@ scope frozen { check reference_check }
         audit_with_modules_and_fixed(
             &[SourceFile::new(
                 "main.plumb",
-                "theory proposal { x in [-10,10] y in [-1,1] where x == y }",
+                "theory proposal { param x in [-10,10] param y in [-1,1] where x == y }",
             )],
             &library,
             &MemoryStore::default(),

@@ -817,7 +817,11 @@ fn model_coordinate_selects_the_physical_role_even_after_an_override() {
     let f = &off_grid.findings["overridden"];
     assert_eq!(f.disposition.class_key(), "unassessed", "{f:?}");
     assert_eq!(f.measures["n_selected"], "0");
-    let no_role = fixture.check(&MODEL_SCAN.replace("  predict demo.distance = my_length\n", ""));
+    let no_role = fixture.check(
+        &MODEL_SCAN
+            .replace("  predict demo.distance = my_length\n", "")
+            .replace("override predict demo.distance", "predict demo.distance"),
+    );
     assert!(matches!(
         no_role.findings["matches_request"].disposition,
         plumb::domain::Disposition::Blocked {
@@ -847,7 +851,7 @@ fn model_coordinate_checks_box_domains_rule_guards_and_endpoint_premises() {
     );
     assert!(!f.measures.contains_key("chi2"));
 
-    let guarded = MODEL_SCAN.replace("role demo.distance: m","role demo.distance: m\nrole demo.input: m\nrule distance_rule: (demo.input) -> demo.distance valid when input <= 10 km = input").replace("predict demo.distance = my_length","predict demo.input = my_length");
+    let guarded = MODEL_SCAN.replace("role demo.distance: m","role demo.distance: m\nrole demo.input: m\nrule distance_rule: (demo.input) -> demo.distance valid when input <= 10 km = input").replace("predict demo.distance = my_length","predict demo.input = my_length").replace("override predict demo.distance", "predict demo.distance");
     let report = fixture.check(&guarded);
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let f = &report.findings["matches_request"];

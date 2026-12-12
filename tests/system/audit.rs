@@ -998,7 +998,7 @@ scope frozen {
         let audit = |formula| {
             audit_mem(
                 &library,
-                &format!("theory proposal {{ x in [-1, 1] predict signal = {formula} }}"),
+                &format!("theory proposal {{ param x in [-1, 1] predict signal = {formula} }}"),
             )
         };
         let direct = audit("3 * x");
@@ -1026,8 +1026,7 @@ scope frozen {
 
 #[test]
 fn a_rejected_study_still_tests_the_baseline_and_respects_blockers() {
-    let knob =
-        "theory proposal extends reference { step in [-10, 10] predict local.h0 = H0 + step }";
+    let knob = "theory proposal extends reference { param step in [-10, 10] override predict local.h0 = H0 + step }";
     let priced = SURPLUS_LIBRARY.replace(
         "baseline reference",
         "baseline reference\n  limit price <= 0, free_parameters <= 0",
@@ -1077,7 +1076,7 @@ fn audit_denies_study_limits_separately_and_preserves_receipts() {
             &format!(
                 "role signal\nmeasurement datum: signal = 0 +- 1\nscope frozen {{ limit price <= {price}, free_parameters <= {free}\n check probe: datum accept chi2 <= 1 }}"
             ),
-            "theory proposal { x in [-1,1] predict signal = 3 * x }",
+            "theory proposal { param x in [-1,1] predict signal = 3 * x }",
         );
         let normal = fixture.report(&[]);
         for filter in [
@@ -2635,7 +2634,7 @@ fn named_audit_checks_distinguish_an_effective_reader_from_an_exact_cancellation
     let active = r#"
 role signal
 measurement a: signal = 0 +- 1
-theory proposal { x in [-10,10] predict signal = x }
+theory proposal { param x in [-10,10] predict signal = x }
 compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
 scope frozen { check probe }
 "#;
@@ -2653,7 +2652,7 @@ fn named_checks_use_the_selected_fixed_point_and_search_seed() {
     let library = r#"
 role signal
 measurement a: signal = 0 +- 1
-theory proposal { x in [-10,10] predict signal = x }
+theory proposal { param x in [-10,10] predict signal = x }
 compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
 scope frozen { check probe }
 "#;
@@ -2709,7 +2708,7 @@ role signal
 role reference
 measurement a: signal = 0 +- 1
 measurement b: reference = 6 +- 1
-theory control {{ z in {bounds} predict reference = {prediction} }}
+theory control {{ param z in {bounds} predict reference = {prediction} }}
 compare extra: b ~ control accept chi2 <= 1 by {method}
 scope auxiliary {{ check extra }}
 scope frozen {{
@@ -2768,7 +2767,7 @@ fn a_named_point_or_subbox_cannot_stand_in_for_the_audited_domain() {
                 r#"
 role signal: m
 measurement a: signal = 0 +- 1 m
-theory proposal {{ x in [-10,10] m predict signal = x }}
+theory proposal {{ param x in [-10,10] m predict signal = x }}
 compare probe: a ~ proposal {binding} accept chi2 <= 1 by {method}
 scope frozen {{ check probe }}
 "#
@@ -2803,7 +2802,7 @@ scope frozen {{ check probe }}
         AuditStatus::Consistent
     );
     let exact = Fixture::new(
-        "role r\nmeasurement a: r = 0 +- 1\ntheory proposal { x in [0,1] predict r = 0 }\ncompare probe: a ~ proposal accept chi2 <= 1 by gaussian_ldlt\nscope frozen { check probe }",
+        "role r\nmeasurement a: r = 0 +- 1\ntheory proposal { param x in [0,1] predict r = 0 }\ncompare probe: a ~ proposal accept chi2 <= 1 by gaussian_ldlt\nscope frozen { check probe }",
         "",
     );
     let path = exact.dir.path().join("seed.json");
@@ -2824,7 +2823,7 @@ role signal
 role companion
 measurement a: signal = 0 +- 1
 measurement b: companion = 6 +- 1
-theory model { x in [-10,10] y in [-10,10] predict signal = x predict companion = y }
+theory model { param x in [-10,10] param y in [-10,10] predict signal = x predict companion = y }
 compare first: a ~ model accept chi2 <= 1 by consistency_graph
 compare second: b ~ model accept chi2 <= 1 by consistency_graph
 scope frozen { check first share witness with other }
@@ -2895,7 +2894,7 @@ fn named_experiments_bind_the_referees_named_checks() {
         r#"
 role signal
 measurement a: signal = 0 +- 1
-theory proposal { x in [-10,10] predict signal = x }
+theory proposal { param x in [-10,10] predict signal = x }
 compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
 scope frozen { check probe }
 "#,
@@ -2988,7 +2987,7 @@ measurement datum : signal {
 }
 scope frozen { check probe: datum accept chi2 <= 1 }
 "#;
-    let candidate = "theory proposal { x in [-1,1] predict signal = x }";
+    let candidate = "theory proposal { param x in [-1,1] predict signal = x }";
     let fixture = Fixture::new(library, candidate);
     let summary = fixture.report(&[]).audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Unaffected);
@@ -3040,7 +3039,7 @@ scope frozen {
   check right: b accept chi2 <= 1
 }
 "#;
-    let candidate = "theory proposal extends reference { x in [0,6] y in [0,3] predict first = x predict second = y }";
+    let candidate = "theory proposal extends reference { param x in [0,6] param y in [0,3] override predict first = x predict second = y }";
     let fixture = Fixture::new(library, candidate);
     let report = fixture.report(&[]);
     let summary = report.audit_summary.as_ref().unwrap();
@@ -3113,8 +3112,7 @@ scope frozen {
   check probe: datum accept chi2 <= 1
 }
 "#;
-    let candidate =
-        "theory proposal extends reference { x in [0,3] unused in [0,1] predict signal = x }";
+    let candidate = "theory proposal extends reference { param x in [0,3] param unused in [0,1] override predict signal = x }";
     let summary = audit_mem(library, candidate).audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Unaffected);
     assert_eq!(
@@ -3135,8 +3133,8 @@ fn a_sibling_baselines_fixed_coordinate_is_added_freedom_when_reopened() {
     let library = r#"
 role signal
 measurement datum: signal = 5 +- 1
-theory parent { x in [0,6] predict signal = x }
-theory reference extends parent { x in [0,0] }
+theory parent { param x in [0,6] predict signal = x }
+theory reference extends parent { override param x in [0,0] }
 scope frozen {
   baseline reference
   limit free_parameters <= 0
@@ -3171,7 +3169,7 @@ scope frozen {
 fn a_box_coordinate_in_a_domain_constraint_can_be_unused_by_the_observations() {
     let report = audit_mem(
         "role r\nmeasurement d: r = 0 +- 1\nscope frozen { check probe: d accept chi2 <= 1 }",
-        "theory proposal { x in [-1,1] z in [0,1] where z >= 0 predict r = x }",
+        "theory proposal { param x in [-1,1] param z in [0,1] where z >= 0 predict r = x }",
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement);

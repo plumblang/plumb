@@ -584,7 +584,7 @@ fn serve_and_cli_enforce_study_admission_without_changing_the_result() {
     fs::create_dir_all(&std).unwrap();
     fs::write(std.join("referee.plumb"), "role signal\nmeasurement datum: signal = 0 +- 1\nscope frozen { limit price <= 1, free_parameters <= 1\n check probe: datum accept chi2 <= 1 }").unwrap();
     lock_dir(&std).unwrap();
-    fs::write(root.join("candidate.plumb"), "import std.referee\ntheory proposal { x in [-1, 1] predict signal = 3 * x }\naudit proposal against frozen\n").unwrap();
+    fs::write(root.join("candidate.plumb"), "import std.referee\ntheory proposal { param x in [-1, 1] predict signal = 3 * x }\naudit proposal against frozen\n").unwrap();
     let mut session = Session::start(&root, &tmp.path().join("cache"));
     let mut id = 0;
     for method in ["check", "audit"] {

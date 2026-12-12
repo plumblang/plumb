@@ -10,8 +10,8 @@ const FLIGHT: &str = "\
 role demo.distance: km
 measurement seen: demo.distance = 5 +- 1 km
 theory Flight {
-  duration : s
-  v : m/s
+  param duration : s
+  param v : m/s
   predict demo.distance = ((?)) * duration
 }
 compare test : seen ~ Flight at duration = 1 s, v = 5 km/s accept chi2 <= 4 by gaussian_ldlt
@@ -126,7 +126,7 @@ fn unused_and_unreachable_holes_never_admit_or_discharge_evidence() {
         "def dead = if 1 == 1 then 1 else ?",
         "def erased = 0 * ?",
         "assumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + ? == 2\nclaim proof : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational",
-        "theory T { x in [0, 1] where ? }",
+        "theory T { param x in [0, 1] where ? }",
     ] {
         holes(&format!(
             "{draft}\nclaim ready : 1 == 1 by exact_rational\n"
@@ -214,13 +214,13 @@ fn lexical_types_keep_shadowing_inheritance_and_coordinate_uncertainty_separate(
         "\
 role test.height: km
 theory Trial {
-  h : km
-  dt : s
+  param h : km
+  param dt : s
   def speed : m/s = 1 m/s
   def current(t : s) : m = speed * t
   predict test.height(z) = let offset = 1 m in offset + ((?)) * dt
 }
-theory Child extends Trial { child : m/s }
+theory Child extends Trial { param child : m/s }
 def times(x: m, g: Function[m, s]) : s = g(?)
 def apply(g: Function[s, m], t: s) : m = g(t)
 def use(f: Function[s, km], t: s) : m = apply(?, t)
@@ -261,7 +261,7 @@ claim truth : ? by exact_rational
 
 const CASSINI: &str = "\
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = 0 assuming regime.ppn_metric
 }
 audit light_time against std.gravity.cassini
@@ -355,7 +355,7 @@ fn holes_in_observations_bounds_and_premises_keep_their_own_context() {
         "\
 role test.length : m
 measurement obs : test.length { value ? noise gaussian(sigma = ?) }
-theory stationary { t : s in [?, 1] predict test.length = ? }
+theory stationary { param t : s in [?, 1] predict test.length = ? }
 compare test : obs ~ stationary at t = ? accept ? by gaussian_ldlt
 assumption math.a : MathematicalPremise \"An example.\"
   states 1 + ? == 2
@@ -384,8 +384,8 @@ role test.duration: s
 role test.length: m
 rule move : (test.speed, test.duration) -> test.length = ? * duration
 mixin base {
-  v : m/s
-  t : s
+  param v : m/s
+  param t : s
   def f(x:s) : m = x * ?
   predict test.length = ? * t
 }

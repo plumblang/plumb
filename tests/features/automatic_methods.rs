@@ -89,7 +89,7 @@ role demo.length: m
 assumption stat.normal: StatisticalModel "Gaussian measurement error."
 measurement reading: demo.length = 5 +- 1 m assuming stat.normal
 theory fixed {
-  length: m
+  param length: m
   predict demo.length = length
 }
 "#;

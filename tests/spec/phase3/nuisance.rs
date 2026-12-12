@@ -137,8 +137,8 @@ fn rotation_curve_ledgers_are_isolated() {
     }
     let leaked = base.edit(replace_in(
         "baryons_only",
-        "  mass_to_light\n",
-        "  mass_to_light\n  assume ontology.cold_dark_matter\n",
+        "  param mass_to_light\n",
+        "  param mass_to_light\n  assume ontology.cold_dark_matter\n",
     ));
     leaked.check().assert_assumptions(
         "ngc3198_baryons",

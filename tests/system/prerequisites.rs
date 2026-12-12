@@ -448,7 +448,7 @@ scope frozen {{
         ));
         let report = audit(
             &inputs,
-            "theory trial extends reference { assume ontology.instrument x in [0, 8] predict lab.signal = x }",
+            "theory trial extends reference { assume ontology.instrument param x in [0, 8] override predict lab.signal = x }",
         );
         for id in ["estimate", "frozen::result"] {
             let finding = &report.findings[id];
@@ -474,9 +474,9 @@ scope frozen {{
 fn comparison_controls_and_selected_predictions_cannot_hide_a_held_calibration() {
     let checked = lab(&format!(r#"
 {CALIBRATION}
-theory trial {{ x in [0, 5] predict lab.signal = x }}
+theory trial {{ param x in [0, 5] predict lab.signal = x }}
 theory held {{ predict lab.signal = limit }}
-theory boxed {{ x in [0, limit] predict lab.signal = x }}
+theory boxed {{ param x in [0, limit] predict lab.signal = x }}
 bounded systematic: abs(delta) <= limit
 theory shifted {{ predict lab.signal = 5 shared systematic along 1 }}
 compare cut: raw ~ trial at x = 1 accept chi2 <= limit by gaussian_ldlt
@@ -644,7 +644,7 @@ theory trial {{
   predict lab.other = 0 {second}
 }}
 theory boxed {{
-  x in [0, limit]
+  param x in [0, limit]
   predict lab.signal = x {first}
   predict lab.other = 0 {second}
 }}

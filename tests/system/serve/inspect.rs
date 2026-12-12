@@ -85,15 +85,15 @@ def base = 1 m
 def unrelated = 10 s
 measurement hit: lab.signal = 2 +- 1 m
 theory A {
-  amplitude in [1, 3] m
+  param amplitude in [1, 3] m
   def other = 10 m
   def shift = base
   def centre = shift + amplitude
   predict lab.signal = centre
 }
 theory B extends A {
-  amplitude in [2, 3] m
-  def shift = 5 m
+  override param amplitude in [2, 3] m
+  override def shift = 5 m
 }
 compare a_run: hit ~ A at amplitude = 1 m accept chi2 <= 9 by gaussian_ldlt
 compare b_run: hit ~ B at amplitude = 3 m accept chi2 <= 9 by gaussian_ldlt
@@ -550,7 +550,7 @@ fn named_audits_keep_fixes_and_current_results_separate() {
     let tmp = workspace(
         r#"
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }
 audit null: light_time against std.gravity.cassini { fix offset = 0 }
@@ -866,8 +866,8 @@ fn missing_solver_evidence_preserves_structure_and_never_yields_a_verdict() {
         r#"role probe.angle: Dimensionless
 measurement angle: probe.angle = 0.01041 +- 0.000001
 theory proposal {
-  h in [0.674, 0.674]
-  theta: Dimensionless from class.theta_star(h, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)
+  param h in [0.674, 0.674]
+  param theta: Dimensionless from class.theta_star(h, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)
   predict probe.angle = theta
 }
 compare protocol: angle ~ proposal accept chi2 <= 9 by gaussian_ldlt
@@ -912,7 +912,7 @@ fn witness_pin_is_checked_before_tracing_its_audit() {
     let tmp = workspace(&format!(
         r#"
 theory light_time {{
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }}
 audit suggested: light_time against std.gravity.cassini {{
@@ -951,7 +951,7 @@ role lab.time: s
 role lab.distance(t: lab.time): m
 artifact epochs: Axes from "axis.json" rows 2 coordinates (t: lab.time from "elapsed")
 measurement raw: Vector[epochs, m] { value 2 m noise gaussian(sigma = 1 m) }
-theory trial { speed in [0, 3] m/s }
+theory trial { param speed in [0, 3] m/s }
 compare at_times: raw ~ trial accept chi2 <= 9 by consistency_graph
 "#,
     );

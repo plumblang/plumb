@@ -17,7 +17,7 @@ fn locked_attempt_binds_compiler_lock_and_audit_inputs() {
     fs::write(
         &target,
         r#"theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }"#,
     )

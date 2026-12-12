@@ -242,7 +242,7 @@ theory base {
   def estimate = reduce(0)
 }
 theory child extends base {
-  def reduce(x) = read(x)
+  override def reduce(x) = read(x)
 }
 "#;
     let relay = r#"

@@ -236,7 +236,7 @@ fn implicit_reads_in_box_searches_and_def_guards_refuse_wrong_axes() {
         let src = format!(
             r#"{source}
 theory model {{
-  theta: Dimensionless in [-1, 1]
+  param theta: Dimensionless in [-1, 1]
   {body}
 }}
 compare joint: observed ~ model at theta in [-0.1, 0.1] accept chi2 <= 1 by consistency_graph

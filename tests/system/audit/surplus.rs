@@ -49,10 +49,10 @@ fn check_readers(library: &str, body: &str, status: SurplusStatus, expected: &[(
 
 #[test]
 fn fixed_slices_substitute_coefficients_and_guards_but_witnesses_do_not() {
-    let library = LIBRARY.replace("reference {", "reference { y in [0,1]");
+    let library = LIBRARY.replace("reference {", "reference { param y in [0,1]");
     for outside in ["y * x / 6", "if y == 0 then 0 else x / 6"] {
         let candidate = format!(
-            "theory proposal extends reference {{ x in [0,8] predict r = {outside} predict s = x }}
+            "theory proposal extends reference {{ param x in [0,8] override predict r = {outside} override predict s = x }}
              audit held: proposal against frozen {{ fix y = 0\n free x }}"
         );
         let fixture = Fixture::new(&library, &candidate);
@@ -106,7 +106,7 @@ fn fixed_slices_substitute_coefficients_and_guards_but_witnesses_do_not() {
 fn nonlinear_terms_do_not_restore_a_reader_removed_by_the_fixed_input() {
     let check = |library: &str, prediction: &str, dead: &str, live: &str| {
         let candidate = format!(
-            "theory proposal extends reference {{ x in [0,8] {prediction} predict s = x }}"
+            "theory proposal extends reference {{ param x in [0,8] {prediction} override predict s = x }}"
         );
         let f = Fixture::new(library, &candidate);
         let fix = f.dir.path().join("fix.json");
@@ -132,11 +132,11 @@ fn nonlinear_terms_do_not_restore_a_reader_removed_by_the_fixed_input() {
     ] {
         let library = LIBRARY.replace(
             "reference {",
-            &format!("reference {{ y in [0,1] {unit} z in [0,1]"),
+            &format!("reference {{ param y in [0,1] {unit} param z in [0,1]"),
         );
         check(
             &library,
-            &format!("predict r = {term} + sin(z * 1 rad)"),
+            &format!("override predict r = {term} + sin(z * 1 rad)"),
             dead,
             live,
         );
@@ -145,11 +145,11 @@ fn nonlinear_terms_do_not_restore_a_reader_removed_by_the_fixed_input() {
         .replace("role t", "role t\nrole u\nrule convert: (t,u) -> r = t + u")
         .replace(
             "predict r = 0",
-            "y in [0,1] z in [0,1] predict t = 0 predict u = 0",
+            "param y in [0,1] param z in [0,1] predict t = 0 predict u = 0",
         );
     check(
         &reduced,
-        "predict t = y * x / 6 predict u = sin(z * 1 rad)",
+        "override predict t = y * x / 6 override predict u = sin(z * 1 rad)",
         "0",
         "1",
     );
@@ -159,7 +159,7 @@ fn nonlinear_terms_do_not_restore_a_reader_removed_by_the_fixed_input() {
 fn fixed_slices_restrict_exact_ties_before_testing_the_remaining_direction() {
     let library = LIBRARY.replace(
         "reference {",
-        "reference { y in [0,1] z in [0,8] w in [0,1] v in [0,1]",
+        "reference { param y in [0,1] param z in [0,8] param w in [0,1] param v in [0,1]",
     );
     let direct = "where z == y * x";
     let first = "where v == y where z == v * x";
@@ -179,7 +179,7 @@ fn fixed_slices_restrict_exact_ties_before_testing_the_remaining_direction() {
     ] {
         let candidate = format!(
             "theory proposal extends reference {{
-                x in [0,8] {tie} predict r = {term} predict s = x
+                param x in [0,8] {tie} override predict r = {term} override predict s = x
             }}"
         );
         let f = Fixture::new(&library, &candidate);
@@ -212,7 +212,7 @@ fn fully_fixed_tests_distinguish_each_coordinate_from_the_other_fixed_inputs() {
         let f = Fixture::new(
             LIBRARY,
             &format!(
-                "theory proposal {{ x in [0,8] y in [0,1] predict r = {outside} predict s = x }}"
+                "theory proposal {{ param x in [0,8] param y in [0,1] predict r = {outside} predict s = x }}"
             ),
         );
         let fix = f.dir.path().join("fix.json");
@@ -235,10 +235,13 @@ fn fully_fixed_tests_distinguish_each_coordinate_from_the_other_fixed_inputs() {
 #[test]
 fn an_added_parameter_without_a_reader_on_the_fixed_slice_is_unused() {
     let library = LIBRARY
-        .replace("reference {", "reference { y in [0,1]")
+        .replace("reference {", "reference { param y in [0,1]")
         .replace("check right: b accept chi2 <= 1", "");
-    for body in ["predict r = y * x", "where x == y predict r = x"] {
-        let candidate = format!("theory proposal extends reference {{ x in [0,8] {body} }}");
+    for body in [
+        "override predict r = y * x",
+        "where x == y override predict r = x",
+    ] {
+        let candidate = format!("theory proposal extends reference {{ param x in [0,8] {body} }}");
         let f = Fixture::new(&library, &candidate);
         let fix = f.dir.path().join("fix.json");
         let path = fix.to_str().unwrap();
@@ -265,12 +268,14 @@ fn exact_ties_share_the_readers_of_the_allowed_direction() {
     let both: &[&str] = &["a", "b"];
     check_readers(
         LIBRARY,
-        "x in [0,8] predict s = x predict r = x / 6",
+        "param x in [0,8] predict s = x predict r = x / 6",
         SurplusStatus::OutsideCore,
         &[("x", both)],
     );
     for tie in ["x == y", "y == x", "x - y == 0"] {
-        let body = format!("x in [0,8] y in [0,8] where {tie} predict s = x predict r = y / 6");
+        let body = format!(
+            "param x in [0,8] param y in [0,8] where {tie} predict s = x predict r = y / 6"
+        );
         check_readers(
             LIBRARY,
             &body,
@@ -289,19 +294,19 @@ fn exact_ties_share_the_readers_of_the_allowed_direction() {
         ("y - 2 * x", SurplusStatus::Accommodation, &["b"][..]),
     ] {
         let body = format!(
-            "x in [0,8] y in [0,16] where y == 2 * x predict s = x predict r = {prediction}"
+            "param x in [0,8] param y in [0,16] where y == 2 * x predict s = x predict r = {prediction}"
         );
         check_readers(LIBRARY, &body, status, &[("x", expected), ("y", expected)]);
     }
     check_readers(
         LIBRARY,
-        "x in [0,8] y in [0,8] z in [0,8] where x == y where y == z predict s = x predict r = z / 6",
+        "param x in [0,8] param y in [0,8] param z in [0,8] where x == y where y == z predict s = x predict r = z / 6",
         SurplusStatus::OutsideCore,
         &[("x", both), ("y", both), ("z", both)],
     );
     check_readers(
         LIBRARY,
-        "x in [0,8] y in [0,8] predict s = x predict r = y / 6",
+        "param x in [0,8] param y in [0,8] predict s = x predict r = y / 6",
         SurplusStatus::Accommodation,
         &[("x", &["b"]), ("y", &["a"])],
     );
@@ -326,7 +331,7 @@ fn only_the_composed_rule_output_can_read_a_parameter() {
         ),
     ] {
         let library = format!("{LIBRARY}\n{rules}");
-        let body = format!("x in [0,8] predict s = x {prediction}");
+        let body = format!("param x in [0,8] predict s = x {prediction}");
         if outside {
             check_readers(
                 &library,
@@ -353,7 +358,8 @@ fn reader_analysis_excludes_branches_ruled_out_by_the_domain() {
         ("5 <= x", "if x < 5 then 5 - x else 0"),
         ("x > 5", "if x > 5 then 0 else x"),
     ] {
-        let body = format!("x in [0,8] where {restriction} predict s = x predict r = {expression}");
+        let body =
+            format!("param x in [0,8] where {restriction} predict s = x predict r = {expression}");
         check_readers(
             LIBRARY,
             &body,
@@ -363,7 +369,7 @@ fn reader_analysis_excludes_branches_ruled_out_by_the_domain() {
     }
     for condition in ["x == 3", "x > 7.5"] {
         let body = format!(
-            "x in [0,8] where 0 < x < 8 predict s = x predict r = if {condition} then 1 else 0"
+            "param x in [0,8] where 0 < x < 8 predict s = x predict r = if {condition} then 1 else 0"
         );
         check_readers(
             LIBRARY,
@@ -374,13 +380,13 @@ fn reader_analysis_excludes_branches_ruled_out_by_the_domain() {
     }
     check_readers(
         LIBRARY,
-        "x in [0,8] where x >= 5 predict s = x predict r = if x > 5 then 0 else x",
+        "param x in [0,8] where x >= 5 predict s = x predict r = if x > 5 then 0 else x",
         SurplusStatus::OutsideCore,
         &[("x", &["a", "b"])],
     );
     check_readers(
         LIBRARY,
-        "x in [0,8] where x >= 5 predict s = x predict r = x / 6",
+        "param x in [0,8] where x >= 5 predict s = x predict r = x / 6",
         SurplusStatus::OutsideCore,
         &[("x", &["a", "b"])],
     );
@@ -390,7 +396,10 @@ fn reader_analysis_excludes_branches_ruled_out_by_the_domain() {
 fn missing_predictions_retain_known_readers_and_conflicts_skip_surplus() {
     let single = LIBRARY.replace("a accept chi2 <= 1\n  check right: b", "a, b");
     for library in [LIBRARY, &single] {
-        let report = audit_mem(library, "theory proposal { x in [0,8] predict r = x }");
+        let report = audit_mem(
+            library,
+            "theory proposal { param x in [0,8] predict r = x }",
+        );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.status, AuditStatus::Incomplete);
         assert_eq!(
@@ -406,7 +415,7 @@ fn missing_predictions_retain_known_readers_and_conflicts_skip_surplus() {
     }
     let conflict = audit_mem(
         &format!("{LIBRARY}\nrule convert: (s) -> r = s - s"),
-        "theory proposal { x in [0,1] predict s = x }",
+        "theory proposal { param x in [0,1] predict s = x }",
     )
     .audit_summary
     .unwrap();
@@ -429,7 +438,7 @@ fn a_deferred_root_can_cancel_tied_parameters_even_in_an_incomplete_block() {
         ),
     ] {
         let candidate = format!(
-            "theory proposal {{ x in [-1,1] y in [-1,1] where x == y predict r = y * {factor} }}"
+            "theory proposal {{ param x in [-1,1] param y in [-1,1] where x == y predict r = y * {factor} }}"
         );
         for library in [LIBRARY, &single] {
             let summary = audit_mem(library, &candidate).audit_summary.unwrap();
@@ -451,7 +460,7 @@ fn a_deferred_root_can_cancel_tied_parameters_even_in_an_incomplete_block() {
 fn unused_parameters_survive_a_conflict_and_a_read_in_a_different_block() {
     for (first, second) in [("x / 8", "y * zero"), ("y * zero", "x / 8")] {
         let candidate = format!(
-            "theory proposal {{ x in [0,8] y in [-1,1] def zero = certified_root(t in range(-1, 1), t)
+            "theory proposal {{ param x in [0,8] param y in [-1,1] def zero = certified_root(t in range(-1, 1), t)
               predict r = {first} predict s = {second} }}"
         );
         let summary = audit_mem(LIBRARY, &candidate).audit_summary.unwrap();
@@ -466,8 +475,7 @@ fn unused_parameters_survive_a_conflict_and_a_read_in_a_different_block() {
 
 #[test]
 fn uncertain_influence_cannot_certify_an_outside_reader() {
-    let candidate =
-        "theory proposal { x in [0,8] y in [-1,1] where x * y == 0 predict s = x predict r = y }";
+    let candidate = "theory proposal { param x in [0,8] param y in [-1,1] where x * y == 0 predict s = x predict r = y }";
     let fixture = Fixture::new(LIBRARY, candidate);
     let summary = fixture.report(&[]).audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{summary:?}");
@@ -531,7 +539,7 @@ measurement a: Vector[bins, Dimensionless] {
         .to_string();
         let fixture = Fixture::with_files(
             &library,
-            "theory proposal { x in [0,8] predict s = x predict r(z) = z * x / 6 }",
+            "theory proposal { param x in [0,8] predict s = x predict r(z) = z * x / 6 }",
             &[("rows.json", &axes), ("flags.json", &table)],
         );
         let summary = fixture.report(&[]).audit_summary.unwrap();
@@ -548,7 +556,7 @@ fn a_cancelled_conversion_cannot_bypass_an_accommodation_denial() {
     for (formula, exit) in [("s - s", 1), ("s / 6", 0)] {
         let fixture = Fixture::new(
             &format!("{LIBRARY}\nrule convert: (s) -> r = {formula}"),
-            "theory proposal { x in [0,8] predict s = x }",
+            "theory proposal { param x in [0,8] predict s = x }",
         );
         let outcome = fixture.audit(&["--deny", "accommodation", "--deny", "surplus_inconclusive"]);
         assert_eq!(outcome.status.code(), Some(exit), "{outcome:?}");
@@ -581,7 +589,7 @@ fn cancelling_a_nonlinear_input_does_not_make_it_an_outside_reader() {
     ] {
         check_readers(
             &format!("{LIBRARY}\n{formula}"),
-            "x in [5,7] predict s = x + sin(x * 1 rad)",
+            "param x in [5,7] predict s = x + sin(x * 1 rad)",
             status,
             &[("x", expected)],
         );
@@ -596,7 +604,7 @@ fn cancelling_one_nonlinear_input_keeps_the_other_reader() {
     ] {
         check_readers(
             &format!("{LIBRARY}\n{rules}"),
-            &format!("x in [5,7] y in [0,1] predict s = x + sin(x * 1 rad) {direct}"),
+            &format!("param x in [5,7] param y in [0,1] predict s = x + sin(x * 1 rad) {direct}"),
             SurplusStatus::Accommodation,
             &[("x", &["b"]), ("y", &["a"])],
         );
@@ -605,7 +613,7 @@ fn cancelling_one_nonlinear_input_keeps_the_other_reader() {
 
 #[test]
 fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter() {
-    let candidate = "theory proposal { x in [0,8] where x == 6 predict r = 0 predict s = x }";
+    let candidate = "theory proposal { param x in [0,8] where x == 6 predict r = 0 predict s = x }";
     let summary = audit_mem(LIBRARY, candidate).audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{summary:?}");
     assert_eq!(summary.unused_parameters, ["x"]);
@@ -616,7 +624,7 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
     for (conversion, predictions, unused) in [
         ("t", "predict t = x", false),
         ("t - t", "predict t = x", true),
-        ("t", "predict t = x predict r = x - x", true),
+        ("t", "predict t = x override predict r = x - x", true),
         (
             "t",
             "predict t = x * certified_root(u in range(-1, 1), u)",
@@ -641,7 +649,8 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
             scope other {{ baseline reference check right: b accept chi2 <= 1 }}
         "#
         );
-        let candidate = format!("theory proposal extends reference {{ x in [0,8] {predictions} }}");
+        let candidate =
+            format!("theory proposal extends reference {{ param x in [0,8] {predictions} }}");
         let summary = audit_mem(&library, &candidate).audit_summary.unwrap();
         assert_eq!(
             summary.unused_parameters.contains(&"x".to_owned()),
@@ -657,8 +666,7 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
 
 #[test]
 fn agreement_at_probe_points_cannot_prove_a_read_or_a_cancellation() {
-    let candidate =
-        "theory proposal { x in [0,8] predict s = x predict r = if x * x == 2 then 1 else 0 }";
+    let candidate = "theory proposal { param x in [0,8] predict s = x predict r = if x * x == 2 then 1 else 0 }";
     let summary = audit_mem(LIBRARY, candidate).audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{summary:?}");
     assert_eq!(
@@ -683,7 +691,7 @@ fn role_arguments_distinguish_a_constant_input_from_a_parameter_fallback() {
         check_readers(
             LIBRARY,
             &format!(
-                "x in [0,8] predict s = x predict response {{ t(x) = x / 6\n r = {response} }}"
+                "param x in [0,8] predict s = x predict response {{ t(x) = x / 6\n r = {response} }}"
             ),
             status,
             &[("x", expected)],

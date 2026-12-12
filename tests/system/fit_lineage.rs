@@ -461,7 +461,7 @@ scope frozen {{
         ));
         let report = audit_case(
             &inputs,
-            "theory trial { x in [0, 8] predict lab.signal = x }",
+            "theory trial { param x in [0, 8] predict lab.signal = x }",
         );
         assert_eq!(report.findings[fit].disposition.class_key(), "compared");
         assert_eq!(

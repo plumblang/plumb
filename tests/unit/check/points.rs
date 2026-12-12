@@ -14,7 +14,7 @@ const REFEREE: &str = r#"
 assumption stat.instrument: StatisticalModel
 role signal
 measurement datum: signal = 0 +- 1
-theory model { x in [-10,10] predict signal = x }
+theory model { param x in [-10,10] predict signal = x }
 compare probe: datum ~ model assuming stat.instrument accept chi2 <= 4 by consistency_graph
 scope frozen { check probe }
 scope direct { check probe: datum accept chi2 <= 4 }
@@ -49,7 +49,7 @@ def sq(v: Dimensionless): Dimensionless = v^2
 def apply(f: Function[Dimensionless, Dimensionless], x: Dimensionless): Dimensionless = f(x)
 role signal
 measurement datum: signal = 0 +- 1
-theory model { x in [-10,10] y in [-10,10] predict signal = x + y }
+theory model { param x in [-10,10] param y in [-10,10] predict signal = x + y }
 compare probe: datum ~ model at y = apply(sq, 2) accept chi2 <= 4 by consistency_graph
 scope frozen { check probe share witness with other }
 scope other { check probe }
@@ -160,7 +160,7 @@ compare high: datum ~ four accept chi2 <= 4 by gaussian_ldlt
 role epoch
 role signal(z: epoch)
 measurement datum: signal = 0 +- 1
-theory model { x in [-10,10] predict signal(z) = x + z }
+theory model { param x in [-10,10] predict signal(z) = x + z }
 compare probe: datum ~ model at z = 1 accept chi2 <= 4 by consistency_graph
 scope frozen { check probe }
 "#;
@@ -187,7 +187,7 @@ assumption stat.published: StatisticalModel
 inference endpt: signal {
   noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
-theory model { x in [-10,10] predict signal = x }
+theory model { param x in [-10,10] predict signal = x }
 compare probe: endpt ~ model by exclusion_contour
 scope frozen { check probe }
 "#;
@@ -206,8 +206,8 @@ fn named_points_keep_frozen_coordinates_and_check_the_coupled_domain() {
 role signal: m
 measurement datum: signal = 0 +- 1 m
 theory model {
-  x in [-10,10] m
-  y in [-10,10] m
+  param x in [-10,10] m
+  param y in [-10,10] m
   where x <= y
   predict signal = x
 }
@@ -260,7 +260,7 @@ role signal
 role reference
 measurement a: signal = 0 +- 1
 measurement b: reference = 1 +- 1
-theory parent { x in [-10,10] predict signal = x predict reference = x }
+theory parent { param x in [-10,10] predict signal = x predict reference = x }
 theory model extends parent {}
 theory control extends parent {}
 compare probe: a ~ joint(model) accept chi2 <= 4 by consistency_graph
@@ -317,7 +317,7 @@ fn a_named_graph_keeps_both_the_marginal_cut_and_joint_likelihood() {
 role signal
 measurement a: signal = 0 +- 1
 measurement b: signal = 2 +- 1
-theory model { x in [-10,10] predict signal = x }
+theory model { param x in [-10,10] predict signal = x }
 compare probe: a, b ~ model accept chi2 <= 100, a.chi2 <= 4 by consistency_graph
 scope frozen { check probe }
 "#;
@@ -391,7 +391,7 @@ fn a_backend_graph_checks_marginal_only_cuts_without_profiling_error() {
 role signal
 measurement a: signal = 0 +- 1
 measurement b: signal = 2 +- 1
-theory model { x in [1,3] predict signal = x }
+theory model { param x in [1,3] predict signal = x }
 compare probe: a, b ~ model accept a.chi2 <= 4 by consistency_graph
 scope frozen { check probe }
 "#;

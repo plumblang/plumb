@@ -7,7 +7,7 @@ use tempfile::tempdir;
 
 const SOURCE: &str = r#"
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }
 
@@ -231,7 +231,7 @@ fn experiment_freedom_excludes_singletons_and_explicit_restrictions() {
     let root = dir.path();
     let source = SOURCE.split("audit mechanism").next().unwrap().replace(
         "offset in [-1, 1]",
-        "offset in [-1, 1]\n  zero in [0, 1 - 1]",
+        "offset in [-1, 1]\n  param zero in [0, 1 - 1]",
     );
     fs::write(
         root.join("test.plumb"),
@@ -266,7 +266,7 @@ fn repeated_witness_coordinates_need_certified_equality_in_compatible_units() {
         let hash = format!("{:x}", Sha256::digest(bytes.as_bytes()));
         fs::write(root.join("seed.json"), bytes).unwrap();
         fs::write(root.join("trial.plumb"),format!(
-            "theory model {{ distance_param in [0,2] km predict length = distance_param }}\n\
+            "theory model {{ param distance_param in [0,2] km predict length = distance_param }}\n\
             audit point: model against lab.distance {{\n  fix distance_param = 1 km\n  witness from \"seed.json\" sha256 \"{hash}\"\n}}\n"
         )).unwrap();
         plumb::runner::lock_dir(root).unwrap();

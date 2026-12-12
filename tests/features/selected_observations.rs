@@ -26,7 +26,7 @@ fn selected_checks_refit_the_baseline_on_the_frozen_cut() {
 role signal
 measurement b: signal = 6 +- 1
 theory reference { predict signal = 5 }
-theory model { x in [0,8] predict signal = x }
+theory model { param x in [0,8] predict signal = x }
 compare probe: b ~ model accept chi2 <= 1 by consistency_graph
 scope frozen { baseline reference check probe }
 "#;
@@ -71,7 +71,7 @@ role second
 measurement a: first = 0 +- 1
 inference b: second = 6 +- 1 { conditioned on calibrated requires regime.reading }
 theory reference { predict first = 6 predict second = 0 }
-theory proposal { x in [0,8] predict first = 0 predict second = x }
+theory proposal { param x in [0,8] predict first = 0 predict second = x }
 compare prerequisite: a ~ proposal accept chi2 <= 1 by consistency_graph
 compare probe: b ~ proposal assuming regime.reading accept chi2 <= 1 by consistency_graph
 scope frozen { baseline reference check prerequisite check probe }
@@ -107,8 +107,8 @@ role other
 measurement a: first = 0 +- 1
 measurement b: second = 6 +- 1
 measurement c: other = 9 +- 1
-theory reference { y in [0,8] predict first = y predict second = y }
-theory proposal { x in [0,8] predict first = 0 predict second = x }
+theory reference { param y in [0,8] predict first = y predict second = y }
+theory proposal { param x in [0,8] predict first = 0 predict second = x }
 theory control { predict other = 9 }
 compare probe: b ~ proposal accept chi2 <= 1 by consistency_graph
 compare extra: c ~ control accept chi2 <= 1 by consistency_graph
@@ -147,7 +147,7 @@ role second(z: epoch)
 measurement a: first = 2 +- 1
 measurement b: second = 6 +- 1
 theory reference { predict first(z) = z predict second(z) = z }
-theory proposal { x in [0,8] predict first(z) = z predict second(z) = z + x }
+theory proposal { param x in [0,8] predict first(z) = z predict second(z) = z + x }
 compare early: a ~ proposal at z = 2 accept chi2 <= 1 by consistency_graph
 compare late: b ~ proposal at z = 6 accept chi2 <= 1 by consistency_graph
 scope frozen { baseline reference check late }
@@ -175,7 +175,7 @@ scope frozen { baseline reference check late }
     );
     let collision = library.replace(
         "predict first(z) = z predict second(z) = z }",
-        "z in [0,1] predict first(z) = z predict second(z) = z }",
+        "param z in [0,1] predict first(z) = z predict second(z) = z }",
     );
     let summary = audit(&collision, "", None).audit_summary.unwrap();
     let baseline = &summary.predictive_surplus.baselines["reference"];
@@ -197,7 +197,7 @@ theory reference {
   predict signal = 6 assuming regime.base
   predict other = 0 assuming regime.control
 }
-theory proposal extends reference { x in [0,8] predict signal = x }
+theory proposal extends reference { param x in [0,8] override predict signal = x }
 theory control { predict other = 0 }
 compare extra: a ~ control accept chi2 <= 1 by consistency_graph
 compare probe: b ~ proposal accept chi2 <= 1 by consistency_graph
@@ -252,7 +252,7 @@ role summary
 measurement a: anchor = 6 +- 1
 measurement b: summary = 1 +- 1
 theory reference { predict anchor = 0 predict raw = 1 }
-theory proposal extends reference { predict anchor = 6 predict summary = 1 }
+theory proposal extends reference { override predict anchor = 6 predict summary = 1 }
 rule conversion: (raw) -> summary requires math.identity grants regime.base = raw
 claim identity: 1 == 1 discharges math.identity by exact_rational
 compare probe: a ~ proposal accept chi2 <= 1 by consistency_graph
@@ -280,7 +280,7 @@ role second
 measurement a: first = 0 +- 1
 measurement b: second = 60 +- 1
 theory reference { predict first = 0 }
-theory proposal extends reference { x in [0,8] predict second = x }
+theory proposal extends reference { param x in [0,8] predict second = x }
 theory control { predict second = 60 }
 compare here: a ~ proposal accept chi2 <= 1 by consistency_graph
 compare there: b ~ proposal accept chi2 <= 1 by consistency_graph
@@ -321,7 +321,7 @@ scope other { baseline reference check there }
     }
     let cancelled = source.replace(
         "predict second = x",
-        "predict first = x - x predict second = x",
+        "override predict first = x - x predict second = x",
     );
     assert_eq!(
         audit(&cancelled, "", None)
@@ -340,7 +340,7 @@ role second
 measurement a: first = 0 +- 1
 measurement b: second = 6 +- 1
 theory reference { predict first = 0 }
-theory proposal extends reference { x in [0,8] predict second = x }
+theory proposal extends reference { param x in [0,8] predict second = x }
 scope frozen { baseline reference check local: a accept chi2 <= 1 }
 "#;
     for check in ["check there", "check distant: b accept chi2 <= 1"] {
@@ -376,7 +376,7 @@ assumption stat.published: StatisticalModel
 inference endpt: signal {
   noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
-theory model { x in [-10,10] predict signal = x / 20 + 2 }
+theory model { param x in [-10,10] predict signal = x / 20 + 2 }
 compare epi: endpt ~ model by exclusion_contour
 scope frozen { check epi }
 "#;
@@ -443,7 +443,7 @@ fn selected_endpoints_enclose_the_declared_box_and_respect_fixed_points() {
 #[test]
 fn independent_and_standalone_contours_do_not_inherit_the_audited_domain() {
     use plumb::domain::{Disposition, UnassessedReason};
-    let control = audit(ENDPOINT, "theory proposal { x in [-1,1] }", None);
+    let control = audit(ENDPOINT, "theory proposal { param x in [-1,1] }", None);
     let standalone = plumb::check::check_with_modules(
         &[SourceFile::new("standalone.plumb", ENDPOINT)],
         &BTreeMap::new(),
@@ -483,7 +483,7 @@ fn point_parity_does_not_evaluate_a_named_contour_over_the_search_box() {
 fn a_named_endpoint_refits_the_reference_over_its_own_box() {
     let source = ENDPOINT.replace(
         "scope frozen {",
-        "theory reference { y in [4,5] predict signal = y }\nscope frozen { baseline reference",
+        "theory reference { param y in [4,5] predict signal = y }\nscope frozen { baseline reference",
     );
     let candidate = "import std.referee (model as proposal)";
     let summary = audit(&source, candidate, None).audit_summary.unwrap();
@@ -529,8 +529,8 @@ inference endpt: anchor {
   noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
 measurement b: summary = 1 +- 1
-theory reference { y in [1,3] predict anchor = y predict raw = 1 }
-theory alt { y in [1,3] predict anchor = y predict raw = 1 }
+theory reference { param y in [1,3] predict anchor = y predict raw = 1 }
+theory alt { param y in [1,3] predict anchor = y predict raw = 1 }
 theory proposal extends reference { predict summary = 1 }
 rule conversion: (raw) -> summary requires math.identity grants regime.base = raw
 claim identity: 1 == 1 discharges math.identity by exact_rational

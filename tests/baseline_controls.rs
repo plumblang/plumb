@@ -8,9 +8,9 @@ role first
 role second
 measurement a: first = 0 +- 1
 measurement b: second = 6 +- 1
-theory common { z in [0,8] }
+theory common { param z in [0,8] }
 theory reference extends common { predict first = z predict second = z }
-theory model extends reference { x in [0,8] predict second = x }
+theory model extends reference { param x in [0,8] override predict second = x }
 compare control: a ~ reference accept chi2 <= 1 by consistency_graph
 compare probe: b ~ model accept chi2 <= 1 by consistency_graph
 scope frozen {
@@ -71,7 +71,8 @@ fn a_control_point_cannot_replace_the_declared_reference_box() {
         pinned
             .replace("z in [0,8]", "z in [5,8]")
             .replace("predict second = z", "predict second = 6")
-            .replace("model extends reference", "model"),
+            .replace("model extends reference", "model")
+            .replace("override predict second", "predict second"),
     ] {
         let result = refit(&library);
         assert_eq!(result.status, SurplusStatus::Inconclusive);
@@ -92,7 +93,10 @@ fn a_blocked_control_cannot_prove_a_refit_conflict() {
             "role second\nrole third\nmeasurement c: third = 0 +- 1",
         )
         .replace("predict second = z", "predict second = z predict third = 6")
-        .replace("predict second = x", "predict second = x predict third = 0")
+        .replace(
+            "predict second = x",
+            "predict second = x override predict third = 0",
+        )
         .replace(
             "check control",
             "check prerequisite: c accept chi2 <= 1\n  check control after prerequisite",
@@ -113,8 +117,8 @@ role third
 measurement a: first = 0 +- 1
 measurement b: second = 6 +- 1
 measurement c: third = 6 +- 1
-theory reference { z in [0,8] predict first = z predict second = z predict third = z }
-theory model extends reference { x in [0,8] predict second = x predict third = 6 }
+theory reference { param z in [0,8] predict first = z predict second = z predict third = z }
+theory model extends reference { param x in [0,8] override predict second = x override predict third = 6 }
 compare control: a ~ reference accept chi2 <= 100 by consistency_graph
 scope frozen {
   baseline reference
@@ -137,7 +141,7 @@ fn controls_keep_their_own_predictions_and_parameter_identity() {
     assert_eq!(conflict.status, SurplusStatus::Accommodation);
     assert_eq!(conflict.conflict_core, ["a".into(), "b".into()].into());
     for compatible in [
-        library.replace("other extends common {", "other { z in [0,8]"),
+        library.replace("other extends common {", "other { param z in [0,8]"),
         library.replace(
             "other extends common { predict first = z",
             "other extends common { predict first = 6 - z",
@@ -179,10 +183,10 @@ role third
 measurement a: first = 0 +- 1
 measurement b: second = 8 +- 1
 measurement c: third = 4 +- 1
-theory common { z in [0,8] y in [0,8] }
+theory common { param z in [0,8] param y in [0,8] }
 theory reference extends common { predict first = y predict second = z+y }
 theory other extends common { predict third = z }
-theory model { x in [0,8] predict second = x }
+theory model { param x in [0,8] predict second = x }
 compare control: a ~ reference accept chi2 <= 1 by consistency_graph
 compare sibling: c ~ other accept chi2 <= 1 by consistency_graph
 scope frozen {

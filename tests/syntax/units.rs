@@ -217,7 +217,7 @@ unit lap "test lap": m = 2 * pi * 1 furlong "example"
 def x: Scalar[furlong.distance, pace, 1] = 2 furlong/s
 artifact data: Table[1e-8 furlong, 1/pace] from "raw.json"
 theory demo {
-  length in [1, 2] furlong
+  param length in [1, 2] furlong
 }
 "#,
     );

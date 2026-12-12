@@ -495,7 +495,7 @@ theory model {{ predict demo.length(x) = 1 m }}
     for bad in [
         &src,
         &at.replace("0.001 km", "1 s"),
-        &src.replace("theory model {", "theory model { x in [1, 1] m"),
+        &src.replace("theory model {", "theory model { param x in [1, 1] m"),
     ] {
         let report = run(bad, ["", ""]);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
@@ -853,7 +853,7 @@ rule project: (demo.offset) -> demo.length {{
   demo.length(z) = offset(z) + z * 1 m
 }}
 theory model {{
-  z in [0, 0]
+  param z in [0, 0]
   predict demo.offset = z * 1 m
 }}
 {CHECK}"#

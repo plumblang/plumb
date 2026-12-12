@@ -9,7 +9,7 @@ use tempfile::tempdir;
 const CASSINI: &str = "std.gravity.cassini::cassini";
 const CASES: &str = r#"
 theory light_time {
-  offset in [-1, 1]
+  param offset in [-1, 1]
   predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
 }
 theory unconditioned { predict gravity.ppn_gamma_minus_one = 0 }
@@ -212,7 +212,7 @@ scope unrelated {
 }
 "#;
 const CANDIDATE: &str = r#"
-theory proposal { v in [0, 20] km/s predict probe.speed = v }
+theory proposal { param v in [0, 20] km/s predict probe.speed = v }
 theory unknown {}
 audit limited: proposal against primary { fix v = 10 km/s }
 audit far: proposal against primary { fix v = 20 km/s }
@@ -403,7 +403,7 @@ measurement deep: deeper = 5 +- 1 {
 }
 scope frozen { check baseline: base accept chi2 <= 1 }
 "#;
-    let candidate = "theory proposal { x in [0, 8] predict shallow = x predict deeper = x }\naudit proposal against frozen\n";
+    let candidate = "theory proposal { param x in [0, 8] predict shallow = x predict deeper = x }\naudit proposal against frozen\n";
     fs::write(root.join("referee.plumb"), referee).unwrap();
     fs::write(root.join("candidate.plumb"), candidate).unwrap();
     lock_dir(&root).unwrap();
@@ -573,7 +573,7 @@ fn vector_roles_and_coordinate_axes_follow_live_edits() {
 role demo.flux : mag
 artifact flux_axes : Axes from "axis.json" rows 2
 measurement raw : Vector[flux_axes, mag] { value 2 mag noise gaussian(sigma = 0.1 mag) }
-theory proposal { k in [0, 1] mag }
+theory proposal { param k in [0, 1] mag }
 compare row_fit : raw ~ proposal accept chi2 <= 1 by consistency_graph
 "#;
     let file = "vector.plumb";
@@ -644,7 +644,7 @@ scope frozen {
     fs::write(
         root.join("p.plumb"),
         r#"
-theory proposal { x in [-10, 10] predict a = x predict b = x predict c = x }
+theory proposal { param x in [-10, 10] predict a = x predict b = x predict c = x }
 audit proposal against frozen
 "#,
     )

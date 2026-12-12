@@ -403,8 +403,8 @@ fn act_reference(column: &str) -> [String; 3] {
 fn act_candidate(column: &str, grants: &str) -> String {
     let [tt, te, ee] = act_reference(column);
     format!(
-        "A_act in [1, 1]
-         P_act in [1, 1]
+        "param A_act in [1, 1]
+         param P_act in [1, 1]
          assume {grants}
          predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response({tt}, A_act)
          predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response({te}, A_act, P_act)

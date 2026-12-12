@@ -13,7 +13,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology",
             "shear_s8",
-            "growth.s8 = VALUE",
+            "predict growth.s8 = VALUE",
             "0.789",
             "0.1",
             "regime.s8_reduction",
@@ -23,7 +23,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.bbn",
             "helium",
-            "bbn.helium_mass_fraction = VALUE",
+            "predict bbn.helium_mass_fraction = VALUE",
             "0.2453",
             "0.4",
             "calibration.primordial_helium_fit",
@@ -33,27 +33,27 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.expansion",
             "ladder",
-            "sn.m_b_pantheon_plus = VALUE",
+            "override predict sn.m_b_pantheon_plus = VALUE",
             "-19.2488845401 mag",
             "-18 mag",
             "calibration.pantheon_cepheid_distances, calibration.sn_standardization",
             "fixed_primary_geometry",
-            "predict sn.m_b_pantheon_plus = M_B assuming calibration.sn_standardization",
+            "override predict sn.m_b_pantheon_plus = M_B assuming calibration.sn_standardization",
         ),
         (
             "std.cosmology.expansion.dovekie",
             "shoes_mb",
-            "sn.m_b_pantheon_plus = VALUE",
+            "override predict sn.m_b_pantheon_plus = VALUE",
             "-19.252917112 mag",
             "-18 mag",
             "calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0",
             "fixed_dovekie_geometry",
-            "predict sn.m_b_pantheon_plus = M_B",
+            "override predict sn.m_b_pantheon_plus = M_B",
         ),
         (
             "std.cosmology.expansion.h0dn",
             "h0dn_local",
-            "h0dn.five_log10_h0 = VALUE",
+            "predict h0dn.five_log10_h0 = VALUE",
             "5 mag * log10(73.4988)",
             "5 mag * log10(60)",
             "stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography",
@@ -63,7 +63,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.growth",
             "growth_desi",
-            "growth.desi_lrg2 = VALUE",
+            "predict growth.desi_lrg2 = VALUE",
             "0.483623",
             "0.1",
             "regime.velocity_index, regime.shapefit_response",
@@ -73,7 +73,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.same_host",
             "paired_hosts",
-            "local_ladder.ceph_minus_trgb(h) = VALUE",
+            "predict local_ladder.ceph_minus_trgb(h) = VALUE",
             "0 mag",
             "-2 mag",
             "calibration.n4258_only, regime.paired_stellar_reduction",
@@ -83,7 +83,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.duality",
             "duality_tilt",
-            "propagation.tilt = VALUE",
+            "predict propagation.tilt = VALUE",
             "0",
             "1",
             "regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter",
@@ -93,7 +93,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.time_delays",
             "b1608",
-            "lens.b1608_time_delay_distance = VALUE",
+            "predict lens.b1608_time_delay_distance = VALUE",
             "5100 Mpc",
             "7500 Mpc",
             "ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence",
@@ -103,7 +103,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         (
             "std.cosmology.growth.pre_desi",
             "sixdf",
-            "bao.sixdf_drag_over_volume = VALUE",
+            "predict bao.sixdf_drag_over_volume = VALUE",
             "0.336",
             "0.368",
             "ontology.cold_dark_matter, regime.sixdf_correlation_template",
@@ -140,10 +140,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             let bridge = if expected == "blocked" {
                 refusal.to_owned()
             } else {
-                format!(
-                    "predict {} assuming {grants}",
-                    prediction.replace("VALUE", value)
-                )
+                format!("{} assuming {grants}", prediction.replace("VALUE", value))
             };
             let source = format!(
                 "{}\ntheory response extends {parent} {{\n  {bridge}\n}}\n",

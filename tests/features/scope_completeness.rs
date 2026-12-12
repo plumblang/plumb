@@ -350,8 +350,7 @@ scope frozen {
   GAP
 }
 "#;
-    let model =
-        "theory proposal { x in [-10,10] z in [0,4] predict r = x predict s = x predict t = z }";
+    let model = "theory proposal { param x in [-10,10] param z in [0,4] predict r = x predict s = x predict t = z }";
     for gap in ["check endpoint: endpt by exclusion_contour", "check extra"] {
         for (aux, local) in [
             (String::new(), gap.to_owned()),
@@ -399,7 +398,7 @@ role t
 measurement a: r = 0 +- 1
 assumption stat.published: StatisticalModel
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
-theory model { x in [-10,10] predict r = x predict t = x / 20 + 2 }
+theory model { param x in [-10,10] predict r = x predict t = x / 20 + 2 }
 compare epi: endpt ~ model by exclusion_contour
 scope frozen {
   check left: a accept chi2 <= 1
@@ -766,7 +765,7 @@ theory control { predict r = 0 }
 compare reference_check: a ~ control accept chi2 <= 1 by consistency_graph
 scope frozen { check reference_check }
 "#;
-    let proposal = "theory proposal extends control { predict r = 10 predict s = 6 }";
+    let proposal = "theory proposal extends control { override predict r = 10 predict s = 6 }";
     for (prediction, result, verdict) in [
         ("0", "compared", AuditStatus::Unresolved),
         ("10", "conflict", AuditStatus::Contradicted),
@@ -814,7 +813,7 @@ role r
 role s
 measurement a: r = 0 +- 1
 measurement b: s = 6 +- 1
-theory proposal { x in [-10,10] y in [-10,10] predict r = x predict s = y }
+theory proposal { param x in [-10,10] param y in [-10,10] predict r = x predict s = y }
 compare first: a ~ proposal accept chi2 <= 1 by consistency_graph
 compare second: b ~ proposal accept chi2 <= 1 by consistency_graph
 scope frozen { check first check second }
@@ -841,7 +840,7 @@ scope frozen { check first check second }
         }
         for coupling in [
             "where x == y",
-            "z in [-10,10] where y == z where z == x",
+            "param z in [-10,10] where y == z where z == x",
             "where x > 4 or y < 4",
         ] {
             let coupled = library.replace("predict r", &format!("{coupling}\npredict r"));
@@ -862,7 +861,7 @@ role r
 role s
 measurement a: r = 0 +- 1
 measurement b: s = 6 +- 1
-theory common { z in [-10,10] }
+theory common { param z in [-10,10] }
 theory proposal extends common { where z == 0 predict r = 0 }
 theory control extends common { where z == 6 predict s = 6 }
 compare reference_check: b ~ control accept chi2 <= 1 by consistency_graph
@@ -876,7 +875,7 @@ scope frozen { check trial: a accept chi2 <= 1 check reference_check }
         EmpiricalResult::Undetermined
     );
     let independent = run(
-        &library.replace("control extends common {", "control { z in [-10,10]"),
+        &library.replace("control extends common {", "control { param z in [-10,10]"),
         "",
     );
     assert_eq!(
@@ -2673,7 +2672,7 @@ role s
 assumption stat.source: StatisticalModel
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
 measurement b: s = 6 +- 1
-theory common { z in [-10,10] }
+theory common { param z in [-10,10] }
 theory model extends common { predict t = 2 + z/20 }
 theory control extends common { predict s = z }
 compare extra: b ~ control accept chi2 <= 1 by consistency_graph
@@ -2692,7 +2691,8 @@ scope other { check extra }
                 blocked.audit_summary.unwrap().empirical,
                 EmpiricalResult::Undetermined
             );
-            let standalone = variant.replace("control extends common {", "control { z in [-10,10]");
+            let standalone =
+                variant.replace("control extends common {", "control { param z in [-10,10]");
             assert_eq!(
                 run_on_slice(&standalone, None, Some(&zero))
                     .audit_summary
@@ -2743,7 +2743,7 @@ role t
 measurement a: r = 6 +- 1
 assumption stat.source: StatisticalModel
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source }
-theory model { x in [-10,10] predict r = x predict t = x/20 + 2 }
+theory model { param x in [-10,10] predict r = x predict t = x/20 + 2 }
 compare probe: a ~ model accept chi2 <= 1 by consistency_graph
 compare epi: endpt ~ model by exclusion_contour
 scope frozen { check probe
@@ -2768,8 +2768,8 @@ role r
 role s
 measurement a: r = 0 +- 1
 measurement b: s = 6 +- 1
-theory reference { z in [0,8] predict r = z predict s = z }
-theory model extends reference { x in [0,8] predict s = x }
+theory reference { param z in [0,8] predict r = z predict s = z }
+theory model extends reference { param x in [0,8] override predict s = x }
 compare ref: a ~ reference accept chi2 <= 1 by consistency_graph
 scope frozen {
  check trial: b accept chi2 <= 1
@@ -2793,7 +2793,9 @@ scope frozen {
                 assert_eq!(shared.measures.contains_key("witness.z"), verified);
             }
         }
-        let detached = study.replace("model extends reference {", "model { z in [0,8]");
+        let detached = study
+            .replace("model extends reference {", "model { param z in [0,8]")
+            .replace("override predict s", "predict s");
         let report = run_on_slice(&detached, Some(&seed("6")), None);
         let domain = report.audit_summary.unwrap().tested_domain;
         assert!(domain.witness_obligation.is_some());
@@ -2819,7 +2821,7 @@ inference endpt: t {
  noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source
  GAP
 }
-theory model { x in [-10,10] z in [0,4] predict r = x predict s = x predict t = FORMULA }
+theory model { param x in [-10,10] param z in [0,4] predict r = x predict s = x predict t = FORMULA }
 compare epi: endpt ~ model by exclusion_contour
 claim premise: 1 == 2 by exact_rational
 scope frozen {

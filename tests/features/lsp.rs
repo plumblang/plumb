@@ -1293,7 +1293,7 @@ fn expression_holes_share_cli_context_and_hover_only_on_the_exact_utf16_token() 
     assert_empty(client.diagnostics(&document, Some(2)));
     assert!(!client.hover(&document, 1, pos).contains("matching locals"));
 
-    let audit = "theory T { x in [0, 1] predict gravity.ppn_gamma_minus_one = ? assuming regime.ppn_metric }\naudit T against std.gravity.cassini\n";
+    let audit = "theory T { param x in [0, 1] predict gravity.ppn_gamma_minus_one = ? assuming regime.ppn_metric }\naudit T against std.gravity.cassini\n";
     client.change(&document, 3, audit);
     let diagnostics = client.diagnostics(&document, Some(3));
     assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
@@ -1327,7 +1327,7 @@ fn expression_holes_use_the_same_implicit_locked_scope_in_cli_and_lsp() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let path = root.join("draft.plumb");
-    let draft = "theory T { t : s v : m/s predict demo.length = ? * t }\naudit T against frozen\n";
+    let draft = "theory T { param t : s param v : m/s predict demo.length = ? * t }\naudit T against frozen\n";
     fs::write(&path, draft).unwrap();
     fs::write(
         root.join("referee.plumb"),
