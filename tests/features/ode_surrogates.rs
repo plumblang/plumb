@@ -1314,19 +1314,42 @@ claim direct: forall x in [0,1], deriv(x,numeric.flat.y(x)) > 0.05 by ode_enclos
 claim alias: forall x in [0,1], (let u = numeric.flat.y(x) in deriv(x,u)) > 0.05 by ode_enclosure
 claim indirect: forall x in [0,1],
   (let u = numeric.flat.y(x) in (let v = 2*u in deriv(x,v))) > 0.1 by ode_enclosure
+claim chain: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let v = u in (let w = v in deriv(x,w)))) > 0.05 by ode_enclosure
+claim rebound: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let u = 2*u in deriv(x,u))) > 0.1 by ode_enclosure
+claim retained: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let v = 2*u in (let u = x in deriv(x,v)))) > 0.1 by ode_enclosure
 claim shadowed: forall x in [0,1],
   (let u = numeric.flat.y(x) in (let u = x in deriv(x,u))) > 0.9 by ode_enclosure
+claim sibling: forall x in [0,1],
+  (let u = numeric.flat.y(x) in u + (let u = x in deriv(x,u))) < 1.4 by ode_enclosure
 claim independent: forall x in [0,1],
   (let u = numeric.flat.y(x) in u + deriv(x,x)) < 1.4 by ode_enclosure
+claim separate: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let v = 2*u in v + deriv(x,x))) < 1.7 by ode_enclosure
+claim separate_wrong: forall x in [0,1],
+  (let u = numeric.flat.y(x) in (let v = 2*u in v + deriv(x,x))) > 2 by ode_enclosure
 claim folded: forall x in [0,1],
   integral(z in range(0,numeric.flat.y(x)),z) < 1 by ode_enclosure
 "#,
     );
-    for name in ["proof", "bounded_value", "shadowed", "independent"] {
+    for name in [
+        "proof",
+        "bounded_value",
+        "shadowed",
+        "sibling",
+        "independent",
+        "separate",
+    ] {
         expect(&report, name, "conditional_result");
     }
-    expect(&report, "wrong", "conflict");
-    for name in ["direct", "alias", "indirect", "folded"] {
+    for name in ["wrong", "separate_wrong"] {
+        expect(&report, name, "conflict");
+    }
+    for name in [
+        "direct", "alias", "indirect", "chain", "rebound", "retained", "folded",
+    ] {
         refused(&report, name, RefusalReason::Unsupported);
     }
 }

@@ -1627,10 +1627,10 @@ impl Expr {
     }
 
     pub fn any_subexpression(&self, test: &impl Fn(&Expr) -> bool) -> bool {
-        if test(self) {
-            return true;
-        }
-        let any = |expr: &Expr| expr.any_subexpression(test);
+        test(self) || self.any_child(&|expr| expr.any_subexpression(test))
+    }
+
+    pub fn any_child(&self, any: &impl Fn(&Expr) -> bool) -> bool {
         match &self.kind {
             ExprKind::Let {
                 value: lhs,

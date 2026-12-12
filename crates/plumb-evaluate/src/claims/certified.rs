@@ -92,6 +92,45 @@ fn coordinates<'a>(read: &CertifiedState<'a>) -> impl Iterator<Item = (usize, &'
         .chain([(0, read.ode.var.text.as_str())])
 }
 
+// A value enclosure supplies no bound on a derivative. Follow aliases through
+// their lexical scopes, including a let that rebinds its own input name.
+fn differentiated(expr: &Expr, aliases: &BTreeSet<&str>) -> bool {
+    if aliases.is_empty() {
+        return false;
+    }
+    let reads = |e: &Expr| aliases.iter().any(|name| e.reads(name));
+    let shadow = |var: &Ident| {
+        let mut inner = aliases.clone();
+        inner.remove(var.text.as_str());
+        inner
+    };
+    match &expr.kind {
+        ExprKind::Deriv { .. } => reads(expr),
+        ExprKind::Let { var, value, body } => {
+            let mut inner = shadow(var);
+            if reads(value) {
+                inner.insert(&var.text);
+            }
+            differentiated(value, aliases) || differentiated(body, &inner)
+        }
+        ExprKind::Fold {
+            var, over, body, ..
+        } => differentiated(over, aliases) || differentiated(body, &shadow(var)),
+        ExprKind::Lookup {
+            var,
+            table,
+            predicate,
+            body,
+        } => {
+            let inner = shadow(var);
+            differentiated(table, aliases)
+                || differentiated(predicate, &inner)
+                || differentiated(body, &inner)
+        }
+        _ => expr.any_child(&|child| differentiated(child, aliases)),
+    }
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn ode_enclosure(&self, measures: &mut Measures) -> Disposition {
         let Goal::Prop(goal) = &self.claim.goal else {
@@ -231,17 +270,8 @@ impl<'a> Tube<'_, 'a> {
             ExprKind::Index { base, .. } => self.expr(base, binders),
             // A read below a local binder could depend on it.
             ExprKind::Let { var, value, body } => {
-                // A fixed offset does not bound a derivative. A second let can
-                // carry the value into a derivative under another name.
                 if body.contains_derivative()
-                    && body.reads(&var.text)
-                    && body.any_subexpression(&|e| match &e.kind {
-                        ExprKind::Deriv { .. } => e.reads(&var.text),
-                        ExprKind::Let { value, body, .. } => {
-                            value.reads(&var.text) && body.contains_derivative()
-                        }
-                        _ => false,
-                    })
+                    && differentiated(body, &BTreeSet::from([var.text.as_str()]))
                 {
                     self.unread(value)?;
                 }
