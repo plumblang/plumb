@@ -208,9 +208,8 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
                 .unwrap()
                 .unwrap();
             let wanted = ["theta"].into();
-            let domain =
-                ReaderDomain::new(program, plan.theory.unwrap(), &BTreeMap::new(), &wanted)
-                    .unwrap();
+            let fixed = BTreeMap::new();
+            let domain = ReaderDomain::new(program, plan.theory.unwrap(), &fixed, &wanted).unwrap();
             let certificates = Default::default();
             let memo = ComparisonMemo::new(&certificates);
             let read =
