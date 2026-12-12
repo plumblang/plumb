@@ -390,3 +390,134 @@ compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
         "must cover all",
     );
 }
+
+const CONDITIONED_CHECK: &str = r#"
+compare point: selected ~ model assuming regime.valid accept chi2 <= 1 by gaussian_ldlt
+compare bound: selected ~ model assuming regime.valid accept chi2 <= 1 by bounded_gaussian
+compare joint: selected ~ model assuming regime.valid accept chi2 <= 1 by consistency_graph
+"#;
+
+#[test]
+fn scalar_fiducials_preserve_the_observations_fitted_location_through_children() {
+    let source = format!(
+        r#"
+{DATA}{FIT}{MODEL}
+assumption regime.valid: RegimeApproximation
+inference selected: demo.length {{
+  value summary.near
+  conditioned on baseline requires regime.valid valid when fiducial >= 0 m
+}}
+inference nominal: demo.length {{
+  value summary.near
+  conditioned on baseline requires regime.valid
+}}
+measurement child: demo.length {{ value selected }}
+{CONDITIONED_CHECK}
+"#
+    );
+    let store = fit_data(["z=0.5", "z=3"]);
+    for src in [source.clone(), source.replace(": selected ~", ": child ~")] {
+        score(&evaluate(&src, &store), THREE, "compared", "0");
+        score(
+            &evaluate(&src.replace("z * 1 m", "z * 5 m"), &store),
+            THREE,
+            "conflict",
+            "4",
+        );
+        let restricted = src.replace("fiducial >= 0 m", "fiducial >= 2 m");
+        let failed_guard = evaluate(&restricted, &store);
+        for id in THREE {
+            let f = &failed_guard.findings[*id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::DomainViolation,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+        let wrong = restricted.replace(
+            "summary.near\n  conditioned on baseline requires regime.valid\n",
+            "summary.far\n  conditioned on baseline requires regime.valid\n",
+        );
+        axis_refusal(&evaluate(&wrong, &store), THREE);
+        for peer in ["demo.other", "Vector[samples, m]"] {
+            let mismatch = format!(
+                "role demo.other(z: epoch.redshift): m\n{}",
+                src.replace("nominal: demo.length", &format!("nominal: {peer}"))
+            );
+            axis_refusal(&evaluate(&mismatch, &store), THREE);
+        }
+        let ambiguous = format!(
+            "{src}\ninference another: demo.length {{ value summary.near conditioned on baseline requires regime.valid }}"
+        );
+        let report = evaluate(&ambiguous, &store);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for id in THREE {
+            let f = &report.findings[*id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::IncompatibleConditioning,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn joint_fiducials_follow_their_own_observation_and_each_condition() {
+    let source = format!(
+        r#"
+role epoch.redshift
+role demo.length(z: epoch.redshift): m
+artifact first_rows: Axes from "a.json"
+artifact second_rows: Axes from "b.json"
+assumption regime.valid: RegimeApproximation
+measurement other: Vector[first_rows, m] {{ value 0.5 m noise gaussian(sigma = 1 m) }}
+inference selected: Vector[second_rows, m] {{
+  value 3 m
+  noise gaussian(sigma = 1 m)
+  conditioned on baseline requires regime.valid valid when fiducial >= 2 m
+  conditioned on additional requires regime.valid valid when fiducial < 1 m
+}}
+inference nominal: Vector[second_rows, m] {{
+  value 3 m
+  conditioned on baseline requires regime.valid
+}}
+inference alternate: Vector[second_rows, m] {{
+  value 0.5 m
+  conditioned on additional requires regime.valid
+}}
+{MODEL}
+{CONDITIONED_CHECK}
+"#
+    );
+    let mut store = MemoryStore::default();
+    axis(&mut store, "a.json", &[("near", "demo.length", "z=0.5")]);
+    axis(&mut store, "b.json", &[("far", "demo.length", "z=3")]);
+    for pair in ["other, selected", "selected, other"] {
+        let src = source.replace("selected ~", &format!("{pair} ~"));
+        score(&evaluate(&src, &store), THREE, "compared", "0");
+        score(
+            &evaluate(&src.replace("z * 1 m", "z * 2 m"), &store),
+            THREE,
+            "conflict",
+            "37/4",
+        );
+        for name in ["nominal", "alternate"] {
+            let wrong = src.replace(
+                &format!("{name}: Vector[second_rows"),
+                &format!("{name}: Vector[first_rows"),
+            );
+            axis_refusal(&evaluate(&wrong, &store), THREE);
+        }
+    }
+}

@@ -446,17 +446,19 @@ impl<'a> Kernel<'a> {
         out
     }
 
+    fn conditions(obs: &ResolvedObservable) -> impl Iterator<Item = (&str, &Expr)> {
+        obs.stages.iter().filter_map(|s| match &s.node {
+            Stage::Conditioned {
+                on,
+                valid_when: Some(e),
+                ..
+            } => Some((on.text.as_str(), e)),
+            _ => None,
+        })
+    }
+
     pub(super) fn validity_premises(obs: &ResolvedObservable) -> Vec<&Expr> {
-        obs.stages
-            .iter()
-            .filter_map(|s| match &s.node {
-                Stage::Conditioned {
-                    valid_when: Some(e),
-                    ..
-                } => Some(e),
-                _ => None,
-            })
-            .collect()
+        Self::conditions(obs).map(|(_, e)| e).collect()
     }
 
     /// Whether the observable or any observable it stacks or descends from declares a `valid when` premise.
@@ -717,13 +719,14 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let mut names = Vec::new();
-        let fiducials = observed.iter().filter_map(|o| self.fiducial_of(o));
-        let direct: Vec<&'a ResolvedObservable> = observed
+        let mut direct: Vec<&'a ResolvedObservable> = observed
             .iter()
             .copied()
             .chain(self.model_observables())
-            .chain(fiducials)
             .collect();
+        for obs in observed {
+            direct.extend(self.fiducials(obs)?.into_values());
+        }
         let upstream: Vec<&'a ResolvedObservable> = direct
             .iter()
             .flat_map(|o| self.upstream_closure(o))
@@ -1307,8 +1310,15 @@ impl<'a> Kernel<'a> {
         else {
             return refuse("has no observable shape comparable with");
         };
-        if ko != km || (ko == "Scalar" && scalar_role(obs) != scalar_role(model)) {
+        let role = |o| scalar_role(o).and_then(|r| self.p.canonical_role(&r));
+        if ko != km || (ko == "Scalar" && (role(obs).is_none() || role(obs) != role(model))) {
             return refuse("has a different shape or role from");
+        }
+        if ko == "Vector"
+            && !matches!((vector_axes(obs), vector_axes(model)),
+            (Some(a), Some(b)) if self.prog.aligned_axes(&a, &b))
+        {
+            return refuse("has different physical rows from");
         }
         if ko == "Scalar"
             && !self.p.same_physical_coordinates(
@@ -1385,34 +1395,25 @@ impl<'a> Kernel<'a> {
         observed: &[&'a ResolvedObservable],
         model: Option<&Model<'_>>,
     ) -> Run<()> {
-        let reference = match observed.first() {
-            Some(o) => self.axes_of(o)?,
-            None => None,
-        };
-        let mut model_obs = match model {
-            Some(Model::Observable(o)) => vec![*o],
-            _ => Vec::new(),
-        };
-        if let (Some(first), Some(Model::Observable(m))) = (observed.first(), model) {
-            self.gate_model_shape(first, m)?;
+        let mut inputs = observed.to_vec();
+        if let Some(Model::Observable(m)) = model {
+            for obs in observed {
+                self.gate_model_shape(obs, m)?;
+            }
+            inputs.push(*m);
         }
-        model_obs.extend(observed.iter().filter_map(|o| self.fiducial_of(o)));
-        for obs in observed.iter().chain(model_obs.iter()) {
+        for obs in observed {
+            for fiducial in self.fiducials(obs)?.into_values() {
+                self.gate_model_shape(obs, fiducial)?;
+                inputs.push(fiducial);
+            }
+        }
+        for obs in inputs {
             let Some((axis, sha)) = self.axes_of(obs)? else {
                 continue;
             };
             let observed_axis = vector_axes(obs).expect("a vector axis");
             let labels: Vec<_> = axis.items.iter().map(|i| &i.id).collect();
-            if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
-                && let Some((reference, _)) = reference
-                && !self.p.same_axis_rows(reference, axis)
-            {
-                return Err(Halt::Blocked(
-                    RefusalReason::AxisMismatch,
-                    None,
-                    format!("`{}` is not on the observation's row order", obs.name),
-                ));
-            }
             let mut arts = Vec::new();
             self.observable_artifacts(obs, &mut arts, true);
             for name in arts {
@@ -3200,17 +3201,25 @@ impl<'a> Kernel<'a> {
         Ok(preds)
     }
 
-    /// The fiducial template an observation is conditioned on: another observable in the same
-    /// defining module conditioned on the same name.
-    fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {
-        let on = obs.stages.iter().find_map(|s| match &s.node {
-            Stage::Conditioned {
-                on,
-                valid_when: Some(guard),
-                ..
-            } if guard.reads("fiducial") => Some(on.text.as_str()),
-            _ => None,
-        })?;
+    fn fiducials(&self, obs: &ResolvedObservable) -> Run<BTreeMap<String, &'a ResolvedObservable>> {
+        let mut out = BTreeMap::new();
+        for (on, guard) in Self::conditions(obs) {
+            if guard.reads("fiducial")
+                && !out.contains_key(on)
+                && let Some(peer) = self.fiducial_of(obs, on)?
+            {
+                out.insert(on.to_owned(), peer);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The template is local to both the defining module and the named condition.
+    fn fiducial_of(
+        &self,
+        obs: &ResolvedObservable,
+        on: &str,
+    ) -> Run<Option<&'a ResolvedObservable>> {
         let obs_sym = symbol_id(self.p, &obs.name);
         let mut seen = BTreeSet::new();
         let peers: Vec<&'a ResolvedObservable> = self
@@ -3228,14 +3237,21 @@ impl<'a> Kernel<'a> {
             })
             .collect();
         match peers.as_slice() {
-            [only] => Some(*only),
+            [] => Ok(None),
+            [only] => Ok(Some(*only)),
             many => {
-                let preds: Vec<&'a ResolvedObservable> = many
+                let mut predictions = many
                     .iter()
                     .copied()
-                    .filter(|o| o.layer == Layer::Prediction)
-                    .collect();
-                (preds.len() == 1).then(|| preds[0])
+                    .filter(|o| o.layer == Layer::Prediction);
+                match (predictions.next(), predictions.next()) {
+                    (Some(peer), None) => Ok(Some(peer)),
+                    _ => Err(Halt::Blocked(
+                        RefusalReason::IncompatibleConditioning,
+                        Some(obs.name.clone()),
+                        format!("condition `{on}` has no unique fiducial for `{}`", obs.name),
+                    )),
+                }
             }
         }
     }
@@ -3282,11 +3298,14 @@ impl<'a> Kernel<'a> {
         preds: Option<&[Real]>,
         stacked: bool,
     ) -> Run<()> {
-        let conds = Self::validity_premises(obs);
+        let conds = Self::conditions(obs).collect::<Vec<_>>();
         if conds.is_empty() {
             return Ok(());
         }
-        let fiducial = if let Some(f) = self.fiducial_of(obs) {
+        let mut fiducials = BTreeMap::new();
+        for (on, f) in self.fiducials(obs)? {
+            self.gate_model_shape(obs, f)?;
+            self.gate_observation_axes(f)?;
             let frun = self.forward(ctx, f, false)?;
             if frun.rows.len() != run.rows.len() {
                 return Err(Halt::Blocked(
@@ -3295,42 +3314,43 @@ impl<'a> Kernel<'a> {
                     format!("`{}` and `{}` have different lengths", f.name, run.name),
                 ));
             }
-            Some(frun)
-        } else {
-            None
-        };
+            fiducials.insert(on, frun);
+        }
         let validity_value = |r: &ObsRun, i: usize| -> Run<Real> {
             let v = if self.method() == "exclusion_contour" {
                 exclusion::observable_range(r, i)?
             } else {
                 r.vals[i].clone()
             };
-            Ok(v.scale_unit(&r.scale))
+            Ok(v.scale_unit(r.row_unit(i)))
         };
         for (a, &i) in run.selected.iter().enumerate() {
-            let mut env = Env::new();
-            for (name, operand) in [
-                ("observed", run),
-                ("fiducial", fiducial.as_ref().unwrap_or(run)),
-            ] {
-                if conds.iter().any(|e| e.reads(name)) {
-                    if operand.vals.is_empty() {
-                        return Err(Halt::Blocked(
-                            RefusalReason::DomainViolation,
-                            Some(operand.name.clone()),
-                            format!(
-                                "the validity premise reads `{name}` but the published interval has no central value"
-                            ),
-                        ));
+            let ev = Ev::root(ctx, Some(&run.rows[i]), run.row_unit(i));
+            for &(on, cond) in &conds {
+                let mut env = Env::new();
+                for (name, operand) in [
+                    ("observed", run),
+                    ("fiducial", fiducials.get(on).unwrap_or(run)),
+                ] {
+                    if cond.reads(name) {
+                        if operand.vals.is_empty() {
+                            return Err(Halt::Blocked(
+                                RefusalReason::DomainViolation,
+                                Some(operand.name.clone()),
+                                format!(
+                                    "the validity premise reads `{name}` but the published interval has no central value"
+                                ),
+                            ));
+                        }
+                        env.insert(name.to_string(), V::new(validity_value(operand, i)?));
                     }
-                    env.insert(name.to_string(), V::new(validity_value(operand, i)?));
                 }
-            }
-            if let Some(p) = preds.and_then(|p| p.get(a)) {
-                env.insert("predicted".to_string(), V::new(p.scale_unit(&run.scale)));
-            }
-            let ev = Ev::root(ctx, Some(&run.rows[i]), &run.scale);
-            for cond in &conds {
+                if let Some(p) = preds.and_then(|p| p.get(a)) {
+                    env.insert(
+                        "predicted".to_string(),
+                        V::new(p.scale_unit(run.row_unit(i))),
+                    );
+                }
                 let holds = match ev.truth(cond, &env) {
                     Ok(holds) => holds,
                     Err(e @ EvalError::DefGuard(_)) => return Err(Halt::from(e)),
