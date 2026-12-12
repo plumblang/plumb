@@ -143,9 +143,36 @@ fn renaming_is_invisible_to_verdicts() {
         rename("a_mu_sm_2020", "wp20"),
         rename("muon_vs_dispersive_2020", "dispersive"),
     ]));
+    let mut before = muon.check();
+    let mut after = muon_renamed.check();
+    // Renaming the declaration changes the identity of the measurement,
+    // the covariance block, and the prediction keyed to that measurement.
+    // The score, axis, conditions and all three dispositions must agree.
+    let mut identity = Vec::new();
+    for checked in [&mut before, &mut after] {
+        let finding = checked
+            .report
+            .findings
+            .get_mut("muon_vs_lattice_2025")
+            .unwrap();
+        let plumb::domain::Disposition::Evaluated {
+            outcome: plumb::domain::Outcome::Compared { record },
+        } = &mut finding.disposition
+        else {
+            panic!("the lattice comparison must return a score");
+        };
+        identity.push((
+            std::mem::take(&mut record.observation_sha256),
+            std::mem::take(&mut record.prediction_sha256),
+            record.covariance_sha256.take().unwrap(),
+        ));
+    }
+    assert_ne!(identity[0].0, identity[1].0);
+    assert_ne!(identity[0].1, identity[1].1);
+    assert_ne!(identity[0].2, identity[1].2);
     assert_same_verdicts(
-        &muon.check(),
-        &muon_renamed.check(),
+        &before,
+        &after,
         &[
             ("muon_vs_dispersive_2020", "dispersive"),
             ("a_mu_exp", "fnal_bnl"),
