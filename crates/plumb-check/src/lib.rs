@@ -26,7 +26,7 @@ use plumb_syntax::elab::{
     DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
 };
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
-use plumb_syntax::parser::{Parse, parse};
+use plumb_syntax::parser::{Parse, UnitSymbols};
 use plumb_syntax::resolve::{WitnessScope, resolve_program, std_modules};
 use plumb_syntax::span::FileId;
 use plumb_syntax::span::{SourceFile, Spanned};
@@ -325,14 +325,30 @@ fn check_program(
 /// Spans depend on the file ID. Keying by `(FileId, sha256)` avoids cloning full source text.
 #[derive(Debug, Clone, Default)]
 #[doc(hidden)]
-pub struct ParseCache(BTreeMap<(FileId, [u8; 32]), Arc<Parse>>);
+pub struct ParseCache {
+    symbols: UnitSymbols,
+    files: BTreeMap<(FileId, [u8; 32]), Arc<Parse>>,
+}
 
 impl ParseCache {
+    pub fn select_core(&mut self, core: Option<&SourceFile>) {
+        let symbols = UnitSymbols::for_core(core);
+        if symbols != self.symbols {
+            self.files.clear();
+        }
+        self.symbols = symbols;
+    }
+
+    pub fn symbols(&self) -> &UnitSymbols {
+        &self.symbols
+    }
+
     #[doc(hidden)]
     pub fn get(&mut self, file: &SourceFile) -> Arc<Parse> {
         if let Some(idx) = file.id.0.checked_sub(plumb_stdlib::STD_FILE_ID_BASE)
             && let Some(&(_, _, embedded_text)) = plumb_stdlib::EMBEDDED_STD.get(idx as usize)
             && file.text == embedded_text
+            && self.symbols.is_embedded()
         {
             static STD_PARSES: std::sync::OnceLock<Vec<std::sync::OnceLock<Arc<Parse>>>> =
                 std::sync::OnceLock::new();
@@ -341,23 +357,28 @@ impl ParseCache {
                     .map(|_| std::sync::OnceLock::new())
                     .collect()
             });
-            return Arc::clone(slots[idx as usize].get_or_init(|| Arc::new(parse(file))));
+            return Arc::clone(
+                slots[idx as usize].get_or_init(|| Arc::new(self.symbols.parse(file))),
+            );
         }
         use sha2::{Digest, Sha256};
         let digest: [u8; 32] = Sha256::digest(file.text.as_bytes()).into();
         let key = (file.id, digest);
-        if let Some(parsed) = self.0.get(&key) {
+        if let Some(parsed) = self.files.get(&key) {
             return Arc::clone(parsed);
         }
-        let parsed = Arc::new(parse(file));
-        self.0.insert(key, Arc::clone(&parsed));
+        let parsed = Arc::new(self.symbols.parse(file));
+        self.files.insert(key, Arc::clone(&parsed));
         parsed
     }
 
     pub fn extend_from(&mut self, other: &ParseCache) {
-        self.0.extend(
+        if self.symbols != other.symbols {
+            return;
+        }
+        self.files.extend(
             other
-                .0
+                .files
                 .iter()
                 .map(|(&key, parsed)| (key, Arc::clone(parsed))),
         );
@@ -389,7 +410,8 @@ impl Prepared {
     ) -> Result<(), Vec<Diagnostic>> {
         debug_assert!(audit.mode == AuditMode::Parity);
         let mut witness = BTreeMap::new();
-        let diagnostics = audit.parse_witness(&mut witness);
+        let symbols = UnitSymbols::from_units(&self.program.resolved.units);
+        let diagnostics = audit.parse_witness(&symbols, &mut witness);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -560,6 +582,11 @@ impl ParsedProgram {
         let mut entry_modules = Vec::with_capacity(sources.len());
         let mut entry_names = BTreeSet::new();
         let mut all_sources: Vec<SourceFile> = sources.to_vec();
+        let core = match sources {
+            [file] if file.module() == Some("std.core") => Some(file),
+            _ => library_sources.get("std.core"),
+        };
+        cache.select_core(core);
 
         for source in sources {
             if let Some(mod_name) = source.module() {

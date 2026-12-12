@@ -12,8 +12,8 @@ use super::{
 use super::{CovSandwich, GuardScan, Matrix};
 use crate::ledger::{collect_compare_ledger, default_boxes};
 use crate::num::{
-    Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, ldlt_factor, q_canonical, q_cmp,
-    q_dyadic, q_eq, q_int, q_one, q_zero,
+    Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, ldlt_factor, q_canonical,
+    q_cmp, q_dyadic, q_eq, q_int, q_one, q_zero,
 };
 use crate::roles::{Owner, Plan, PlanError, domain_parameters_read};
 use num_bigint::BigInt;
@@ -691,7 +691,7 @@ impl Budgets {
                     })?;
                 Some(vec![observation_index(kernel, path)?])
             };
-            if has_dimensional_literal(rhs) {
+            if has_dimensional_literal(&kernel.p.units, rhs) {
                 return Err(incompatible("the chi2 budget must be dimensionless"));
             }
             let mut statistic = None;
@@ -762,12 +762,12 @@ fn block_indices(kernel: &Kernel<'_>, block: &ResolvedCompare) -> Run<Vec<usize>
     Ok(group)
 }
 
-fn has_dimensional_literal(e: &Expr) -> bool {
+fn has_dimensional_literal(units: &Units, e: &Expr) -> bool {
     let mut stack = vec![e];
     while let Some(e) = stack.pop() {
         match &e.kind {
             ExprKind::Quantity { unit, .. } => {
-                if DimRatVec::from_unit_expr(unit) != Some(DimRatVec::ZERO) {
+                if DimRatVec::from_unit_expr(units, unit) != Some(DimRatVec::ZERO) {
                     return true;
                 }
             }

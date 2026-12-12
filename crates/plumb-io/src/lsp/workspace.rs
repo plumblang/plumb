@@ -5,14 +5,14 @@ use crate::loader::{
     load_embedded_std_artifacts_for, locked_file, module_path_to_rel_file,
     pin_embedded_std_artifacts,
 };
+use crate::runner::doc::Dimension;
 use plumb_check::{MemoryStore, ParseCache};
 use plumb_domain::ArtifactStore;
-use plumb_domain::units::lookup_unit;
 use plumb_evaluate::CheckerRegistry;
 use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module};
 use plumb_syntax::ast::{ItemKind, Member, Pin};
 use plumb_syntax::ir::ResolvedProgram;
-use plumb_syntax::parser::expr_text;
+use plumb_syntax::parser::{UnitSymbols, expr_text};
 use plumb_syntax::resolve::is_prelude_symbol;
 use plumb_syntax::resolve::{std_modules, std_units};
 use plumb_syntax::span::{FileId, SourceFile, Span};
@@ -60,6 +60,7 @@ enum FileLocation {
 }
 
 pub(super) struct Snapshot {
+    symbols: UnitSymbols,
     dependencies: BTreeMap<String, Dependency>,
     resolved: ResolvedProgram,
     pub diagnostics: Vec<EditorDiagnostic>,
@@ -156,12 +157,14 @@ impl Workspace {
 
     pub fn refresh(&mut self) {
         for uri in self.buffers.keys().cloned().collect::<Vec<_>>() {
-            let snapshot = self.snapshot(&self.buffers[&uri]);
-            self.buffers.get_mut(&uri).unwrap().snapshot = Some(snapshot);
+            let (doc, snapshot) = self.snapshot(&self.buffers[&uri]);
+            let buffer = self.buffers.get_mut(&uri).unwrap();
+            buffer.doc = doc;
+            buffer.snapshot = Some(snapshot);
         }
     }
 
-    fn snapshot(&self, buffer: &Buffer) -> Snapshot {
+    fn snapshot(&self, buffer: &Buffer) -> (Arc<Document>, Snapshot) {
         let path = buffer.path.as_deref();
         let root = self.workspace_root(path);
         // The definition cache only materializes individual embedded files.
@@ -174,14 +177,32 @@ impl Workspace {
         } else {
             self.std_root(path)
         };
+        let core = std_root.as_deref().and_then(|root| {
+            let path = self.import_file(root, Path::new("core.plumb"))?;
+            self.read_source(FileId(0), &path, "std/core.plumb".into())
+        });
+        let symbols = UnitSymbols::for_core(core.as_ref());
+        let unchanged = buffer
+            .snapshot
+            .as_ref()
+            .map_or_else(|| symbols.is_embedded(), |s| s.symbols == symbols);
+        let doc = if unchanged {
+            buffer.doc.clone()
+        } else {
+            let parsed = symbols.parse(&buffer.doc.source);
+            Arc::new(Document::new(
+                buffer.doc.source.clone(),
+                Some(Arc::new(parsed)),
+            ))
+        };
         let std_entry = embedded_entry.or_else(|| std_entry(path?, std_root.as_deref()?));
         let std_name = std_entry.as_ref().map(|(name, _)| name);
         let std_doc = std_entry.as_ref().map(|(module, name)| {
-            let mut source = buffer.doc.source.clone().verified_as(module.clone());
+            let mut source = doc.source.clone().verified_as(module.clone());
             source.name.clone_from(name);
-            Document::new(source, Some(buffer.doc.parsed.clone()))
+            Document::new(source, Some(doc.parsed.clone()))
         });
-        let entry = std_doc.as_ref().unwrap_or(&buffer.doc);
+        let entry = std_doc.as_ref().unwrap_or(&doc);
         let mut pending = BTreeMap::from([("std.core".into(), None)]);
         pending.extend(
             entry
@@ -210,7 +231,7 @@ impl Workspace {
                         module_path_to_rel_file(&name, from_std.then_some("std")).ok()?;
                     let path = self.import_file(root, &relative)?;
                     let doc = if buffer.path.as_ref() == Some(&path) {
-                        buffer.doc.clone()
+                        doc.clone()
                     } else {
                         let relative = portable_path(&relative)?;
                         let name = if from_std {
@@ -218,7 +239,15 @@ impl Workspace {
                         } else {
                             relative
                         };
-                        self.read_document(id, &path, name)?
+                        let source = if name == "std/core.plumb" {
+                            let mut source = core.clone()?;
+                            source.id = id;
+                            source
+                        } else {
+                            self.read_source(id, &path, name)?
+                        };
+                        let parsed = symbols.parse(&source);
+                        Arc::new(Document::new(source, Some(Arc::new(parsed))))
                     };
                     Some((doc, FileLocation::Local(path)))
                 })
@@ -295,11 +324,15 @@ impl Workspace {
                 ))
             })
             .collect();
-        Snapshot {
-            dependencies,
-            resolved,
-            diagnostics,
-        }
+        (
+            doc,
+            Snapshot {
+                symbols,
+                dependencies,
+                resolved,
+                diagnostics,
+            },
+        )
     }
 
     fn workspace_root(&self, path: Option<&Path>) -> Option<PathBuf> {
@@ -336,16 +369,13 @@ impl Workspace {
         }
     }
 
-    fn read_document(&self, id: FileId, path: &Path, name: String) -> Option<Arc<Document>> {
+    fn read_source(&self, id: FileId, path: &Path, name: String) -> Option<SourceFile> {
         let text = if let Some(uri) = self.paths.get(path) {
             self.buffers[uri].doc.source.text.clone()
         } else {
             fs::read_to_string(path).ok()?
         };
-        Some(Arc::new(Document::new(
-            SourceFile::with_id(id, name, text),
-            None,
-        )))
+        Some(SourceFile::with_id(id, name, text))
     }
 
     fn load_artifacts<'a>(
@@ -399,26 +429,29 @@ impl Workspace {
         let word = word_at(&buffer.doc, offset)?;
         let offset = offset.min(word.span.end.saturating_sub(1));
         let unit = || {
-            let unit = lookup_unit(&word.text)?;
-            let declared = match &buffer.snapshot {
-                Some(snapshot) => snapshot.resolved.units.get(unit.symbol).cloned(),
-                None => std_units().remove(unit.symbol),
-            };
-            let scale = declared.as_ref().map(|d| match &d.scale {
+            if word.text == "1" {
+                return Some(
+                    "`1` — dimensionless unity\n\nPhysical dimension: Dimensionless.".into(),
+                );
+            }
+            let unit = match &buffer.snapshot {
+                Some(snapshot) => snapshot.resolved.units.get(&word.text).cloned(),
+                None => std_units().remove(&word.text),
+            }?;
+            let scale = match &unit.scale {
                 Some(scale) => format!(
-                    "\n\n`{} = {}`. {}",
+                    "`{} = {}`. {}",
                     unit.symbol,
                     expr_text(scale, 0),
-                    d.authority
+                    unit.authority
                 ),
-                None => format!("\n\nBase unit. {}", d.authority),
-            });
+                None => format!("Base unit. {}", unit.authority),
+            };
             Some(format!(
-                "`{}` — {}{}\n\nPhysical dimension: {:?}.",
+                "`{}` — {}\n\n{scale}\n\nPhysical dimension: {}.",
                 unit.symbol,
                 unit.name,
-                scale.unwrap_or_default(),
-                unit.dimension
+                Dimension::of(unit.dimension).label()
             ))
         };
         let method = || {
@@ -454,7 +487,13 @@ impl Workspace {
         let offset = buffer.doc.offset(position)?;
         let word = word_at(&buffer.doc, offset)?;
         let offset = offset.min(word.span.end.saturating_sub(1));
-        if word.method || (word.unit && lookup_unit(&word.text).is_some()) {
+        if word.method
+            || (word.unit
+                && buffer
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.symbols.contains(&word.text)))
+        {
             return None;
         }
         let (doc, location, span) = match buffer.target(&word.text, offset)? {

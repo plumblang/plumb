@@ -1,6 +1,6 @@
 //! Parse the manifest number and unit once, retaining the release's original label.
 use crate::ast::Coordinate;
-use crate::ir::{DimRatVec, Frac};
+use crate::ir::{DimRatVec, Units};
 use num_rational::BigRational;
 use plumb_domain::data::rational::q_from_str;
 use std::collections::BTreeSet;
@@ -35,7 +35,7 @@ fn decimal_prefix(text: &str) -> usize {
     end
 }
 
-pub fn parse(text: &str, declared: &[Coordinate]) -> Result<Vec<Value>, String> {
+pub fn parse(units: &Units, text: &str, declared: &[Coordinate]) -> Result<Vec<Value>, String> {
     if !text.contains('=') {
         return Ok(Vec::new());
     }
@@ -74,12 +74,7 @@ pub fn parse(text: &str, declared: &[Coordinate]) -> Result<Vec<Value>, String> 
             let value = q_from_str(&rest[..end])
                 .ok_or_else(|| format!("coordinate `{name}` needs a number"))?;
             let unit = &rest[end..];
-            let dim =
-                plumb_domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
-                    acc.checked_add(
-                        DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(exp))?,
-                    )
-                })
+            let dim = DimRatVec::from_unit_text(units, unit)
                 .ok_or_else(|| format!("invalid unit on coordinate `{name}`: `{}`", unit.trim()))?;
             let binder = mapping.map_or(name, |c| c.name.text.as_str());
             Ok(Value {

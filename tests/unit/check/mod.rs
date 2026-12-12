@@ -1,4 +1,5 @@
 mod audit;
+mod derived_units;
 mod module_cache;
 
 mod tests {

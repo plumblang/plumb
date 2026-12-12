@@ -198,13 +198,12 @@ fn scalar_role(obs: &ResolvedObservable) -> Option<String> {
     }
 }
 
-fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
+fn type_arg_dim(units: &Units, arg: &TypeArg) -> Option<DimRatVec> {
     match arg {
-        TypeArg::Unit(u) => DimRatVec::from_unit_expr(u),
-        TypeArg::Scaled(s) => s
-            .unit
-            .as_ref()
-            .map_or(Some(DimRatVec::ZERO), DimRatVec::from_unit_expr),
+        TypeArg::Unit(u) => DimRatVec::from_unit_expr(units, u),
+        TypeArg::Scaled(s) => s.unit.as_ref().map_or(Some(DimRatVec::ZERO), |u| {
+            DimRatVec::from_unit_expr(units, u)
+        }),
         TypeArg::Name(p) if p.dotted() == "Dimensionless" => Some(DimRatVec::ZERO),
         TypeArg::Name(_) => None,
     }
@@ -275,7 +274,7 @@ pub(super) fn same_physical_coordinates(
 
 #[doc(hidden)]
 pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String> {
-    scale_coordinates(units, plumb_syntax::coordinates::parse(text, &[])?)
+    scale_coordinates(units, plumb_syntax::coordinates::parse(units, text, &[])?)
 }
 
 fn scale_coordinates(
@@ -1298,7 +1297,8 @@ impl<'a> Kernel<'a> {
         {
             return refuse("has different physical coordinates from");
         }
-        if type_arg_dim(uo).is_none_or(|d| Some(d) != type_arg_dim(um)) {
+        let units = &self.prog.resolved.units;
+        if type_arg_dim(units, uo).is_none_or(|d| Some(d) != type_arg_dim(units, um)) {
             return refuse("has a different physical dimension from");
         }
         Ok(())
@@ -2892,7 +2892,7 @@ impl<'a> Kernel<'a> {
                     .map_err(refuse)?;
                 for (coord, actual) in signature.iter().zip(&dims) {
                     let key = coord.role.dotted();
-                    if *actual != self.p.roles[&key].dim() {
+                    if *actual != self.p.roles[&key].dim(&self.p.units) {
                         return Err(refuse(format!(
                             "coordinate `{}` of `{role}` needs the units of `{key}`",
                             coord.name.text

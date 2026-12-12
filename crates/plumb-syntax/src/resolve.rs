@@ -97,19 +97,32 @@ pub fn std_modules() -> BTreeMap<String, SourceFile> {
     out
 }
 
-fn embedded_prelude() -> Module {
+fn embedded_core() -> (usize, &'static str, &'static str) {
     let (index, (_, path, text)) = EMBEDDED_STD
         .iter()
         .enumerate()
         .find(|(_, (name, _, _))| *name == PRELUDE)
         .expect("the standard library embeds std.core");
-    let file = SourceFile::with_id(FileId(STD_FILE_ID_BASE + index as u32), *path, *text);
-    parse(&file).module
+    (index, path, text)
+}
+
+pub(crate) fn embedded_core_text() -> &'static str {
+    embedded_core().2
+}
+
+pub(crate) fn embedded_core_source() -> SourceFile {
+    let (index, path, text) = embedded_core();
+    SourceFile::with_id(FileId(STD_FILE_ID_BASE + index as u32), path, text)
+}
+
+fn embedded_prelude() -> &'static Module {
+    static CORE: std::sync::OnceLock<Module> = std::sync::OnceLock::new();
+    CORE.get_or_init(|| parse(&embedded_core_source()).module)
 }
 
 /// The unit scales the embedded std.core declares, keyed by symbol.
 pub fn std_units() -> BTreeMap<String, ResolvedUnit> {
-    units::unit_table(&embedded_prelude()).0
+    units::unit_table(embedded_prelude()).0
 }
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
@@ -340,28 +353,35 @@ pub fn resolve_with_witness(
             pending.push((target, Some(selected)));
         }
     }
-    let core_entry = entry_names.contains(PRELUDE) && entry_modules.len() == 1;
-    let misplaced = entry_modules
-        .iter()
-        .filter(|_| !core_entry)
-        .chain(
-            expanded
-                .iter()
-                .filter(|name| *name != PRELUDE)
-                .filter_map(|name| library.get(name)),
-        )
-        .flat_map(units::misplaced);
-    declarations.diagnostics.extend(misplaced);
-    let embedded_core;
+    let core_entry = entry_node == PRELUDE && candidate_files.is_empty();
     let core = if core_entry {
         &entry_modules[0]
     } else if let Some(core) = library.get(PRELUDE) {
         core
     } else {
-        embedded_core = embedded_prelude();
-        &embedded_core
+        embedded_prelude()
     };
     let (table, diagnostics) = units::unit_table(core);
+    let modules = entry_modules.iter().filter(|_| !core_entry).chain(
+        expanded
+            .iter()
+            .filter(|name| *name != PRELUDE)
+            .filter_map(|name| library.get(name)),
+    );
+    declarations
+        .diagnostics
+        .extend(modules.clone().flat_map(units::misplaced));
+    if diagnostics.is_empty() {
+        let additional = modules.chain([core]).flat_map(|m| &m.unit_uses);
+        for symbol in additional.filter(|s| !table.contains_key(&s.text)) {
+            declarations.diagnostics.push(Diagnostic::syntax_error(
+                Code::UnknownUnit,
+                symbol.span,
+                format!("unknown unit `{}`", symbol.text),
+                "parse the module with the same standard library used to check it",
+            ));
+        }
+    }
     declarations.program.units = table;
     declarations.diagnostics.extend(diagnostics);
     selections.retain(|module, indices| !indices.is_empty() && !wildcard_loaded.contains(module));
@@ -2038,7 +2058,7 @@ impl<'a> Resolver<'a> {
         for (key, role) in &program.roles {
             self.enter(key);
             self.coordinates(&role.coordinates);
-            if role_type_dim(&role.ty).is_none() {
+            if role_type_dim(&self.program.units, &role.ty).is_none() {
                 let (span, text) = match &role.ty {
                     Type::Named { name, span, .. } => (*span, name.text.clone()),
                     Type::Unit(unit) => (unit.span, "this unit".to_string()),
@@ -2928,7 +2948,7 @@ impl<'a> Resolver<'a> {
                 .collect();
         }
         // Source-only resolution cannot inspect manifest bytes.
-        let dim = type_arg_dim(unit);
+        let dim = type_arg_dim(&self.program.units, unit);
         self.program
             .reductions
             .iter()
@@ -2938,7 +2958,11 @@ impl<'a> Resolver<'a> {
                     .iter()
                     .filter_map(move |role| self.declared_role(owner, role))
             })
-            .filter(|role| self.program.roles[*role].dim().compatible(&dim))
+            .filter(|role| {
+                self.program.roles[*role]
+                    .dim(&self.program.units)
+                    .compatible(&dim)
+            })
             .collect()
     }
 

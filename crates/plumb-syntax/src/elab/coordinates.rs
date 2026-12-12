@@ -58,7 +58,8 @@ fn check_row(
     declared: &[Coordinate],
     text: &str,
 ) -> Result<Vec<Value>, (Code, String)> {
-    let mut values = parse(text, declared).map_err(|detail| (Code::RoleMismatch, detail))?;
+    let mut values =
+        parse(&p.units, text, declared).map_err(|detail| (Code::RoleMismatch, detail))?;
     if values.len() != signature.len()
         || (!declared.is_empty() && values.len() != declared.len())
         || signature
@@ -103,7 +104,7 @@ fn check_row(
             ));
         }
         if let Some(coordinate) = p.roles.get(&key)
-            && coordinate.dim() != Dim::from_vec(value.dim)
+            && coordinate.dim(&p.units) != Dim::from_vec(value.dim)
         {
             return Err((
                 Code::DimensionMismatch,
@@ -111,7 +112,7 @@ fn check_row(
                     "coordinate `{}` has dimension {}, but `{key}` requires {}",
                     value.name,
                     dim_text(&Dim::from_vec(value.dim)),
-                    dim_text(&coordinate.dim())
+                    dim_text(&coordinate.dim(&p.units))
                 ),
             ));
         }
@@ -233,7 +234,7 @@ impl<'p> Typer<'p, '_> {
                 .find(|c| c.name.text == binder.text)
                 .and_then(|c| self.p.roles.get(&c.role.dotted()))
                 .map_or(Bind::Val(Dim::Any), |input| {
-                    Bind::Coordinate(Identity::Role(input.name.clone()), input.dim())
+                    Bind::Coordinate(Identity::Role(input.name.clone()), input.dim(&self.p.units))
                 });
             scope.push(&binder.text, bind);
         }
@@ -281,7 +282,7 @@ impl<'p> Typer<'p, '_> {
             let Some(expected_role) = self.p.roles.get(&key) else {
                 continue;
             };
-            let want = expected_role.dim();
+            let want = expected_role.dim(&self.p.units);
             if *dim != want {
                 self.dim_error(
                     arg.value.span,

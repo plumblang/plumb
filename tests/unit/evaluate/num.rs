@@ -200,15 +200,16 @@ mod tests {
 
     #[test]
     fn every_known_unit_has_a_dimension_and_an_exact_scale() {
-        use plumb::domain::units::KNOWN_UNITS;
         use plumb::syntax::ir::DimRatVec;
+        use plumb::syntax::parser::UnitSymbols;
 
         let units = std_units();
-        for unit in KNOWN_UNITS {
-            assert!(DimRatVec::from_unit_symbol(unit.symbol).is_some());
-            let scale =
-                unit_symbol_scale(&units, unit.symbol).unwrap_or_else(|| panic!("{}", unit.symbol));
-            assert!(scale.exact.is_positive(), "{}", unit.symbol);
+        let symbols = UnitSymbols::default();
+        for symbol in units.keys().map(String::as_str).chain(["1"]) {
+            assert!(symbols.contains(symbol));
+            assert!(DimRatVec::from_unit_symbol(&units, symbol).is_some());
+            let scale = unit_symbol_scale(&units, symbol).unwrap_or_else(|| panic!("{symbol}"));
+            assert!(scale.exact.is_positive(), "{symbol}");
         }
         assert_eq!(unit_symbol_scale(&units, "furlong"), None);
         // The radian and the parsec share the factor 1/pi: 1 rad = (pc / AU) arcsec.

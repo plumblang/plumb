@@ -13,7 +13,7 @@ use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
     DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
     ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedScope, ResolvedTheory,
-    SymbolId, role_type_dim,
+    SymbolId, Units, role_type_dim,
 };
 use plumb_syntax::parser::dump_expr;
 use plumb_syntax::span::Span;
@@ -208,12 +208,12 @@ fn parameter_narrowed(
     ancestor: Option<&Param>,
 ) -> bool {
     matches!((child, ancestor), (Some(c), Some(a))
-        if same_parameter_type(c, a)
+        if same_parameter_type(&program.resolved.units, c, a)
             && c.backend.as_deref().map(dump_expr) == a.backend.as_deref().map(dump_expr)
             && box_narrowed(program, c, a))
 }
 
-fn same_parameter_type(child: &Param, parent: &Param) -> bool {
+fn same_parameter_type(units: &Units, child: &Param, parent: &Param) -> bool {
     match (&child.ty, &parent.ty) {
         (
             Type::Named {
@@ -226,13 +226,13 @@ fn same_parameter_type(child: &Param, parent: &Param) -> bool {
             c.text == p.text
                 && ca.len() == pa.len()
                 && ca.iter().zip(pa).all(|(c, p)| match (c, p) {
-                    (TypeArg::Unit(c), TypeArg::Unit(p)) => DimRatVec::from_unit_expr(c)
-                        .is_some_and(|dim| Some(dim) == DimRatVec::from_unit_expr(p)),
+                    (TypeArg::Unit(c), TypeArg::Unit(p)) => DimRatVec::from_unit_expr(units, c)
+                        .is_some_and(|dim| Some(dim) == DimRatVec::from_unit_expr(units, p)),
                     (TypeArg::Name(c), TypeArg::Name(p)) => c.dotted() == p.dotted(),
                     _ => false,
                 })
         }
-        (c, p) => role_type_dim(c).is_some_and(|dim| Some(dim) == role_type_dim(p)),
+        (c, p) => role_type_dim(units, c).is_some_and(|dim| Some(dim) == role_type_dim(units, p)),
     }
 }
 
@@ -257,7 +257,7 @@ fn member_changed(
         return !parameter_narrowed(program, child, parent);
     }
     !matches!((child, parent), (Some(c), Some(a))
-        if same_parameter_type(c, a) && box_narrowed(program, c, a))
+        if same_parameter_type(&program.resolved.units, c, a) && box_narrowed(program, c, a))
 }
 
 fn same_origin(p: &ResolvedProgram, a: &ResolvedTheory, b: &ResolvedTheory, name: &str) -> bool {

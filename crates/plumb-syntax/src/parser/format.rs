@@ -74,9 +74,14 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
-fn unit_declaration_text(symbol: &Ident, scale: Option<&Expr>) -> String {
-    match scale {
-        Some(scale) => format!("{} = {}", symbol.text, expr_text(scale, 0)),
+fn unit_label(symbol: &Ident, signature: Option<&UnitSignature>) -> String {
+    match signature {
+        Some(s) => format!(
+            "{} {}: {}",
+            symbol.text,
+            quoted(&s.name.value),
+            unit_text(&s.dimension)
+        ),
         None => symbol.text.clone(),
     }
 }
@@ -525,22 +530,30 @@ impl Formatter<'_> {
             } => (name.dotted(), None, statement.as_ref()),
             ItemKind::Unit {
                 symbol,
+                signature,
                 scale,
                 authority,
             } => (
-                unit_declaration_text(symbol, scale.as_ref()),
-                Some((symbol, scale.as_ref())),
+                unit_label(symbol, signature.as_ref()),
+                scale.as_ref(),
                 Some(authority),
             ),
             _ => unreachable!(),
         };
+        self.declaration(head, unit, doc)
+    }
+
+    fn declaration(&mut self, head: String, unit: Option<&Expr>, doc: Option<&StrLit>) -> Doc {
         let mut flat = head.clone();
+        if let Some(scale) = unit {
+            flat.push_str(&format!(" = {}", expr_text(scale, 0)));
+        }
         if let Some(doc) = doc {
             append_phrase(&mut flat, &quoted(&doc.value));
         }
         self.laid(flat, |f| {
             let mut parts = vec![match unit {
-                Some((symbol, scale)) => f.unit_declaration(symbol, scale),
+                Some(scale) => vec![format!("{head} = ").into(), f.expr(scale, 0)].into(),
                 None => head.into(),
             }];
             Self::statement(&mut parts, doc);
@@ -581,13 +594,6 @@ impl Formatter<'_> {
             Self::statement(&mut parts, doc);
             parts
         })
-    }
-
-    fn unit_declaration(&mut self, symbol: &Ident, scale: Option<&Expr>) -> Doc {
-        match scale {
-            Some(scale) => vec![format!("{} = ", symbol.text).into(), self.expr(scale, 0)].into(),
-            None => symbol.text.clone().into(),
-        }
     }
 
     fn item(&mut self, item: &Item, predictions: &[Item]) {
@@ -718,18 +724,13 @@ impl Formatter<'_> {
             }
             ItemKind::Unit {
                 symbol,
+                signature,
                 scale,
                 authority,
             } => {
-                let mut text = format!("unit {}", unit_declaration_text(symbol, scale.as_ref()));
-                append_phrase(&mut text, &quoted(&authority.value));
+                let head = format!("unit {}", unit_label(symbol, signature.as_ref()));
                 self.header(span, None, |f| {
-                    f.laid(text, |f| {
-                        let mut parts =
-                            vec!["unit ".into(), f.unit_declaration(symbol, scale.as_ref())];
-                        Self::statement(&mut parts, Some(authority));
-                        parts
-                    })
+                    f.declaration(head, scale.as_ref(), Some(authority))
                 });
             }
             ItemKind::Bounded {

@@ -1021,3 +1021,46 @@ fn formatting_crlf_uses_the_original_document_range() {
     );
     client.finish(true);
 }
+
+#[test]
+fn derived_units_follow_local_core_edits_in_diagnostics_formatting_and_hover() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir(root.path().join("std")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let core = root.path().join("std/core.plumb");
+    let standard = include_str!("../../std/core.plumb");
+    let extended = format!("{standard}\nunit furlong \"test length\": m = 201.168 m \"example\"\n");
+    fs::write(&core, &extended).unwrap();
+    let mut client = Client::start(&project);
+    client.initialize(&project);
+    let doc = uri(&project.join("model.plumb"));
+    assert_empty(client.open(&doc, "def length:m=1 furlong\n"));
+    let hover = client.hover(&doc, 0, 17);
+    for part in ["test length", "201.168 m", "Length"] {
+        assert!(hover.contains(part), "{hover}");
+    }
+    let edits = client.request(
+        "textDocument/formatting",
+        json!({
+            "textDocument": {"uri": doc},
+            "options": {"tabSize": 2, "insertSpaces": true}
+        }),
+    );
+    assert_eq!(edits["result"][0]["newText"], "def length: m = 1 furlong\n");
+    let core_uri = uri(&core);
+    assert_empty(client.open(&core_uri, standard));
+    let diagnostics = client.diagnostics(&doc, Some(1));
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0124"),
+        "{diagnostics}"
+    );
+    client.change(&core_uri, 2, &extended);
+    assert_empty(client.diagnostics(&doc, Some(1)));
+    assert!(client.hover(&doc, 0, 17).contains("201.168 m"));
+    client.finish(true);
+}

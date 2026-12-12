@@ -12,7 +12,7 @@ use plumb_syntax::ir::{
     ArtifactKind, ArtifactOptions, AxesArtifact, MatrixArtifact, TableArtifact,
 };
 use plumb_syntax::lexer::Kw;
-use plumb_syntax::parser::{Parse, parse};
+use plumb_syntax::parser::{Parse, UnitSymbols};
 use plumb_syntax::resolve::std_modules;
 use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
@@ -602,13 +602,14 @@ pub fn load_and_verify_lockfile(
     root: &Path,
     lock_file_name: &str,
 ) -> Result<VerifiedLibrary, LoaderError> {
-    verify_lockfile(root, lock_file_name, None)
+    verify_lockfile(root, lock_file_name, None, ParseCache::default())
 }
 
 fn verify_lockfile(
     root: &Path,
     lock_file_name: &str,
     memo: Option<&mut ArtifactMemo>,
+    mut parses: ParseCache,
 ) -> Result<VerifiedLibrary, LoaderError> {
     let root = canonical_root(root)?;
     let is_std = lock_file_name == STD_LOCK;
@@ -634,7 +635,9 @@ fn verify_lockfile(
     };
     // The embedded bundle only memoizes work on bytes that were already read and pinned here.
     let embedded = is_std.then(|| embedded_std().ok()).flatten();
-    let mut parses = embedded.map_or_else(ParseCache::default, |e| e.parses.clone());
+    if let Some(embedded) = embedded {
+        parses = embedded.parses.clone();
+    }
     for (name, pin) in &lockfile.modules {
         if is_std {
             module_path_to_rel_file(name, None)?;
@@ -642,15 +645,7 @@ fn verify_lockfile(
             verify_workspace_module_pin(&root, name, pin)?;
         }
         let id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
-        let (path, file, _) = verify_module_pin(
-            &root,
-            name,
-            pin,
-            &lockfile,
-            &mut artifact_kinds,
-            id,
-            &mut parses,
-        )?;
+        let (path, file) = verify_module_pin(&root, pin, id)?;
         if !pinned_paths.insert(path.clone()) {
             return Err(LoaderError::DuplicateModulePath(path));
         }
@@ -660,6 +655,19 @@ fn verify_lockfile(
         return Err(LoaderError::UnpinnedModule(path.clone()));
     }
 
+    if is_std {
+        parses.select_core(modules.get("std.core"));
+    }
+    for (name, file) in &modules {
+        verify_module_refs(
+            &root,
+            name,
+            file,
+            &lockfile,
+            &mut artifact_kinds,
+            &mut parses,
+        )?;
+    }
     let mut store = MemoryStore::default();
     if is_std {
         store.pin_path(STD_ARTIFACT_SEAL, "");
@@ -705,13 +713,9 @@ fn reject_std_workspace_module(name: &str, path: &Path) -> Result<(), LoaderErro
 
 fn verify_module_pin(
     root: &Path,
-    name: &str,
     pin: &LockedModule,
-    lockfile: &Lockfile,
-    artifact_kinds: &mut BTreeMap<String, ArtifactFormats>,
     id: FileId,
-    parses: &mut ParseCache,
-) -> Result<(PathBuf, SourceFile, BTreeSet<String>), LoaderError> {
+) -> Result<(PathBuf, SourceFile), LoaderError> {
     let path = locked_file(root, &pin.path)?;
     if !is_plumb_file(&path) {
         return Err(LoaderError::InvalidPath(path));
@@ -726,7 +730,19 @@ fn verify_module_pin(
     }
     let mut file = source_file(&path, bytes)?;
     file.id = id;
-    let mut refs = pinned_source_artifact_refs(root, &file, parses, artifact_kinds)?;
+    Ok((path, file))
+}
+
+fn verify_module_refs(
+    root: &Path,
+    name: &str,
+    file: &SourceFile,
+    lockfile: &Lockfile,
+    artifact_kinds: &mut BTreeMap<String, ArtifactFormats>,
+    parses: &mut ParseCache,
+) -> Result<BTreeSet<String>, LoaderError> {
+    let pin = &lockfile.modules[name];
+    let mut refs = pinned_source_artifact_refs(root, file, parses, artifact_kinds)?;
     for artifact in &refs {
         if !lockfile.artifacts.values().any(|pin| &pin.path == artifact) {
             return Err(LoaderError::UnpinnedArtifact {
@@ -751,7 +767,7 @@ fn verify_module_pin(
                 })?;
         refs.insert(pin.path.clone());
     }
-    Ok((path, file, refs))
+    Ok(refs)
 }
 
 fn load_artifact_pins<'a>(
@@ -1111,11 +1127,26 @@ pub fn generate_lockfile_with_existing(
     module_prefix: Option<&str>,
     existing: Option<&Lockfile>,
 ) -> Result<Lockfile, LoaderError> {
+    generate_lockfile_using(root, module_prefix, existing, UnitSymbols::default())
+}
+
+fn generate_lockfile_using(
+    root: &Path,
+    module_prefix: Option<&str>,
+    existing: Option<&Lockfile>,
+    mut symbols: UnitSymbols,
+) -> Result<Lockfile, LoaderError> {
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
     let mut artifact_kinds = BTreeMap::new();
     let mut provenance = Vec::new();
-    for path in plumb_files(&root)? {
+    let mut files = plumb_files(&root)?;
+    let core = if module_prefix == Some("std") {
+        files.take(&root.join("core.plumb"))
+    } else {
+        None
+    };
+    for path in core.into_iter().chain(files) {
         let relative = path.strip_prefix(&root).expect("walked from root");
         let relative_text = relative
             .to_str()
@@ -1140,7 +1171,10 @@ pub fn generate_lockfile_with_existing(
         let sha256 = sha256_hex(&bytes);
         let byte_length = bytes.len() as u64;
         let source = source_file(&path, bytes)?;
-        let parsed = parse(&source);
+        if name == "std.core" && module_prefix == Some("std") {
+            symbols = UnitSymbols::for_core(Some(&source));
+        }
+        let parsed = symbols.parse(&source);
         let module = locked_declarations(&source, &parsed)?;
         provenance.extend(supplied_files(module).cloned());
         let mod_artifacts: Vec<_> = record_artifact_refs(&root, module, &mut artifact_kinds, true)?
@@ -1201,16 +1235,13 @@ pub fn check_lockfile_up_to_date(
     lock_file_name: &str,
     module_prefix: Option<&str>,
 ) -> Result<Lockfile, LoaderError> {
-    let root_canon = canonical_root(root)?;
-    let verified = load_and_verify_lockfile(&root_canon, lock_file_name)?;
-    let expected =
-        generate_lockfile_with_existing(&root_canon, module_prefix, Some(&verified.lockfile))?;
-    if verified.lockfile != expected {
-        return Err(LoaderError::LockfileOutOfDate(
-            root_canon.join(lock_file_name),
-        ));
-    }
-    Ok(verified.lockfile)
+    lockfile_for(
+        root,
+        lock_file_name,
+        module_prefix,
+        true,
+        ParseCache::default(),
+    )
 }
 
 pub fn write_lockfile_atomic(
@@ -1218,9 +1249,38 @@ pub fn write_lockfile_atomic(
     lock_file_name: &str,
     module_prefix: Option<&str>,
 ) -> Result<Lockfile, LoaderError> {
+    lockfile_for(
+        root,
+        lock_file_name,
+        module_prefix,
+        false,
+        ParseCache::default(),
+    )
+}
+
+pub(crate) fn lockfile_for(
+    root: &Path,
+    lock_file_name: &str,
+    module_prefix: Option<&str>,
+    check: bool,
+    parses: ParseCache,
+) -> Result<Lockfile, LoaderError> {
     let root_canon = canonical_root(root)?;
-    let existing = load_existing_lockfile(&root_canon, lock_file_name)?;
-    let lock = generate_lockfile_with_existing(&root_canon, module_prefix, existing.as_ref())?;
+    let symbols = parses.symbols().clone();
+    let existing = if check {
+        Some(verify_lockfile(&root_canon, lock_file_name, None, parses)?.lockfile)
+    } else {
+        load_existing_lockfile(&root_canon, lock_file_name)?
+    };
+    let lock = generate_lockfile_using(&root_canon, module_prefix, existing.as_ref(), symbols)?;
+    if check {
+        if existing.as_ref() != Some(&lock) {
+            return Err(LoaderError::LockfileOutOfDate(
+                root_canon.join(lock_file_name),
+            ));
+        }
+        return Ok(lock);
+    }
     let final_path = root_canon.join(lock_file_name);
     let tmp_path = root_canon.join(format!(".{lock_file_name}.{}.tmp", std::process::id()));
     let mut bytes = serde_json::to_vec_pretty(&lock).map_err(|source| {
@@ -1396,7 +1456,8 @@ fn load_library(
     let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses, std_digests) =
         match std_root.as_deref() {
             Some(root) => {
-                let mut library = verify_lockfile(root, STD_LOCK, memo.as_deref_mut())?;
+                let mut library =
+                    verify_lockfile(root, STD_LOCK, memo.as_deref_mut(), ParseCache::default())?;
                 let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
                     let (name, pin) = library
                         .lockfile
@@ -1447,13 +1508,13 @@ fn load_library(
             } else {
                 FileId(workspace_ids.next().ok_or(LoaderError::TooManyModules)?)
             };
-            let (path, file, _) = verify_module_pin(
+            let (path, file) = verify_module_pin(root, pin, id)?;
+            verify_module_refs(
                 root,
                 name,
-                pin,
+                &file,
                 lock,
                 &mut workspace_artifact_kinds,
-                id,
                 &mut parses,
             )?;
             if !pinned_paths.insert(path.clone()) {
@@ -1549,7 +1610,7 @@ fn load_library(
     {
         let root = &workspace_root;
         let mut load = || -> Result<(), LoaderError> {
-            let roots = find_local_referees(root, &entry_absolute, scope)?;
+            let roots = find_local_referees(root, &entry_absolute, scope, parses.symbols())?;
             if roots.is_empty() {
                 if !is_std_module(scope) && root.join(WORKSPACE_LOCK).exists() {
                     return Err(LoaderError::MissingLocalScope(scope.to_owned()));
@@ -1870,9 +1931,10 @@ fn verify_local_referee(
             .ok_or(LoaderError::UnpinnedModule(path))?;
         verify_workspace_module_pin(root, &name, pin)?;
         let id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
-        let (_, source, artifacts) =
-            verify_module_pin(root, &name, pin, lock, &mut kinds, id, parses)?;
-        refs.extend(artifacts);
+        let (_, source) = verify_module_pin(root, pin, id)?;
+        refs.extend(verify_module_refs(
+            root, &name, &source, lock, &mut kinds, parses,
+        )?);
         pending.extend(source_imports(&parses.get(&source).module));
         sources.insert(name, source);
     }
@@ -1895,6 +1957,7 @@ fn find_local_referees(
     root: &Path,
     entry: &Path,
     scope: &str,
+    symbols: &UnitSymbols,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut referees = BTreeSet::new();
     for path in plumb_files(root)? {
@@ -1917,7 +1980,7 @@ fn find_local_referees(
         };
         if text.contains(Kw::Scope.as_str()) {
             let file = SourceFile::new(path.to_string_lossy(), text);
-            if declares_scope(&parse(&file).module, scope) {
+            if declares_scope(&symbols.parse(&file).module, scope) {
                 referees.insert(name);
             }
         }

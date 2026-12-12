@@ -14,9 +14,11 @@ pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::ast::*;
 use crate::diag::{Code, Diagnostic, Fix, Label};
+use crate::ir::BASE_UNITS;
 use crate::lexer::{Kw, Lexed, Token, TokenKind, lex};
 use crate::span::{SourceFile, Span, Spanned};
-use plumb_domain::units::{KNOWN_UNITS, is_known_unit};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parse {
@@ -24,8 +26,145 @@ pub struct Parse {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+fn follows_number(word: &str) -> bool {
+    matches!(
+        word,
+        "after"
+            | "when"
+            | "from"
+            | "fixed"
+            | "discharges"
+            | "within"
+            | "approx"
+            | "residual"
+            | "on"
+    )
+}
+
+pub(crate) fn valid_unit_symbol(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        && !matches!(name.as_bytes(), [b'e' | b'E', b'0'..=b'9', ..])
+        && Kw::from_word(name).is_none()
+        && !follows_number(name)
+        && !crate::resolve::is_prelude_symbol(name)
+        && !matches!(
+            name,
+            "e" | "E"
+                | "unit"
+                | "units"
+                | "Dimensionless"
+                | "Scalar"
+                | "Vector"
+                | "Axes"
+                | "Table"
+                | "CSV"
+                | "FITS"
+                | "Matrix"
+                | "Function"
+                | "Theory"
+        )
+}
+
+/// Only the selected standard library can extend the vocabulary used for disambiguation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitSymbols(Arc<BTreeSet<String>>);
+
+impl Default for UnitSymbols {
+    fn default() -> Self {
+        static SYMBOLS: OnceLock<UnitSymbols> = OnceLock::new();
+        SYMBOLS
+            .get_or_init(|| {
+                let base = Self(Arc::new(
+                    BASE_UNITS
+                        .iter()
+                        .map(|u| u.0)
+                        .chain(["1"])
+                        .map(str::to_owned)
+                        .collect(),
+                ));
+                base.extended(&crate::resolve::embedded_core_source())
+            })
+            .clone()
+    }
+}
+
+impl UnitSymbols {
+    pub fn for_core(core: Option<&SourceFile>) -> Self {
+        let embedded = Self::default();
+        match core {
+            Some(file) if file.text != crate::resolve::embedded_core_text() => {
+                let extended = embedded.extended(file);
+                if extended == embedded {
+                    embedded
+                } else {
+                    extended
+                }
+            }
+            _ => embedded,
+        }
+    }
+
+    fn extended(&self, core: &SourceFile) -> Self {
+        // The prefix symbol "name": is independent of every scale. Bootstrap just this
+        // parse with those tokens, then export only actual unit declarations.
+        let mut candidates = self.clone();
+        let lexed = lex(core);
+        for prefix in lexed.tokens.windows(3) {
+            if prefix[0].kind == TokenKind::Ident
+                && prefix[1].kind == TokenKind::Str
+                && prefix[2].kind == TokenKind::Colon
+            {
+                Arc::make_mut(&mut candidates.0).insert(core.slice(prefix[0].span).to_owned());
+            }
+        }
+        let mut symbols = self.clone();
+        for item in parse_module(Parser::new(core, &candidates)).module.items {
+            if let ItemKind::Unit {
+                symbol,
+                signature: Some(_),
+                ..
+            } = item.kind
+                && valid_unit_symbol(&symbol.text)
+            {
+                Arc::make_mut(&mut symbols.0).insert(symbol.text);
+            }
+        }
+        symbols
+    }
+
+    pub fn from_units(units: &crate::ir::Units) -> Self {
+        Self(Arc::new(
+            units.keys().cloned().chain(["1".into()]).collect(),
+        ))
+    }
+
+    pub fn is_embedded(&self) -> bool {
+        Arc::ptr_eq(&self.0, &Self::default().0)
+    }
+
+    pub fn contains(&self, symbol: &str) -> bool {
+        self.0.contains(symbol)
+    }
+
+    pub fn parse(&self, file: &SourceFile) -> Parse {
+        let mut parser = Parser::new(file, self);
+        if !self.is_embedded() {
+            parser.unit_uses = Some(BTreeMap::new());
+        }
+        parse_module(parser)
+    }
+
+    pub fn parse_expr(&self, file: &SourceFile) -> (Expr, Vec<Diagnostic>) {
+        expression(Parser::new(file, self))
+    }
+}
+
 pub fn parse(file: &SourceFile) -> Parse {
-    let mut parser = Parser::new(file);
+    UnitSymbols::default().parse(file)
+}
+
+fn parse_module(mut parser: Parser<'_>) -> Parse {
     let mut imports = Vec::new();
     let mut items = Vec::new();
     let study = parser
@@ -97,13 +236,17 @@ pub fn parse(file: &SourceFile) -> Parse {
             imports,
             items,
             comments: parser.lexed.comments,
+            unit_uses: parser.unit_uses.unwrap_or_default().into_values().collect(),
         },
         diagnostics,
     }
 }
 
 pub fn parse_expr(file: &SourceFile) -> (Expr, Vec<Diagnostic>) {
-    let mut parser = Parser::new(file);
+    UnitSymbols::default().parse_expr(file)
+}
+
+fn expression(mut parser: Parser<'_>) -> (Expr, Vec<Diagnostic>) {
     let expr = parser.expr().and_then(|expr| {
         parser.expect(TokenKind::Eof, "the end of the expression")?;
         Ok(expr)
@@ -126,6 +269,8 @@ type Parsed<T> = Result<T, Box<Diagnostic>>;
 
 struct Parser<'a> {
     file: &'a SourceFile,
+    units: &'a UnitSymbols,
+    unit_uses: Option<BTreeMap<&'a str, Ident>>,
     lexed: Lexed,
     errors: Vec<Diagnostic>,
     cursor: usize,
@@ -134,9 +279,11 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    fn new(file: &'a SourceFile) -> Self {
+    fn new(file: &'a SourceFile, units: &'a UnitSymbols) -> Self {
         Self {
             file,
+            units,
+            unit_uses: None,
             lexed: lex(file),
             errors: Vec::new(),
             cursor: 0,
@@ -280,10 +427,20 @@ impl<'a> Parser<'a> {
 
     fn unit_entry(&mut self) -> Parsed<ItemKind> {
         let symbol = self.ident()?;
+        let signature = if self.at(TokenKind::Str) && self.next().kind == TokenKind::Colon {
+            let name = self.string()?;
+            self.advance();
+            let head = self.unit_or_ident()?;
+            let dimension = self.unit(head, None)?;
+            Some(UnitSignature { name, dimension })
+        } else {
+            None
+        };
         let scale = self.eat(TokenKind::Eq).map(|_| self.expr()).transpose()?;
         let authority = self.string()?;
         Ok(ItemKind::Unit {
             symbol,
+            signature,
             scale,
             authority,
         })
@@ -1400,7 +1557,7 @@ impl<'a> Parser<'a> {
             self.close(TokenKind::RBracket, "`]`", bracket)?;
             let trailing = !typed
                 && !self.current().newline_before
-                && is_known_unit(self.file.slice(self.current().span));
+                && self.units.contains(self.file.slice(self.current().span));
             if trailing {
                 let symbol = self.unit_or_ident()?;
                 let unit = self.unit(symbol, None)?;
@@ -2102,7 +2259,9 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Comma, "`,`")?;
         let mut hi = self.expr()?;
         self.close(TokenKind::RBracket, "`]`", open)?;
-        if !self.current().newline_before && is_known_unit(self.file.slice(self.current().span)) {
+        if !self.current().newline_before
+            && self.units.contains(self.file.slice(self.current().span))
+        {
             let symbol = self.unit_or_ident()?;
             let unit = self.unit(symbol, None)?;
             if has_quantity_unit(&lo) || has_quantity_unit(&hi) {
@@ -2478,7 +2637,7 @@ impl<'a> Parser<'a> {
                 after.span.start != number.span.end
                     && !after.newline_before
                     && match after.kind {
-                        TokenKind::Ident => word == "Dimensionless" || is_known_unit(word),
+                        TokenKind::Ident => word == "Dimensionless" || self.units.contains(word),
                         TokenKind::Number => word == "1",
                         _ => false,
                     }
@@ -2575,7 +2734,7 @@ impl<'a> Parser<'a> {
     }
 
     fn is_unit_head(&self, head: &Ident) -> bool {
-        is_known_unit(&head.text)
+        self.units.contains(&head.text)
             || self.at(TokenKind::Caret)
             || self.unit_operator(head.span).is_some()
     }
@@ -2621,13 +2780,13 @@ impl<'a> Parser<'a> {
         dividing: bool,
         quantity: Option<Span>,
     ) -> Parsed<(Ident, i8)> {
-        if !is_known_unit(&symbol.text) {
+        if !self.units.contains(&symbol.text) {
             let mut error = Diagnostic::syntax_error(
                 Code::UnknownUnit,
                 symbol.span,
                 format!("unknown unit `{}`", symbol.text),
-                "use a built-in unit symbol (run `plumb list units` or `plumb doc language`). If this is a variable, insert `*` to multiply by it",
-            ).with_suggestion(&symbol.text, KNOWN_UNITS.iter().map(|unit| unit.symbol));
+                "use a unit from the selected standard library (see `plumb list units` or `plumb doc language`). If this is a variable, insert `*` to multiply by it",
+            ).with_suggestion(&symbol.text, self.units.0.iter().map(String::as_str));
             if let Some(number) = quantity {
                 error.fix = Some(Fix {
                     span: Span::new(number.file, number.end, symbol.span.start),
@@ -2636,6 +2795,12 @@ impl<'a> Parser<'a> {
                 });
             }
             return Err(Box::new(error));
+        }
+        if let Some(uses) = &mut self.unit_uses
+            && !UnitSymbols::default().contains(&symbol.text)
+        {
+            uses.entry(self.file.slice(symbol.span))
+                .or_insert_with(|| symbol.clone());
         }
         let mut exponent = 1;
         if self.at(TokenKind::Caret) {
@@ -3006,7 +3171,7 @@ impl<'a> Parser<'a> {
             && (!explicit_one || start.span.end == slash.span.start)
             && slash.span.end == symbol.span.start
             && symbol.kind == TokenKind::Ident
-            && is_known_unit(self.file.slice(symbol.span))
+            && self.units.contains(self.file.slice(symbol.span))
             && !matches!(
                 after.kind,
                 TokenKind::Dot | TokenKind::LParen | TokenKind::LBracket
@@ -3041,18 +3206,7 @@ impl<'a> Parser<'a> {
         }
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
-            || matches!(
-                self.file.slice(self.current().span),
-                "after"
-                    | "when"
-                    | "from"
-                    | "fixed"
-                    | "discharges"
-                    | "within"
-                    | "approx"
-                    | "residual"
-                    | "on"
-            )
+            || follows_number(self.file.slice(self.current().span))
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));
         }

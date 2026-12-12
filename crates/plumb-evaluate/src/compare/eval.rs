@@ -4180,7 +4180,7 @@ pub fn eval_const_expr(
             }),
             ExprKind::Quantity { unit, .. } => Some(ConstVal {
                 real: ev.real(expr, &Env::new()).ok()?,
-                dim: DimRatVec::from_unit_expr(unit),
+                dim: DimRatVec::from_unit_expr(&p.units, unit),
             }),
             ExprKind::Unary { op, operand } => {
                 let inner = go(

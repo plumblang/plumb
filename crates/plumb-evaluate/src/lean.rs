@@ -8,7 +8,7 @@ use plumb_domain::{
 };
 use plumb_syntax::ast::*;
 use plumb_syntax::ir::{
-    Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, ResolvedTheory, role_type_dim,
+    Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, ResolvedTheory, Units, role_type_dim,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -383,8 +383,9 @@ impl Algebra {
 }
 
 impl Term {
-    fn declared(self, ty: &Type) -> Result<Self, LoweringError> {
-        let want = role_type_dim(ty).ok_or("expected a scalar dimension in Lean expression")?;
+    fn declared(self, units: &Units, ty: &Type) -> Result<Self, LoweringError> {
+        let want =
+            role_type_dim(units, ty).ok_or("expected a scalar dimension in Lean expression")?;
         self.declared_dim(&want)
     }
 
@@ -1111,7 +1112,9 @@ impl<'a> Emitter<'a> {
 
     fn quantity(&mut self, value: Q, unit: &UnitExpr) -> Result<Term, LoweringError> {
         let scale = unit_scale(&self.program.resolved.units, unit).ok_or("invalid unit scale")?;
-        let dim = Dim::from_vec(DimRatVec::from_unit_expr(unit).ok_or("unknown unit")?);
+        let dim = Dim::from_vec(
+            DimRatVec::from_unit_expr(&self.program.resolved.units, unit).ok_or("unknown unit")?,
+        );
         let exact = value * scale.exact;
         if scale.pi_pow == 0 {
             self.literal(exact, dim)
@@ -1605,7 +1608,9 @@ impl<'a> Emitter<'a> {
                 return Err(unbound().into());
             }
             match scope.params.iter().find(|p| p.name.text == member) {
-                Some(bound) if role_type_dim(&bound.ty) != role_type_dim(&param.ty) => {
+                Some(bound)
+                    if role_type_dim(&p.units, &bound.ty) != role_type_dim(&p.units, &param.ty) =>
+                {
                     return Err(unbound().into());
                 }
                 None if !scope.defs.contains_key(member) => return Err(unbound().into()),
@@ -1628,7 +1633,7 @@ impl<'a> Emitter<'a> {
             if let Some(parameter) = self.parameters.get(&key) {
                 return Ok(parameter.term.clone());
             }
-            let Some(dim) = role_type_dim(&param.ty) else {
+            let Some(dim) = role_type_dim(&p.units, &param.ty) else {
                 return Err("Lean theory parameter requires a scalar dimension".into());
             };
             if param.backend.is_some() {
@@ -1668,7 +1673,9 @@ impl<'a> Emitter<'a> {
             && let Some(c) = p.conventions.get(&name)
         {
             self.dependencies.insert(format!("convention:{name}"));
-            return self.term(&c.value, &local, depth)?.declared(&c.ty);
+            return self
+                .term(&c.value, &local, depth)?
+                .declared(&p.units, &c.ty);
         } else if args.is_none() && path.builtin_ref() == Some("pi") {
             let text = self.pi().into();
             return self.scalar(text, None, Dim::dimensionless(), None, Conditions::new());
@@ -1696,7 +1703,9 @@ impl<'a> Emitter<'a> {
                     .find(|p| !local.locals.contains_key(&p.name.text))
             }
             .ok_or("unknown argument")?;
-            let mut value = self.term(&arg.value, env, depth)?.declared(&param.ty)?;
+            let mut value = self
+                .term(&arg.value, env, depth)?
+                .declared(&p.units, &param.ty)?;
             needs_neighborhood |= value.algebra.is_none() && !value.conditions.is_empty();
             conditions.append(&mut value.conditions);
             local.formals.insert(param.name.text.clone());
@@ -1726,7 +1735,7 @@ impl<'a> Emitter<'a> {
         }
         value.conditions.extend(conditions);
         if let Some(ty) = &def.ty {
-            value.declared(ty)
+            value.declared(&p.units, ty)
         } else {
             Ok(value)
         }

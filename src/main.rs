@@ -8,12 +8,12 @@ use plumb::report::{
 use plumb::runner::modules::CheckCache;
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunnerError,
-    cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
-    run_audit_in, run_check_in, run_compare, run_parity_with_options, validate_dir_with_options,
-    write_diagnostics_atomic,
+    cache_clean, cache_status, default_std_root, doc, load_receipt, lock_dir_with_std,
+    run_audit_in, run_check_in, run_compare, run_parity_with_options, selected_std_parses,
+    validate_dir_with_options, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
-use plumb::syntax::parser::{format as format_module, parse};
+use plumb::syntax::parser::format as format_module;
 use plumb::syntax::span::SourceFile;
 use std::fs;
 use std::io::Write;
@@ -376,6 +376,9 @@ enum Commands {
         /// Check formatting without modifying files; exit with code 2 if any file needs formatting.
         #[arg(long)]
         check: bool,
+        /// Read unit symbols from this locked standard library when parsing workspace files.
+        #[arg(long)]
+        std: Option<PathBuf>,
     },
     #[command(about = "Generate or verify exact-byte SHA-256 lockfile for modules and artifacts")]
     Lock {
@@ -384,6 +387,9 @@ enum Commands {
         /// Verify that the existing lockfile matches on-disk bytes without rewriting it.
         #[arg(long)]
         check: bool,
+        /// Read unit symbols from this locked standard library when parsing workspace files.
+        #[arg(long)]
+        std: Option<PathBuf>,
     },
     #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
     Explain {
@@ -682,14 +688,17 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
         Commands::Fmt {
             targets,
             check: check_only,
+            std,
         } => {
+            let parses =
+                selected_std_parses(std.as_deref()).map_err(|e| (e.exit_code(), e.to_string()))?;
             let mut statuses = Vec::new();
             let mut needs_format = false;
             for target in &targets {
                 let text = fs::read_to_string(target)
                     .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
                 let file = SourceFile::new(target.display().to_string(), text.clone());
-                let parsed = parse(&file);
+                let parsed = parses.symbols().parse(&file);
                 if parsed
                     .diagnostics
                     .iter()
@@ -741,14 +750,10 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             }
             Ok(())
         }
-        Commands::Lock { path, check } => {
+        Commands::Lock { path, check, std } => {
             let root = path.unwrap_or_else(|| PathBuf::from("."));
-            let (lock_path, lock) = if check {
-                check_lock_dir(&root)
-            } else {
-                lock_dir(&root)
-            }
-            .map_err(|e| (e.exit_code(), lock_error_message(&e, &root)))?;
+            let (lock_path, lock) = lock_dir_with_std(&root, std.as_deref(), check)
+                .map_err(|e| (e.exit_code(), lock_error_message(&e, &root)))?;
             if cli.json {
                 println!(
                     "{}",

@@ -1,2 +1,2 @@
 -- expect: P0125 furlong
-unit furlong = 201.168 m "Imperial furlong."
+unit furlong "furlong": m = 201.168 m "Imperial furlong."

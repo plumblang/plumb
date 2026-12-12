@@ -263,11 +263,21 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
         ),
         ItemKind::Unit {
             symbol,
+            signature,
             scale,
             authority,
         } => sexpr(
             "unit",
             std::iter::once(symbol.text.clone())
+                .chain(signature.iter().map(|s| {
+                    sexpr(
+                        "signature",
+                        [
+                            quoted(&s.name.value),
+                            super::format::unit_text(&s.dimension),
+                        ],
+                    )
+                }))
                 .chain(scale.iter().map(dump_expr))
                 .chain([quoted(&authority.value)]),
         ),

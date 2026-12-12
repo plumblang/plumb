@@ -11,6 +11,9 @@ pub struct Module {
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
     pub comments: Vec<Span>,
+    /// First use of each additional unit, for callers parsing and resolving separately.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unit_uses: Vec<Ident>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +217,7 @@ pub enum ItemKind {
     },
     Unit {
         symbol: Ident,
+        signature: Option<UnitSignature>,
         scale: Option<Expr>,
         authority: StrLit,
     },
@@ -1138,6 +1142,12 @@ impl TypeArg {
             TypeArg::Scaled(scaled) => scaled.span,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitSignature {
+    pub name: StrLit,
+    pub dimension: UnitExpr,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

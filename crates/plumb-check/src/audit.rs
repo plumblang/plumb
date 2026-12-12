@@ -22,7 +22,7 @@ use plumb_syntax::ir::{
     ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, SymbolId,
     symbol_id,
 };
-use plumb_syntax::parser::{parse_expr, replacement_budget_text};
+use plumb_syntax::parser::{UnitSymbols, replacement_budget_text};
 use plumb_syntax::resolve::item_name;
 use plumb_syntax::span::{FileId, SourceFile, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1085,6 +1085,7 @@ pub(super) fn resolve_referee(
         imports: vec![import],
         items: vec![],
         comments: vec![],
+        unit_uses: vec![],
     };
     resolve_program(&[referee], library, &BTreeSet::new())
 }
@@ -1263,8 +1264,9 @@ impl Audit<'_> {
             )];
         };
         entry.imports.push(import);
-        let mut diags = self.parse_witness(witness);
-        diags.extend(self.parse_fixed(fixed, witness.len()));
+        let symbols = UnitSymbols::from_units(&referee.units);
+        let mut diags = self.parse_witness(&symbols, witness);
+        diags.extend(self.parse_fixed(&symbols, fixed, witness.len()));
         for name in fixed.keys() {
             if witness.contains_key(name) {
                 diags.push(Diagnostic::syntax_error(
@@ -1278,7 +1280,11 @@ impl Audit<'_> {
         diags
     }
 
-    pub(super) fn parse_witness(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
+    pub(super) fn parse_witness(
+        &self,
+        symbols: &UnitSymbols,
+        witness: &mut BTreeMap<String, Expr>,
+    ) -> Vec<Diagnostic> {
         let mut diags = Vec::new();
         for (index, (name, text)) in self.witness.into_iter().flatten().enumerate() {
             let file = SourceFile::with_id(
@@ -1286,15 +1292,16 @@ impl Audit<'_> {
                 format!("witness.{name}"),
                 text,
             );
-            let (body, errors) = parse_expr(&file);
+            let (body, errors) = symbols.parse_expr(&file);
             diags.extend(errors);
             witness.insert(name.clone(), body);
         }
         diags
     }
 
-    pub(super) fn parse_fixed(
+    fn parse_fixed(
         &self,
+        symbols: &UnitSymbols,
         fixed: &mut BTreeMap<String, Expr>,
         offset: usize,
     ) -> Vec<Diagnostic> {
@@ -1305,7 +1312,7 @@ impl Audit<'_> {
                 format!("fix.{name}"),
                 text,
             );
-            let (body, errors) = parse_expr(&file);
+            let (body, errors) = symbols.parse_expr(&file);
             diags.extend(errors);
             fixed.insert(name.clone(), body);
         }

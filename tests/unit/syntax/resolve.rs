@@ -253,39 +253,50 @@ compare failed : anchor_3 ~ concrete
 
     #[test]
     fn std_core_declares_each_built_in_unit_scale_once() {
-        use plumb::domain::units::KNOWN_UNITS;
+        use plumb::syntax::ir::BASE_UNITS;
 
         let core = std_modules()["std.core"].text.clone();
         let (program, diagnostics) = resolve_with("", &[("std.core", &core)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        assert!(
-            program.units.keys().map(String::as_str).eq(KNOWN_UNITS
-                .iter()
-                .map(|def| def.symbol)
-                .filter(|s| *s != "1")
-                .collect::<BTreeSet<_>>())
-        );
-        let km = "  km = 1e3 m \"SI prefix kilo.\"\n";
-        let pc = "  pc = 648000 / pi * 1 AU \"IAU 2015 Resolution B2 exact definition.\"\n";
+        for &(symbol, name, dimension) in BASE_UNITS {
+            let unit = &program.units[symbol];
+            assert_eq!(unit.name, name);
+            assert_eq!(unit.dimension, dimension);
+            assert!(unit.scale.is_none());
+        }
+        let km = "  km \"kilometre\": m = 1e3 m \"SI prefix kilo.\"\n";
+        let pc = "  pc \"parsec\": m = 648000 / pi * 1 AU \"IAU 2015 Resolution B2 exact definition.\"\n";
         for (from, to, expected) in [
             (km, "", "P0125 m \"SI 2019 base unit of length.\""),
-            (km, "  km = 1e3 m \"a\"\n  km = 1e3 m \"b\"\n", "P0121 km"),
             (
                 km,
-                "  km = 1e3 m \"a\"\n  furlong = 201.168 m \"b\"\n",
+                "  km \"kilometre\": m = 1e3 m \"a\"\n  km \"kilometre\": m = 1e3 m \"b\"\n",
+                "P0121 km",
+            ),
+            (
+                km,
+                "  km \"kilometre\": m = 1e3 m \"a\"\n  furlong = 201.168 m \"b\"\n",
                 "P0124 furlong",
             ),
-            (km, "  km = 1e3 s \"a\"\n", "P0301 1e3 s"),
-            (km, "  km = -1e3 m \"a\"\n", "P0125 -1e3 m"),
-            (km, "  km = 1e3 m + 1 m \"a\"\n", "P0125 1e3 m + 1 m"),
-            (km, "  km = sqrt(1e6) * 1 m \"a\"\n", "P0125 sqrt(1e6)"),
+            (km, "  km \"kilometre\": m = 1e3 s \"a\"\n", "P0301 1e3 s"),
+            (km, "  km \"kilometre\": m = -1e3 m \"a\"\n", "P0125 -1e3 m"),
+            (
+                km,
+                "  km \"kilometre\": m = 1e3 m + 1 m \"a\"\n",
+                "P0125 1e3 m + 1 m",
+            ),
+            (
+                km,
+                "  km \"kilometre\": m = sqrt(1e6) * 1 m \"a\"\n",
+                "P0125 sqrt(1e6)",
+            ),
             (km, "  km \"a\"\n", "P0125 km"),
             (
                 "  kg \"SI 2019 base unit of mass.\"\n",
                 "  kg = 1e3 g \"a\"\n",
                 "P0125 kg",
             ),
-            (pc, "  pc = 1e-3 kpc \"a\"\n", "P0330 pc"),
+            (pc, "  pc \"parsec\": m = 1e-3 kpc \"a\"\n", "P0330 pc"),
         ] {
             assert!(core.contains(from), "{from}");
             let edited = core.replacen(from, to, 1);

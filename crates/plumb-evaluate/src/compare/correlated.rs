@@ -1,12 +1,8 @@
 use super::*;
-use plumb_domain::units::fold_unit_text;
-use plumb_syntax::ir::{Dim, DimRatVec, Frac, ObservableShape, SymbolId};
+use plumb_syntax::ir::{Dim, DimRatVec, ObservableShape, SymbolId};
 
 fn parse_unit_spec(units: &Units, text: &str) -> Option<(Dim, UnitScale)> {
-    let dim = fold_unit_text(text, DimRatVec::ZERO, |sum, sym, power| {
-        sum.checked_add(DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(power))?)
-    })
-    .map(Dim::from_vec)?;
+    let dim = Dim::from_vec(DimRatVec::from_unit_text(units, text)?);
     let scale = super::forward::parse_unit_text(units, text)?;
     Some((dim, scale))
 }

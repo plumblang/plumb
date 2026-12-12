@@ -3,7 +3,7 @@ use crate::evidence::sha256_hex;
 use crate::loader::locked_file;
 use plumb_domain::verdict::ExperimentRecord;
 use plumb_syntax::ast::{ExperimentClause, ItemKind, Module};
-use plumb_syntax::parser::{Parse, expr_text, parse, parse_expr};
+use plumb_syntax::parser::{Parse, UnitSymbols, expr_text, parse};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -80,12 +80,13 @@ impl ExperimentPlan {
 
     pub(super) fn remove_fixed(
         &self,
+        symbols: &UnitSymbols,
         witness: &mut BTreeMap<String, String>,
     ) -> Result<(), RunnerError> {
         for (key, fixed) in &self.fixed {
             if let Some(value) = witness.remove(key) {
                 let (expr, diagnostics) =
-                    parse_expr(&SourceFile::new(format!("witness.{key}"), value));
+                    symbols.parse_expr(&SourceFile::new(format!("witness.{key}"), value));
                 if !diagnostics.is_empty() || expr_text(&expr, 0) != *fixed {
                     return Err(RunnerError::Validation(format!(
                         "audit `{}` witness disagrees with fixed parameter `{key}`",

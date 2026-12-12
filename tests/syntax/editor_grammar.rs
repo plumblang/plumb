@@ -1,5 +1,5 @@
-use plumb::domain::units::KNOWN_UNITS;
 use plumb::syntax::lexer::Kw;
+use plumb::syntax::resolve::std_units;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -103,7 +103,8 @@ fn grammar_highlights_every_keyword_and_contextual_word() {
 }
 
 fn assert_known_units<'a>(context: &str, symbols: impl Iterator<Item = &'a str>) {
-    let expected: BTreeSet<_> = KNOWN_UNITS.iter().map(|unit| unit.symbol).collect();
+    let units = std_units();
+    let expected: BTreeSet<_> = units.keys().map(String::as_str).chain(["1"]).collect();
     let found: BTreeSet<_> = symbols.collect();
     let missing: Vec<_> = expected.difference(&found).collect();
     let extra: Vec<_> = found.difference(&expected).collect();

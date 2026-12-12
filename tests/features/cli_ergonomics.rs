@@ -768,3 +768,165 @@ printf '%s\n' 'r_s(zdrag)/Mpc = 146.00'
         fs::remove_file(root.join("plumb.lock")).unwrap();
     }
 }
+
+#[test]
+fn derived_units_in_a_pinned_alternate_library_reach_checks_audits_and_parity() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let std = root.join("std");
+    let work = root.join("work");
+    fs::create_dir(&std).unwrap();
+    fs::create_dir(&work).unwrap();
+    let core = format!(
+        "{}\nunit furlong \"test length\": m = 201.168 m \"example\"\n",
+        include_str!("../../std/core.plumb")
+    );
+    write(&std, "core.plumb", &core);
+    // This module sorts before core. Its scaled column must be visible while constructing the lock.
+    write(
+        &std,
+        "a.plumb",
+        r#"role demo.signal : m
+artifact samples: Axes from "axes.json"
+artifact readings: CSV[1e-2 furlong] from "readings.csv" axes samples layout table
+claim indexed: readings[0]["distance"] == 201.168 m
+  expect conditional_result
+  by exact_rational
+measurement sample : demo.signal = 201.168 +- 1 m {}
+scope review {
+  check signal: sample accept chi2 <= 4
+  open precision "Independent precision measurement"
+}
+"#,
+    );
+    write(
+        &std,
+        "axes.json",
+        &AXES.replace("\"unit\":\"1\"", "\"unit\":\"furlong\""),
+    );
+    write(&std, "readings.csv", "distance\n100\n");
+    ok(root, &["lock", "std"]);
+    ok(root, &["lock", "--check", "std"]);
+    let lock = read_json(&std, "lock.json");
+    assert_eq!(
+        lock["modules"]["std.a"]["artifacts"],
+        serde_json::json!(["axes.json", "readings.csv"])
+    );
+    for path in ["std/core.plumb", "std/a.plumb"] {
+        ok(root, &["check", "--std", "std", path]);
+    }
+    let columns = root.join("columns");
+    fs::create_dir(&columns).unwrap();
+    for path in ["axes.json", "readings.csv"] {
+        fs::copy(std.join(path), columns.join(path)).unwrap();
+    }
+    let source = fs::read_to_string(std.join("a.plumb")).unwrap();
+    write(
+        &columns,
+        "data.plumb",
+        source.split_once("measurement").unwrap().0,
+    );
+    ok(&columns, &["fmt", "--std", "../std", "data.plumb"]);
+    ok(
+        &columns,
+        &["fmt", "--check", "--std", "../std", "data.plumb"],
+    );
+    ok(&columns, &["lock", "--std", "../std"]);
+    ok(&columns, &["lock", "--check", "--std", "../std"]);
+    assert_eq!(
+        read_json(&columns, "plumb.lock")["modules"]["data"]["artifacts"],
+        lock["modules"]["std.a"]["artifacts"]
+    );
+    ok(
+        &columns,
+        &["check", "--locked", "--std", "../std", "data.plumb"],
+    );
+    refuses(root, &["validate", "std"], "embedded");
+    write(
+        &work,
+        "main.plumb",
+        "claim length : 1 furlong == 201.168 m by exact_rational\n",
+    );
+    write(
+        &work,
+        "proposal.plumb",
+        &format!(
+            "import std.a\n{}",
+            PROPOSAL.replace("[2, 2]", "[0, 2] furlong")
+        ),
+    );
+    write(&work, "points.json", r#"{"x":"1 furlong"}"#);
+    ok(&work, &["lock"]);
+    let check = ["check", "--locked", "--std", "../std", "main.plumb"];
+    ok(&work, &[&check[..], &["--out", "first"]].concat());
+    ok(
+        &work,
+        &[&check[..], &["--out", "second", "--no-cache"]].concat(),
+    );
+    let first = read_json(&work, "first/receipt.json");
+    let second = read_json(&work, "second/receipt.json");
+    assert_eq!(first["body"], second["body"]);
+    for pin in [
+        "ir_sha256",
+        "inputs_sha256",
+        "body_sha256",
+        "std_lock_sha256",
+    ] {
+        assert!(first["envelope"][pin].is_string());
+        assert_eq!(first["envelope"][pin], second["envelope"][pin]);
+    }
+    refuses(&work, &["check", "main.plumb"], "unknown unit");
+    for flag in ["--fix", "--witness"] {
+        let run = ok(
+            &work,
+            &[
+                "--json",
+                "audit",
+                "--locked",
+                "--std",
+                "../std",
+                "proposal.plumb",
+                flag,
+                "points.json",
+            ],
+        );
+        let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(
+            report["findings"]["review::signal"]["measures"]["chi2"],
+            "0"
+        );
+    }
+    let run = ok(
+        &work,
+        &[
+            "--json",
+            "parity",
+            "--locked",
+            "--std",
+            "../std",
+            "proposal.plumb",
+            "--theory",
+            "proposal",
+            "--scope",
+            "review",
+            "--points",
+            "points.json",
+        ],
+    );
+    let parity: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(parity["points"][0]["blocks"]["review::signal"]["chi2"], "0");
+    write(&std, "core.plumb", &core.replace("201.168 m", "201.169 m"));
+    refuses(&work, &check, "does not match its lockfile pin");
+    ok(root, &["lock", "std"]);
+    ok(&work, &[&check[..], &["--out", "changed"]].concat());
+    let changed = read_json(&work, "changed/receipt.json");
+    assert_ne!(first["body"]["ir_sha256"], changed["body"]["ir_sha256"]);
+    assert_ne!(
+        first["envelope"]["std_lock_sha256"],
+        changed["envelope"]["std_lock_sha256"]
+    );
+    assert_eq!(
+        changed["body"]["findings"]["length"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+}

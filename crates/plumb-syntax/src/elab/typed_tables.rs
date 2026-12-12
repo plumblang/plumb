@@ -20,7 +20,7 @@ pub(super) fn materialize(
         if !art.is_typed_table() {
             continue;
         }
-        match materialize_one(art, args, artifacts) {
+        match materialize_one(&p.units, art, args, artifacts) {
             Ok(table) => {
                 tables.insert(name.clone(), table);
             }
@@ -34,7 +34,8 @@ pub(super) fn materialize(
     }
     if !tables.is_empty() {
         for observable in p.observables.values() {
-            let Some(ObservableShape::Vector { axes, .. }) = shape_of(&observable.ty) else {
+            let Some(ObservableShape::Vector { axes, .. }) = shape_of(&p.units, &observable.ty)
+            else {
                 continue;
             };
             let axis = match artifacts.get(&axes) {
@@ -85,6 +86,7 @@ pub(super) fn materialize(
 }
 
 fn materialize_one(
+    declared: &Units,
     art: &ResolvedArtifact,
     units: &[TypeArg],
     artifacts: &BTreeMap<String, LoadedArtifact>,
@@ -127,7 +129,7 @@ fn materialize_one(
         if name.trim().is_empty() || columns.contains_key(name) {
             return Err("column names must be nonempty and unique".into());
         }
-        if matches!(type_arg_dim(unit), Dim::Any) {
+        if matches!(type_arg_dim(declared, unit), Dim::Any) {
             return Err(format!(
                 "column `{name}` requires a known unit or Dimensionless"
             ));
@@ -186,7 +188,12 @@ pub(super) fn interpolation_dimensions(
     y: &str,
 ) -> Option<(Dim, Dim)> {
     if let Some(table) = tables.get(name) {
-        let column = |key| table.columns.get(key).map(|(unit, _)| type_arg_dim(unit));
+        let column = |key| {
+            table
+                .columns
+                .get(key)
+                .map(|(unit, _)| type_arg_dim(&program.units, unit))
+        };
         return Some((column(x)?, column(y)?));
     }
     let table = program.tables.get(name)?;

@@ -18,9 +18,9 @@ pub use memo::{
 
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
-    DataConfig, LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date,
-    embedded_std, find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program_in,
-    load_program_in, verify_embedded_std_lock, write_lockfile_atomic,
+    DataConfig, LoadedProgram, LoaderError, Lockfile, STD_LOCK, VerifiedLibrary, embedded_std,
+    find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program_in, load_program_in,
+    lockfile_for, verify_embedded_std_lock,
 };
 use plumb_check::Report;
 use plumb_check::module_cache::ReplaySession;
@@ -495,7 +495,7 @@ fn audit_in(
         .transpose()?;
     let fix_bytes = if let Some(plan) = &experiment {
         if let Some(seed) = &mut witness {
-            plan.remove_fixed(seed)?;
+            plan.remove_fixed(loaded.parses.symbols(), seed)?;
             if seed.is_empty() {
                 witness = None;
             }
@@ -925,15 +925,39 @@ fn resolve_lock_target(
     Ok((dir, lock_name, prefix))
 }
 
+pub fn selected_std_parses(root: Option<&Path>) -> Result<plumb_check::ParseCache, RunnerError> {
+    match root {
+        Some(root) => Ok(load_and_verify_lockfile(root, STD_LOCK)?.parses),
+        None => Ok(plumb_check::ParseCache::default()),
+    }
+}
+
 pub fn lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
-    let (dir, lock_name, prefix) = resolve_lock_target(root)?;
-    let lock = write_lockfile_atomic(&dir, lock_name, prefix)?;
-    Ok((dir.join(lock_name), lock))
+    lock_dir_with_std(root, None, false)
 }
 
 pub fn check_lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
+    lock_dir_with_std(root, None, true)
+}
+
+pub fn lock_dir_with_std(
+    root: &Path,
+    std_root: Option<&Path>,
+    check: bool,
+) -> Result<(PathBuf, Lockfile), RunnerError> {
     let (dir, lock_name, prefix) = resolve_lock_target(root)?;
-    let lock = check_lockfile_up_to_date(&dir, lock_name, prefix)?;
+    if prefix.is_some() && std_root.is_some() {
+        return Err(RunnerError::Validation(
+            "a standard library uses its own core for locking. Omit --std here".into(),
+        ));
+    }
+    let lock = lockfile_for(
+        &dir,
+        lock_name,
+        prefix,
+        check,
+        selected_std_parses(std_root)?,
+    )?;
     Ok((dir.join(lock_name), lock))
 }
 

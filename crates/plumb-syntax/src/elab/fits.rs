@@ -361,7 +361,7 @@ fn check_fit(
             continue;
         };
         if let Ok(role) = typer.p.axis_item_role(axis) {
-            let dim = typer.p.roles[role].dim();
+            let dim = typer.p.roles[role].dim(&typer.p.units);
             for endpoint in [lo, hi] {
                 typer.expect_dim(
                     endpoint,
@@ -391,17 +391,8 @@ fn check_fit(
                     continue;
                 }
             };
-            let dim = plumb_domain::units::fold_unit_text(
-                &row.unit,
-                DimRatVec::ZERO,
-                |sum, sym, power| {
-                    sum.checked_add(
-                        DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(power))?,
-                    )
-                },
-            )
-            .map(Dim::from_vec);
-            if !dim.is_some_and(|d| d.compatible(&typer.p.roles[role].dim())) {
+            let dim = DimRatVec::from_unit_text(&typer.p.units, &row.unit).map(Dim::from_vec);
+            if !dim.is_some_and(|d| d.compatible(&typer.p.roles[role].dim(&typer.p.units))) {
                 typer.diags.push(error(
                     Code::DimensionMismatch,
                     f.model.span,
@@ -425,7 +416,7 @@ fn check_fit(
             .p
             .axis_item_role(item)
             .ok()
-            .map_or(Dim::Any, |k| typer.p.roles[k].dim());
+            .map_or(Dim::Any, |k| typer.p.roles[k].dim(&typer.p.units));
         scope.push(&format!("{binder}[{}]", item.id), Bind::Val(dim));
     }
     for expr in f
@@ -451,7 +442,12 @@ fn check_fit(
     }
     for e in f.emissions() {
         if let Some(role) = typer.p.roles.get(&e.role.dotted()) {
-            typer.expect_dim(&e.expr, &role.dim(), &mut scope, "fit emission");
+            typer.expect_dim(
+                &e.expr,
+                &role.dim(&typer.p.units),
+                &mut scope,
+                "fit emission",
+            );
         }
     }
     for j in &f.judges {

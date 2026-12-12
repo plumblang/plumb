@@ -33,11 +33,19 @@ Workspace modules resolve relative to the workspace root (e.g., `import helpers.
 - Unselected exports remain available as `module.name`, and conflicting wildcard imports report `P0121` until you use a qualified name or a selective import.
 - Importing a module makes its declarations available. Reference upstream checks through `derived from` or `scope ... after` to make their results prerequisites.
 
-## Built-In Units (Closed Table)
+## Standard library units
 
-Plumb accepts the unit symbols in this table. For a prefix absent from the table, write the scale explicitly, such as `1e-12 s` for a picosecond.
+The table below lists the symbols shipped with Plumb. Run `plumb list units` or `plumb doc units` to see their scales and sources. Write unlisted prefixes explicitly, such as `1e-12 s` for a picosecond. Only `std.core` can declare units. A `unit` or `units` declaration in your project gives `P0125`. For a reference scale specific to your model, declare a `convention`.
 
-`std.core` declares every symbol's exact scale and the authority it follows, for example `unit pc = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."`; a `units { ... }` block declares several, one per line. Run `plumb doc units` or `plumb list units` to print each scale and its source, or `plumb doc std.core` to read the declarations. Every scale is an exact rational times a power of pi. Units with the same power of pi, such as `km` and `AU`, convert by an exact rational; a conversion across a factor of pi, such as `m` to `pc` or `deg` to `rad`, needs that factor in the expression for an `exact_rational` check, as in `1 pc * pi == 648000 AU`. Units cannot be declared outside `std.core`: `unit` or `units` there gives `P0125`.
+Read the declarations with `plumb doc std.core`. The coherent base units are `m`, `s`, `kg`, `A`, `K`, `mol`, `arcsec` and `mag`. A derived unit gives its name, its dimension in those base units, an exact scale and an authority. For example, the parsec has dimension `m` even though its definition uses astronomical units.
+
+```plumb
+unit pc "parsec": m = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."
+```
+
+A `units { ... }` block groups declarations. Scales may refer to other units and exact `std.core` conventions in any order. Each scale must reduce to a positive rational times an integer power of `pi` and have the declared dimension. Circular definitions are refused. An explicitly selected library (`--std`) can add derived symbols in its locked `std.core`. It must retain the shipped symbols and their dimensions. If a workspace uses these additional units, pass the same `--std <dir>` to `plumb fmt`, `plumb lock` and `plumb check` so they all read the same unit declarations.
+
+When two units carry the same power of `pi`, such as `km` and `AU`, their conversion factor is rational. For an `exact_rational` check across a factor of `pi`, include that factor in the expression, as in `1 pc * pi == 648000 AU`.
 
 | Dimension | Allowed unit symbols |
 | --- | --- |

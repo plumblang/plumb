@@ -1,9 +1,8 @@
 use crate::loader::embedded_std;
 pub use crate::loader::suggestion;
-use plumb_domain::units::{BASE_UNITS, Dimension, KNOWN_UNITS};
 use plumb_stdlib::EMBEDDED_STD;
 use plumb_syntax::ast::{ItemKind, ScopeEntry};
-use plumb_syntax::ir::ObservableShape;
+use plumb_syntax::ir::{Dim, DimRatVec, ObservableShape};
 use plumb_syntax::parser::{coordinates_text, expr_text, parse, type_text};
 use plumb_syntax::resolve::std_units;
 use plumb_syntax::span::SourceFile;
@@ -32,10 +31,73 @@ pub struct StdScopeEntry {
     pub open: usize,
 }
 
+// Familiar headings for discovery only. Every other dimension prints in full.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dimension {
+    Dimensionless,
+    Length,
+    Time,
+    Mass,
+    Energy,
+    Frequency,
+    Magnitude,
+    Temperature,
+    Angle,
+    Current,
+    Charge,
+    Amount,
+    Force,
+    Power,
+    Pressure,
+    Area,
+    SpectralFluxDensity,
+    ElectricPotential,
+    Resistance,
+    MagneticFluxDensity,
+    #[serde(untagged)]
+    Compound(String),
+}
+
+impl Dimension {
+    pub(crate) fn of(dim: DimRatVec) -> Self {
+        match dim {
+            DimRatVec::ZERO => Self::Dimensionless,
+            DimRatVec::LENGTH => Self::Length,
+            DimRatVec::TIME => Self::Time,
+            DimRatVec::MASS => Self::Mass,
+            DimRatVec::ENERGY => Self::Energy,
+            DimRatVec::FREQUENCY => Self::Frequency,
+            DimRatVec::MAGNITUDE => Self::Magnitude,
+            DimRatVec::TEMPERATURE => Self::Temperature,
+            DimRatVec::ANGLE => Self::Angle,
+            DimRatVec::CURRENT => Self::Current,
+            DimRatVec::CHARGE => Self::Charge,
+            DimRatVec::AMOUNT => Self::Amount,
+            DimRatVec::FORCE => Self::Force,
+            DimRatVec::POWER => Self::Power,
+            DimRatVec::PRESSURE => Self::Pressure,
+            DimRatVec::AREA => Self::Area,
+            DimRatVec::SPECTRAL_FLUX_DENSITY => Self::SpectralFluxDensity,
+            DimRatVec::ELECTRIC_POTENTIAL => Self::ElectricPotential,
+            DimRatVec::RESISTANCE => Self::Resistance,
+            DimRatVec::MAGNETIC_FLUX_DENSITY => Self::MagneticFluxDensity,
+            _ => Self::Compound(plumb_syntax::elab::dim_text(&Dim::from_vec(dim))),
+        }
+    }
+
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Compound(text) => text.clone(),
+            _ => format!("{self:?}"),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct UnitEntry {
-    pub symbol: &'static str,
-    pub name: &'static str,
+    pub symbol: String,
+    pub name: String,
     pub base: bool,
     /// The std.core scale expression; `None` for a base unit and for `1`.
     pub scale: Option<String>,
@@ -44,32 +106,37 @@ pub struct UnitEntry {
 }
 
 pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
-    let declared = std_units();
+    let mut declared: Vec<_> = std_units().into_values().collect();
+    declared.sort_by_key(|unit| unit.span);
     let mut units = BTreeMap::<_, Vec<_>>::new();
-    for unit in KNOWN_UNITS {
-        let declaration = declared.get(unit.symbol);
-        let scale = declaration
-            .and_then(|d| d.scale.as_ref())
-            .map(|e| expr_text(e, 0));
-        let authority = declaration.map(|d| d.authority.clone());
-        let dimension = format!("{:?}", unit.dimension).to_lowercase();
-        let base = BASE_UNITS.contains(&unit.symbol);
+    let unity = UnitEntry {
+        symbol: "1".into(),
+        name: "dimensionless unity".into(),
+        base: false,
+        scale: None,
+        authority: None,
+    };
+    let entries = declared.into_iter().map(|unit| {
+        let entry = UnitEntry {
+            symbol: unit.symbol,
+            name: unit.name,
+            base: unit.scale.is_none(),
+            scale: unit.scale.as_ref().map(|expr| expr_text(expr, 0)),
+            authority: Some(unit.authority),
+        };
+        (Dimension::of(unit.dimension), entry)
+    });
+    for (dimension, entry) in std::iter::once((Dimension::Dimensionless, unity)).chain(entries) {
         let fields = [
-            unit.symbol,
-            unit.name,
-            &dimension,
-            if base { "base unit" } else { "" },
-            scale.as_deref().unwrap_or_default(),
-            authority.as_deref().unwrap_or_default(),
+            entry.symbol.as_str(),
+            entry.name.as_str(),
+            &dimension.label(),
+            if entry.base { "base unit" } else { "" },
+            entry.scale.as_deref().unwrap_or_default(),
+            entry.authority.as_deref().unwrap_or_default(),
         ];
         if contains_filter(filter, &fields) {
-            units.entry(unit.dimension).or_default().push(UnitEntry {
-                symbol: unit.symbol,
-                name: unit.name,
-                base,
-                scale,
-                authority,
-            });
+            units.entry(dimension).or_default().push(entry);
         }
     }
     units
@@ -87,7 +154,7 @@ pub struct StdRoleEntry {
 pub fn render_units(units: &BTreeMap<Dimension, Vec<UnitEntry>>) -> String {
     let mut out = String::new();
     for (dimension, entries) in units {
-        out.push_str(&format!("{dimension:?}\n"));
+        out.push_str(&format!("{}\n", dimension.label()));
         for entry in entries {
             let scale = match &entry.scale {
                 Some(scale) => format!("= {scale}"),

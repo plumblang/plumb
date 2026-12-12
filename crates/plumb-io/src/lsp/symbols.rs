@@ -285,10 +285,18 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         }
         Unit {
             symbol,
+            signature,
             scale,
             authority,
         } => {
             let mut s = ident(symbol, "unit", Kind::Constant).documented(Some(authority));
+            if let Some(signature) = signature {
+                s.signature.push_str(&format!(
+                    " {}: {}",
+                    doc.source.slice(signature.name.span),
+                    doc.source.slice(signature.dimension.span)
+                ));
+            }
             if let Some(scale) = scale {
                 s.signature
                     .push_str(&format!(" = {}", doc.source.slice(scale.span)));

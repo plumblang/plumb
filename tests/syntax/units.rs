@@ -181,3 +181,73 @@ fn canonical_formatter_disambiguates_quantity_power() {
     assert!(reparsed.diagnostics.is_empty());
     assert_eq!(dump(&reparsed.module), dump(&parsed.module));
 }
+
+#[test]
+fn selected_core_disambiguates_only_declared_units_and_round_trips() {
+    use plumb::syntax::parser::UnitSymbols;
+    let core = SourceFile::new(
+        "core.plumb",
+        r#"
+-- unit phantom "not a declaration": m = 1 m "example"
+units {
+  pace "test speed": m/s = 1 furlong/s "example"
+  furlong "test length": m = 201.168 m "example"
+}
+unit lap "test lap": m = 2 * pi * 1 furlong "example"
+"#,
+    );
+    let symbols = UnitSymbols::for_core(Some(&core));
+    let file = SourceFile::new(
+        "entry.plumb",
+        r#"
+def x: Scalar[furlong.distance, pace, 1] = 2 furlong/s
+artifact data: Table[1e-8 furlong, 1/pace] from "raw.json"
+theory demo {
+  length in [1, 2] furlong
+}
+"#,
+    );
+    for source in [&core, &file] {
+        let parsed = symbols.parse(source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let canonical = SourceFile::new("formatted", format(&parsed.module, source));
+        let reparsed = symbols.parse(&canonical);
+        assert!(
+            reparsed.diagnostics.is_empty(),
+            "{:?}",
+            reparsed.diagnostics
+        );
+        assert_eq!(dump(&parsed.module), dump(&reparsed.module));
+    }
+    let parsed = symbols.parse(&file);
+    let ItemKind::Def(def) = &parsed.module.items[0].kind else {
+        panic!()
+    };
+    let Some(Type::Named { args, .. }) = &def.ty else {
+        panic!()
+    };
+    assert!(matches!(&args[0], TypeArg::Name(path) if path.dotted() == "furlong.distance"));
+    assert!(matches!(&args[1], TypeArg::Unit(_)));
+
+    for (text, equivalent) in [
+        ("2furlong", "2 km"),
+        ("2 /furlong", "2 /km"),
+        ("2 1/furlong", "2 1/km"),
+        ("2 / furlong", "2 / km"),
+        ("2 /furlong(x)", "2 /km(x)"),
+        ("2 /furlong.distance", "2 /km.distance"),
+        ("2 furlong^2/s", "2 km^2/s"),
+    ] {
+        let (expr, diagnostics) = symbols.parse_expr(&SourceFile::new("quantity", text));
+        assert!(diagnostics.is_empty(), "{text}: {diagnostics:?}");
+        assert_eq!(
+            dump_expr(&expr),
+            expression(equivalent).replace("km", "furlong")
+        );
+    }
+    assert_eq!(expression("2 /furlong"), "(/ 2 furlong)");
+    let unknown = SourceFile::new("quantity", "1 furlong");
+    assert_eq!(parse_expr(&unknown).1[0].code, Code::UnknownUnit);
+    let phantom = SourceFile::new("quantity", "1 phantom");
+    assert_eq!(symbols.parse_expr(&phantom).1[0].code, Code::UnknownUnit);
+}

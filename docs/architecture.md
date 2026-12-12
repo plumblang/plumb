@@ -21,7 +21,7 @@ Layer 1: Standard Foundation (std.core, written in .plumb)
            exact unit scales with their authorities, CODATA constants (tagged convention or
            measurement), math/physics helpers
 Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
-           parser, resolver, closed unit-symbol grammar and dimensions, unit/role/epistemic
+           parser, resolver, unit declarations and dimensions, unit/role/epistemic
            typechecker, bias algebra, deterministic
            verification kernels (exact rationals, intervals, LDLT, vertex bounds, Lean target lowering),
            dependency/cycle/consistency graph engine + SHA-256 pinned data blobs
@@ -78,7 +78,11 @@ and audit lineage. Noise scales stay distinct from observed values.
 
 ## Units
 
-The unit-symbol grammar is closed and lives in Rust: `plumb_domain::units::KNOWN_UNITS` fixes each symbol's dimension and name, and `BASE_UNITS` names the coherent base units (`m`, `s`, `kg`, `A`, `K`, `mol`, `arcsec`, `mag`). Scales live only in `std/core.plumb`, as `unit`/`units` declarations that each cite an authority; `unit` and `units` are contextual words accepted only in `std.core` (`P0125` elsewhere). `crates/plumb-syntax/src/resolve/units.rs` evaluates each scale exactly as a rational times an integer power of pi in coherent units (angles are coherent in arcseconds, so `rad` and `pc` carry `pi^-1`), checks the declared dimension against the grammar (`P0301`), requires exactly one declaration per symbol other than `1` (`P0125` missing, `P0121` duplicate, `P0124` unknown), rejects non-exact or non-positive scales (`P0125`) and detects cycles through units and conventions (`P0330`). The table lands in `ResolvedProgram.units` and in the canonical IR digest; every evaluator, the Lean lowering and coordinate parsing read scales only from there. A data-artifact element type may prefix a unit with the printed decimal scale of its column (`TypeArg::Scaled`, parsed only inside `Table`/`CSV`/`FITS`/`Matrix` artifact types, `P0112` elsewhere); `plumb_evaluate::num::type_arg_scale` multiplies that decimal into the unit's scale, so every column and matrix read goes through one conversion and the raw file keeps the printed numbers.
+`plumb_syntax::ir::BASE_UNITS` fixes the eight coherent units (`m`, `s`, `kg`, `A`, `K`, `mol`, `arcsec`, `mag`) and their dimensions. Unity is implicit. Each derived unit in `std/core.plumb` declares a symbol, a display name, a dimension in coherent factors, a scale and an authority. The parser bootstraps the vocabulary from the embedded or explicitly selected `std.core`. It uses provisional header tokens only to parse the prelude, then exports actual unit declarations for disambiguating quantities, reciprocal suffixes, boxes and type arguments. The parse cache is scoped to this vocabulary. Workspace declarations have no authority (`P0125`).
+
+`crates/plumb-syntax/src/resolve/units.rs` collects signatures before evaluating scales. Alternate libraries retain every embedded symbol and its dimension. The resolver diagnoses missing, duplicate and unknown declarations (`P0125`, `P0121`, `P0124`), checks scale dimensions against signatures (`P0301`), rejects non-exact or non-positive scales (`P0125`) and detects cycles through units and conventions (`P0330`). Scales are rational multiples of integer powers of pi in coherent units. Resolution uses an explicit dependency stack and refuses intermediate numerators or denominators above 1,048,576 bits before repeated powers can exhaust memory. Both `rad` and `pc` carry `pi^-1`. The canonical IR commits to the resolved names, dimensions, scales and authorities. Elaboration, evaluation, Lean lowering and coordinate parsing read the selected program's units.
+
+A data-artifact element type may prefix a unit with the printed decimal scale of its column (`TypeArg::Scaled`, parsed only inside `Table`/`CSV`/`FITS`/`Matrix` artifact types, `P0112` elsewhere); `plumb_evaluate::num::type_arg_scale` multiplies that decimal into the unit's scale, so every column and matrix read goes through one conversion and the raw file keeps the printed numbers.
 
 ## Receipt & Storage Invariants
 

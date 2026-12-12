@@ -4,9 +4,9 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use plumb_domain::data::rational::MAX_EXP10;
 pub use plumb_domain::data::rational::q_from_str;
 use plumb_syntax::ast::{Decimal, TypeArg, UnitExpr};
-use plumb_syntax::ir::ResolvedUnit;
+pub use plumb_syntax::ir::Units;
 use std::cell::Cell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 
 pub type Q = BigRational;
@@ -290,9 +290,6 @@ impl UnitScale {
         Some(acc)
     }
 }
-
-/// The unit scales std.core declares, keyed by symbol, as resolved for a program.
-pub type Units = BTreeMap<String, ResolvedUnit>;
 
 pub fn unit_symbol_scale(units: &Units, sym: &str) -> Option<UnitScale> {
     if sym == "1" {

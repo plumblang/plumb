@@ -4,7 +4,7 @@ use crate::ast::{
 };
 use crate::span::{Span, Spanned};
 use plumb_domain::data::{csv, fits};
-use plumb_domain::units::lookup_unit;
+use plumb_domain::units::fold_unit_text;
 use plumb_domain::{
     AssumptionKind, ConflictKind, Disposition, ExclusionReason, Finding, Outcome, RefusalReason,
     UnassessedReason, UnresolvedReason,
@@ -236,37 +236,32 @@ impl DimRatVec {
         })
     }
 
-    pub fn from_unit_symbol(sym: &str) -> Option<Self> {
-        use plumb_domain::units::Dimension;
-        let def = lookup_unit(sym)?;
-        Some(match def.dimension {
-            Dimension::Dimensionless => Self::ZERO,
-            Dimension::Length => Self::LENGTH,
-            Dimension::Time => Self::TIME,
-            Dimension::Mass => Self::MASS,
-            Dimension::Energy => Self::ENERGY,
-            Dimension::Frequency => Self::FREQUENCY,
-            Dimension::Magnitude => Self::MAGNITUDE,
-            Dimension::Temperature => Self::TEMPERATURE,
-            Dimension::Angle => Self::ANGLE,
-            Dimension::Current => Self::CURRENT,
-            Dimension::Charge => Self::CHARGE,
-            Dimension::Amount => Self::AMOUNT,
-            Dimension::Force => Self::FORCE,
-            Dimension::Power => Self::POWER,
-            Dimension::Pressure => Self::PRESSURE,
-            Dimension::Area => Self::AREA,
-            Dimension::SpectralFluxDensity => Self::SPECTRAL_FLUX_DENSITY,
-            Dimension::ElectricPotential => Self::ELECTRIC_POTENTIAL,
-            Dimension::Resistance => Self::RESISTANCE,
-            Dimension::MagneticFluxDensity => Self::MAGNETIC_FLUX_DENSITY,
+    pub fn from_unit_symbol(units: &Units, sym: &str) -> Option<Self> {
+        if sym == "1" {
+            return Some(Self::ZERO);
+        }
+        Some(units.get(sym)?.dimension)
+    }
+
+    pub fn from_unit_expr(units: &Units, unit: &UnitExpr) -> Option<Self> {
+        Self::from_factors(unit, |name| Self::from_unit_symbol(units, name))
+    }
+
+    pub fn from_unit_text(units: &Units, text: &str) -> Option<Self> {
+        fold_unit_text(text, Self::ZERO, |sum, sym, power| {
+            sum.checked_add(
+                Self::from_unit_symbol(units, sym)?.checked_scale(Frac::from_int(power))?,
+            )
         })
     }
 
-    pub fn from_unit_expr(unit: &UnitExpr) -> Option<Self> {
+    pub(crate) fn from_factors(
+        unit: &UnitExpr,
+        mut dimension: impl FnMut(&str) -> Option<Self>,
+    ) -> Option<Self> {
         let mut acc = Self::ZERO;
         for (ident, exp) in &unit.factors {
-            let d = Self::from_unit_symbol(&ident.text)?;
+            let d = dimension(&ident.text)?;
             acc = acc.checked_add(d.checked_scale(Frac::from_int(i32::from(*exp)))?)?;
         }
         Some(acc)
@@ -1020,10 +1015,26 @@ impl ResolvedNuisance {
     }
 }
 
+/// Angles are coherent in arcseconds so quarter turns are exact.
+pub const BASE_UNITS: &[(&str, &str, DimRatVec)] = &[
+    ("m", "metre", DimRatVec::LENGTH),
+    ("s", "second", DimRatVec::TIME),
+    ("kg", "kilogram", DimRatVec::MASS),
+    ("A", "ampere", DimRatVec::CURRENT),
+    ("K", "kelvin", DimRatVec::TEMPERATURE),
+    ("mol", "mole", DimRatVec::AMOUNT),
+    ("arcsec", "arcsecond", DimRatVec::ANGLE),
+    ("mag", "astronomical magnitude", DimRatVec::MAGNITUDE),
+];
+
+pub type Units = BTreeMap<String, ResolvedUnit>;
+
 /// A `std.core` unit declaration and its exact scale `exact * pi^pi_pow` in Plumb's coherent units.
 #[derive(Debug, Clone)]
 pub struct ResolvedUnit {
     pub symbol: String,
+    pub name: String,
+    pub dimension: DimRatVec,
     pub scale: Option<Expr>,
     pub authority: String,
     pub exact: num_rational::BigRational,
@@ -1072,15 +1083,15 @@ pub struct ResolvedRole {
 }
 
 impl ResolvedRole {
-    pub fn dim(&self) -> Dim {
-        role_type_dim(&self.ty).unwrap_or(Dim::Any)
+    pub fn dim(&self, units: &Units) -> Dim {
+        role_type_dim(units, &self.ty).unwrap_or(Dim::Any)
     }
 }
 
 /// The dimension of a role type: a unit expression or `Dimensionless`.
-pub fn role_type_dim(ty: &Type) -> Option<Dim> {
+pub fn role_type_dim(units: &Units, ty: &Type) -> Option<Dim> {
     match ty {
-        Type::Unit(unit) => DimRatVec::from_unit_expr(unit).map(Dim::from_vec),
+        Type::Unit(unit) => DimRatVec::from_unit_expr(units, unit).map(Dim::from_vec),
         Type::Named { name, args, .. } if name.text == "Dimensionless" && args.is_empty() => {
             Some(Dim::dimensionless())
         }
@@ -1088,17 +1099,17 @@ pub fn role_type_dim(ty: &Type) -> Option<Dim> {
     }
 }
 
-pub(super) fn unit_dim(unit: &UnitExpr) -> Dim {
-    DimRatVec::from_unit_expr(unit).map_or(Dim::Any, Dim::from_vec)
+pub(super) fn unit_dim(units: &Units, unit: &UnitExpr) -> Dim {
+    DimRatVec::from_unit_expr(units, unit).map_or(Dim::Any, Dim::from_vec)
 }
 
-pub(super) fn type_arg_dim(arg: &TypeArg) -> Dim {
+pub(super) fn type_arg_dim(units: &Units, arg: &TypeArg) -> Dim {
     match arg {
-        TypeArg::Unit(unit) => unit_dim(unit),
+        TypeArg::Unit(unit) => unit_dim(units, unit),
         TypeArg::Scaled(scaled) => scaled
             .unit
             .as_ref()
-            .map_or_else(Dim::dimensionless, unit_dim),
+            .map_or_else(Dim::dimensionless, |unit| unit_dim(units, unit)),
         TypeArg::Name(path) if path.dotted() == "Dimensionless" => Dim::dimensionless(),
         TypeArg::Name(_) => Dim::Any,
     }
@@ -1360,7 +1371,7 @@ pub struct ResolvedProgram {
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
     pub conventions: BTreeMap<String, ResolvedConvention>,
-    pub units: BTreeMap<String, ResolvedUnit>,
+    pub units: Units,
     pub bounded: BTreeMap<String, ResolvedBounded>,
     pub observables: BTreeMap<String, ResolvedObservable>,
     pub theories: BTreeMap<String, ResolvedTheory>,
