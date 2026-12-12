@@ -118,7 +118,7 @@ impl<'a> Statistic<'a> {
         })
     }
 
-    fn table(self, over: &Expr) -> Option<(String, Option<&'a TypedTable>)> {
+    fn table(self, over: &Expr) -> Option<(String, Option<&'a TypedTable>, usize)> {
         let p = &self.program.resolved;
         let table = Table::get(over, p, Some(&self.program.typed_tables))?;
         let name = Table::name(over);
@@ -129,11 +129,16 @@ impl<'a> Statistic<'a> {
                 else {
                     return None;
                 };
-                Some((source.dataset_sha256().into_owned(), Some(table)))
+                Some((
+                    source.dataset_sha256().into_owned(),
+                    Some(table),
+                    table.nrows,
+                ))
             }
-            Table::Inline(_) => Some((
+            Table::Inline(table) => Some((
                 format!("inline:{:?}", plumb_syntax::ir::symbol_id(p, &name)),
                 None,
+                table.rows.len(),
             )),
         }
     }
@@ -144,8 +149,8 @@ impl<'a> Statistic<'a> {
         over: &Expr,
         var: &str,
         scope: &Scope<'a>,
-    ) -> Option<(String, Scope<'a>)> {
-        let (source, table) = self.table(over)?;
+    ) -> Option<(String, usize, Scope<'a>)> {
+        let (source, table, len) = self.table(over)?;
         let mut inner = scope.clone();
         inner.statistic = Some(Self {
             level: self.level + 1,
@@ -158,11 +163,14 @@ impl<'a> Statistic<'a> {
                 table,
             },
         );
-        Some((source, inner))
+        Some((source, len, inner))
     }
 
     pub(super) fn indexed_cell(self, over: &Expr, index: Scalar, column: &str) -> Option<Scalar> {
-        let (source, table) = self.table(over)?;
+        let (source, table, len) = self.table(over)?;
+        if let Some(i) = index.exact() {
+            row_index(&source, Some(&i), len).ok()?;
+        }
         formal_cell(&self.program.resolved.units, table, column, |key| {
             Scalar::call(
                 Function::Opaque(format!("@cell:{source}:{key}")),
@@ -255,15 +263,68 @@ pub(crate) fn same_reduction(program: &ElaboratedProgram, a: &Expr, b: &Expr) ->
     let Some(left) = statistic.expand(a) else {
         return false;
     };
-    let mut reads_cell = false;
-    left.visit(&mut |node| {
-        reads_cell |= matches!(node, Scalar::Variable(name) if name.starts_with("@row:"))
-            || matches!(node, Scalar::Call(Function::Opaque(name), _) if name.starts_with("@cell:"));
+    reads_cell(&left)
+        && statistic.expand(b).is_some_and(|right| {
+            left == right
+                || (reads_cell(&right)
+                    && Ratio::difference(&left, &right).is_some_and(|r| cells_cancel(r.num)))
+        })
+}
+
+fn reads_cell(value: &Scalar) -> bool {
+    let (mut bound, mut indexed) = (false, false);
+    value.visit(&mut |node| {
+        bound |= matches!(node, Scalar::Variable(name) if name.starts_with("@row:"));
+        indexed |=
+            matches!(node, Scalar::Call(Function::Opaque(name), _) if name.starts_with("@cell:"));
     });
-    reads_cell
-        && statistic
-            .expand(b)
-            .is_some_and(|right| identical(&left, &right))
+    // Subtracting every cell from its sum can leave a pure constant.
+    if bound
+        && indexed
+        && let Some(mut poly) = Ratio::normalize(value, true).and_then(Ratio::into_poly)
+    {
+        poly.0.remove(&Monomial::new());
+        return !cells_cancel(poly);
+    }
+    bound || indexed
+}
+
+// A complete column sum can also be spelled out as indexed terms. Work only
+// on the residual terms, so a large table never forces a symbolic unrolling.
+fn cells_cancel(mut residual: Poly) -> bool {
+    let mut columns = Vec::new();
+    residual.0.retain(|term, coefficient| {
+        if term.len() == 1
+            && let Some((Scalar::Call(Function::Opaque(op), args), 1)) = term.first_key_value()
+            && let Some(source) = op.strip_prefix("@sum:")
+            && let [Scalar::Number(len), Scalar::Variable(row)] = args.as_slice()
+            && let Some(column) = row.strip_prefix("@row:0:")
+            && let Some(len) = len.to_usize()
+        {
+            columns.push((
+                format!("@cell:{source}:{column}"),
+                len,
+                -coefficient.clone(),
+            ));
+            return false;
+        }
+        true
+    });
+    for (column, len, expected) in columns {
+        if len == 0 || len > residual.0.len() {
+            return false;
+        }
+        for i in 0..len {
+            let cell = Scalar::call(
+                Function::Opaque(column.clone()),
+                vec![Scalar::int(i as i128)],
+            );
+            if residual.0.remove(&Monomial::from([(cell, 1)])).as_ref() != Some(&expected) {
+                return false;
+            }
+        }
+    }
+    residual.is_zero()
 }
 
 /// A first-order expansion f(c) + f'(c)(x-c) has zero partial derivative
@@ -411,19 +472,13 @@ enum Reduction {
 }
 
 // A sum and a unique lookup are linear in their result, never in the query.
-fn linear_reduction(f: &Function, query: Option<Scalar>, body: Scalar) -> Scalar {
-    let fold = |term| {
-        let args = match &query {
-            Some(predicate) => vec![predicate.clone(), term],
-            None => vec![term],
-        };
-        Scalar::call(f.clone(), args)
-    };
+fn linear_reduction(f: &Function, selector: Scalar, body: Scalar) -> Scalar {
+    let fold = |term| Scalar::call(f.clone(), vec![selector.clone(), term]);
     let Some(mut ratio) = Ratio::normalize(&body, true) else {
         return fold(body);
     };
     // Avoid duplicating predicates or denominators across many terms.
-    if query.is_some() || !ratio.den.is_one() {
+    if matches!(f, Function::Opaque(name) if name.starts_with("@lookup:")) || !ratio.den.is_one() {
         let Some((_, coefficient)) = ratio.num.0.first_key_value() else {
             return fold(body);
         };
@@ -534,17 +589,10 @@ fn deep(s: &Scalar, mode: Reduction, arguments: &mut CallArguments) -> Option<Sc
         }
         Scalar::Call(f @ Function::Opaque(name), args)
             if mode == Reduction::Reading
-                && name.starts_with("@sum:")
-                && let [body] = args.as_slice() =>
+                && (name.starts_with("@sum:") || name.starts_with("@lookup:"))
+                && let [selector, body] = args.as_slice() =>
         {
-            linear_reduction(f, None, simplify(body)?)
-        }
-        Scalar::Call(f @ Function::Opaque(name), args)
-            if mode == Reduction::Reading
-                && name.starts_with("@lookup:")
-                && let [predicate, body] = args.as_slice() =>
-        {
-            linear_reduction(f, Some(simplify(predicate)?), simplify(body)?)
+            linear_reduction(f, simplify(selector)?, simplify(body)?)
         }
         Scalar::Call(f, args) => {
             Scalar::call(f.clone(), args.iter().map(simplify).collect::<Option<_>>()?)

@@ -131,6 +131,30 @@ fn multi_cell_statistics_require_the_same_inputs_and_coefficients() {
 }
 
 #[test]
+fn only_a_complete_unrolling_reproduces_a_column_sum() {
+    let total = r#"sum(r in samples, r["v"])"#;
+    refused(total, r#"mirror[1]["v"] + mirror[0]["v"]"#);
+    refused(
+        r#"samples[0]["z"] + samples[1]["z"]"#,
+        r#"sum(s in mirror, 2 * s["z"]) / 2"#,
+    );
+    scored(total, r#"2 * mirror[0]["v"]"#, "conflict", "64");
+    scored(total, r#"mirror[0]["v"] + other[1]["v"]"#, "conflict", "64");
+    scored(
+        r#"sum(r in samples, r["z"])"#,
+        r#"mirror[0]["z"]"#,
+        "compared",
+        "1",
+    );
+    scored(
+        r#"samples[0]["v"] - samples[0]["v"] + 4"#,
+        r#"sum(s in mirror, s["v"]) - mirror[0]["v"] - mirror[1]["v"] + 4"#,
+        "conflict",
+        "16",
+    );
+}
+
+#[test]
 fn nested_lookups_distinguish_the_enclosing_row_from_the_matched_row() {
     let reading = r#"sum(r in samples, lookup(s in samples where s["z"] == 1, r["v"]))"#;
     refused(

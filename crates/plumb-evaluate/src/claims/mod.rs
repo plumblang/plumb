@@ -833,11 +833,11 @@ impl<'a> Expand<'a> {
         if matches!(op.as_str(), "sum" | "prod")
             && let Some(statistic) = scope.statistic
         {
-            let (source, inner) = statistic.with_row(over, &var.text, scope)?;
+            let (source, len, inner) = statistic.with_row(over, &var.text, scope)?;
             let body = self.expr(body, &inner, depth)?;
             return Some(Scalar::call(
                 Function::Opaque(format!("@{op}:{source}")),
-                vec![body],
+                vec![Scalar::int(len as i128), body],
             ));
         }
         Some(if matches!(op.as_str(), "integral" | "certified_root") {
@@ -957,7 +957,7 @@ impl<'a> Expand<'a> {
         depth: u32,
     ) -> Option<Scalar> {
         if let Some(statistic) = scope.statistic {
-            let (source, inner) = statistic.with_row(source, &var.text, scope)?;
+            let (source, _, inner) = statistic.with_row(source, &var.text, scope)?;
             // Different queries can happen to select the same physical cell.
             return Some(Scalar::call(
                 Function::Opaque(format!("@lookup:{source}")),
