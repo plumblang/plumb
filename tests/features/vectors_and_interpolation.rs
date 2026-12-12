@@ -821,17 +821,23 @@ measurement independent : demo.value = 1 +- 1 {}
 theory model {
   predict demo.value = interp_linear(calibrated_grid, "x", "y", 0)
 }
-compare agreement : independent ~ model
+compare from_grid : independent ~ model
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare agreement : independent ~ conditioned_value
   accept chi2 <= 1
   by gaussian_ldlt
 "#;
     let report = checked(source, &MemoryStore::default());
+    refusal(&report, "from_grid", RefusalReason::UnspecifiedUncertainty);
     class(&report, "agreement", "compared");
-    assert!(
-        report.findings["agreement"]
-            .assumptions
-            .contains("ontology.calibrated")
-    );
+    for check in ["from_grid", "agreement"] {
+        assert!(
+            report.findings[check]
+                .assumptions
+                .contains("ontology.calibrated")
+        );
+    }
     let raw = source
         .replace(
             "inference conditioned_value",
@@ -894,8 +900,10 @@ measurement raw : demo.value as Dimensionless {{
   value clean_value
   noise gaussian(sigma = 1)
 }}
+assumption stat.hold: StatisticalModel "Hold the central ordinate fixed in the sensitivity test."
+def fixed_value = clean_value fixed from raw assuming stat.hold
 theory model {{
-  predict demo.value = clean_value
+  predict demo.value = fixed_value
 }}
 theory conditioned_model {{
   predict demo.value = {interp}(grid, "x", "extra", 0)
@@ -911,6 +919,16 @@ compare with_ontology : observed ~ conditioned_model
         let report = checked(&source, &store);
         class(&report, "clean", "compared");
         class(&report, "with_ontology", "compared");
+        assert!(report.findings["clean"].assumptions.contains("stat.hold"));
+        let stripped = source.replace(
+            "predict demo.value = fixed_value",
+            "predict demo.value = clean_value",
+        );
+        refusal(
+            &checked(&stripped, &store),
+            "clean",
+            RefusalReason::UnspecifiedUncertainty,
+        );
         assert!(
             !report.findings["clean"]
                 .assumptions
