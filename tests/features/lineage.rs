@@ -1,3 +1,5 @@
+mod inputs;
+
 use super::cli;
 use plumb::check::lineage::{ControlRelation, FitRelation, Study};
 use plumb::check::{MemoryStore, audit_with_modules, check_with_modules};
@@ -32,7 +34,11 @@ const STUDY: &str = r#"study sample {
 "#;
 
 fn study() -> Study {
-    let parsed = parse(&SourceFile::new("study.plumb", STUDY));
+    parse_study(STUDY)
+}
+
+fn parse_study(source: &str) -> Study {
+    let parsed = parse(&SourceFile::new("study.plumb", source));
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     Study::resolve(parsed.module.study.as_ref().unwrap()).unwrap()
 }
@@ -335,6 +341,12 @@ fn locked_audit(root: &std::path::Path, scope: &str) -> Receipt {
         "{:?}",
         result.report.diagnostics
     );
+    assert_eq!(
+        result.report.audit_summary.unwrap().status,
+        AuditStatus::Contradicted,
+        "{:?}",
+        result.report.findings
+    );
     result.receipt
 }
 
@@ -427,7 +439,15 @@ fn shared_data_overrides_unknowns_but_an_outside_fit_needs_every_identity() {
     assert_eq!(core.control_relation, ControlRelation::OutsideControl);
     assert_eq!(core.unrelated_to_fit_and_control, Some(true));
 
-    for field in ["origins", "tags", "releases", "objects"] {
+    for field in [
+        "origins",
+        "tags",
+        "definitions",
+        "fits",
+        "tables",
+        "releases",
+        "objects",
+    ] {
         let mut receipt = known.clone();
         let set = |obs: &mut AuditObservation, key: &str| {
             let lineage = &mut obs.lineage;
@@ -437,6 +457,15 @@ fn shared_data_overrides_unknowns_but_an_outside_fit_needs_every_identity() {
                 }
                 "tags" => {
                     lineage.tags.insert(key.into());
+                }
+                "definitions" => {
+                    lineage.definitions.insert(key.into());
+                }
+                "fits" => {
+                    lineage.fits.insert(key.replace('.', "::"));
+                }
+                "tables" => {
+                    lineage.tables.insert(key.into(), None);
                 }
                 "releases" => {
                     lineage.releases.insert(key.into(), None);

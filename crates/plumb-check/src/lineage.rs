@@ -1,7 +1,8 @@
 //! Study annotations are read only after an audit. They introduce no referee symbols.
 mod cores;
+mod inputs;
 
-use plumb_domain::verdict::AuditObservation;
+use inputs::Inputs;
 use plumb_domain::{AuditStatus, Receipt};
 use plumb_stdlib::is_std_module;
 use plumb_syntax::ast::{self, StrLit, StudyEntry};
@@ -184,15 +185,16 @@ impl Study {
     }
 }
 
-struct Core {
+struct Core<'a> {
     symbols: BTreeSet<String>,
     families: Families,
     qualified: bool,
+    inputs: Inputs<'a>,
 }
 
 #[derive(Default)]
-struct Control {
-    cores: Vec<Core>,
+struct Control<'a> {
+    cores: Vec<Core<'a>>,
     complete: bool,
 }
 
@@ -224,47 +226,23 @@ impl Symbols {
 }
 
 impl Study {
-    fn identify(&self, cores: cores::Cores<'_>, names: Symbols) -> Vec<Core> {
+    fn identify<'a>(&self, cores: cores::Cores<'a>, names: Symbols) -> Vec<Core<'a>> {
         cores
             .into_iter()
             .map(|(mut symbols, members)| {
                 symbols.retain(|id| names.includes(id));
                 let mut families = Families::new();
+                let mut inputs = Inputs::default();
                 let mut qualified = true;
-                for AuditObservation {
-                    symbol, lineage, ..
-                } in members
-                {
-                    if !names.includes(symbol) {
-                        qualified = false;
-                        continue;
-                    }
-                    let mut known = self.reviewed.contains(symbol);
-                    let mut datasets = Families::new();
-                    if let Some(ids) = self.identities.get(symbol) {
-                        datasets.extend(ids.iter().cloned());
-                    }
-                    for id in lineage
-                        .origins
-                        .iter()
-                        .chain(&lineage.tags)
-                        .chain(lineage.releases.keys())
-                        .chain(lineage.objects.keys())
-                    {
-                        if let Some(ids) = self.identities.get(id) {
-                            datasets.extend(ids.iter().cloned());
-                        } else {
-                            known = false;
-                        }
-                    }
+                for member in members {
                     // Positive overlaps survive an unreviewed member. Disjointness does not.
-                    qualified &= known && !datasets.is_empty();
-                    families.extend(datasets);
+                    qualified &= inputs.identify(self, names, member, &mut families);
                 }
                 Core {
                     symbols,
                     families,
                     qualified,
+                    inputs,
                 }
             })
             .collect()
@@ -335,8 +313,8 @@ impl Study {
     }
 }
 
-impl Core {
-    fn classify(self, fit: Option<&PublishedFit>, control: &Control) -> ConflictLineage {
+impl Core<'_> {
+    fn classify(self, fit: Option<&PublishedFit>, control: &Control<'_>) -> ConflictLineage {
         let shared_families: Families = fit.map_or_else(Families::new, |fit| {
             self.families.intersection(&fit.datasets).cloned().collect()
         });
@@ -352,9 +330,10 @@ impl Core {
         let controls = &control.cores;
         let control_relation = if controls.iter().any(|c| self.symbols.is_subset(&c.symbols)) {
             ControlRelation::ControlTension
-        } else if controls.iter().any(|c| {
-            !self.symbols.is_disjoint(&c.symbols) || !self.families.is_disjoint(&c.families)
-        }) {
+        } else if controls
+            .iter()
+            .any(|c| self.inputs.overlaps(&c.inputs) || !self.families.is_disjoint(&c.families))
+        {
             ControlRelation::SharesControlData
         } else if self.qualified && control.complete && controls.iter().all(|c| c.qualified) {
             ControlRelation::OutsideControl

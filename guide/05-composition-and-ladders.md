@@ -456,11 +456,25 @@ plumb lineage study.plumb --receipt trial/receipt.json \
   --control baseline/receipt.json --fit published --json
 ```
 
-Use the canonical observation symbol after `reviewed`. Plumb checks the
-symbol and its origins, tags, release keys and object catalogue keys.
-An empty list recognizes an identity without assigning a family. A shared
-family establishes overlap. An outside result requires a reviewed symbol,
-all input keys recognized and at least one family for **each** core member.
+Use the canonical observation symbol after `reviewed`. Map its data sources
+with `identity`, including origins, empirical definitions, lineage tags,
+fits, inline tables, releases and object catalogues. For example, if
+`lab.anchor` supplies the measured value, its mapping above identifies
+the calibration family even when the observation has a different name.
+Write a receipt fit `lab::reduction` as `lab.reduction` in the study.
+An empty list recognizes a key without assigning a family. An outside
+result requires a reviewed observation, all named sources recognized
+and at least one family for **each** core member. Review raw data files
+and literal values as part of the observation that uses them.
+
+Plumb checks for shared data even when a family mapping is missing.
+It matches an external table by content digest and an inline table by
+its defining symbol. Two selections share an input if they intersect
+in a table column, release row or catalogue object. An entire source
+includes all its selections. Different columns alone give no evidence
+of reuse. A shared family can still identify overlap between reductions.
+Equal numbers, common conventions, prediction inputs and selection rules
+alone do not establish shared measurements.
 
 Use a control with the same standard library lock. Different scopes can
 share standard observations. To compare local names across scopes, run
@@ -468,19 +482,21 @@ both audits against the same locked workspace. Two unlocked receipts can
 share local names only when their input digests match. A local name in
 another workspace cannot establish overlap or disjointness.
 
-A core contained in one control core is a `control_tension`. Any other
-common observation or family gives `shares_control_data`. An outside
-result needs a fully covered control
-with at least one conflict core. Every control conflict must be localized
-and every core resolved and reviewed. A single observation can localize
-its own block. A truncated search retains known overlaps and leaves other
-control relations `unknown`, as does a missing control.
+A core contained in one control core is a `control_tension`. Other shared
+inputs or families give `shares_control_data`. An outside result needs a
+fully covered control with at least one conflict core. Every control
+conflict must be localized and every core resolved and reviewed. A single
+observation can localize its own block. A truncated search retains known
+overlaps and leaves other control relations `unknown`. Without a control
+the relation is `unknown`.
 
 For a named audit, `lineage` reads the published fit directly
 from the experiment in the receipt. An explicit `--fit` must agree with
 that declaration. For an unnamed audit, omit `--fit` for an unpublished point.
 
 Only a core outside both gets `unrelated_to_fit_and_control: true`.
-An undecided result is `null`. Plumb records the citation without fetching
-it. These annotations grant no premises, never change the audit verdict
-and never attribute a joint conflict to each member.
+This describes the reviewed input inventory and the control's conflict
+cores. It cannot establish statistical independence. An undecided result
+is `null`. Plumb records the citation without fetching it. These annotations
+grant no premises, never change the audit verdict and never attribute a
+joint conflict to each member.
