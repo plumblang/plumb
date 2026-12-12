@@ -2697,6 +2697,18 @@ scope other { check extra }
                     .empirical,
                 EmpiricalResult::Agreement
             );
+            for range in ["[0,6]", "[0,8]", "[6,6]"] {
+                let pinned = variant
+                    .replace("[-10,10]", range)
+                    .replace("~ control accept", "~ control at z = 6 accept");
+                assert_eq!(
+                    run_on_slice(&pinned, None, None)
+                        .audit_summary
+                        .unwrap()
+                        .empirical,
+                    EmpiricalResult::Agreement
+                );
+            }
             for range in ["[0,1]", "[0,0]"] {
                 let pinned = variant
                     .replace("[-10,10]", range)

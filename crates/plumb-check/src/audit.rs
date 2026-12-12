@@ -1336,10 +1336,11 @@ impl Audit<'_> {
     // assumes the candidate's box, fixed coordinates and restrictions.
     fn control_restricts_domain(
         &self,
-        p: &ResolvedProgram,
+        program: &ElaboratedProgram,
         id: &str,
         inputs: &CheckInputs,
     ) -> bool {
+        let p = &program.resolved;
         if self.mode != AuditMode::Search
             || p.audit_comparisons.is_empty()
             || p.audit_comparisons.contains(id)
@@ -1364,9 +1365,24 @@ impl Audit<'_> {
             self.fixed.is_some_and(|fixed| fixed.contains_key(name))
                 || restrictions.iter().any(|group| group.contains(name))
                 || at_bindings(compare).any(|binding| {
-                    control.params.iter().any(|other| {
+                    if !control.params.iter().any(|other| {
                         other.name.span == span && other.name.text == binding.name.text
-                    })
+                    }) {
+                        return false;
+                    }
+                    // A standalone point may lie outside its inherited box. If the
+                    // candidate leaves this coordinate free, a certified interior
+                    // or boundary point supplies a feasible value for it.
+                    let BindingValue::Exact(point) = &binding.value else {
+                        return true;
+                    };
+                    param.bounds.is_none()
+                        || plumb_evaluate::consistency::check_parameter_bounds(
+                            program,
+                            self.theory,
+                            &BTreeMap::from([(name.to_owned(), point.clone())]),
+                        )
+                        .is_err()
                 })
         })
     }
@@ -2016,7 +2032,7 @@ impl Audit<'_> {
                 let finding = &findings[&id];
                 if !is_block(&entry.node, &id) {
                     let coupled = named_inputs.get(&id).is_some_and(|inputs| {
-                        self.control_restricts_domain(p, &id, inputs)
+                        self.control_restricts_domain(program, &id, inputs)
                             || inputs.overlaps(program, &block_inputs)
                             || named_inputs.iter().any(|(other_id, other)| {
                                 other_id != &id && inputs.overlaps(program, other)
