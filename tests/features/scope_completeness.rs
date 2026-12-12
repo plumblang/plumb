@@ -301,10 +301,10 @@ scope frozen {{
 }}
 "#,
     );
-    for (prediction, outcome, gate) in [
-        ("0", "compared", "conflict"),
-        ("3", "systematics_limited", "conflict"),
-        ("5", "conflict", "unresolved"),
+    for (prediction, outcome) in [
+        ("0", "compared"),
+        ("3", "systematics_limited"),
+        ("5", "conflict"),
     ] {
         let library = library.replace("predict r = 0", &format!("predict r = {prediction}"));
         let report = run(&library, THEORY);
@@ -312,16 +312,109 @@ scope frozen {{
         let control = &report.findings["control_check"];
         assert_eq!(control.disposition.class_key(), outcome);
         let tension = &report.findings["frozen::q_dmap"];
-        assert_eq!(tension.disposition.class_key(), gate);
-        if gate == "conflict" {
-            for id in ["frozen::global_joint", "frozen::q_dmap"] {
-                assert!(report.findings[id].assumptions.contains("stat.control"));
-            }
+        assert_eq!(tension.disposition.class_key(), "conflict");
+        assert_eq!(
+            report.audit_summary.as_ref().unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+        for id in ["frozen::global_joint", "frozen::q_dmap"] {
             assert_eq!(
-                bounds(&report, "frozen::q_dmap", "q_dmap"),
-                plumb::evaluate::num::Interval::point(q_from_str("1/2").unwrap())
+                report.findings[id].assumptions.contains("stat.control"),
+                outcome != "conflict"
             );
         }
+        assert_eq!(
+            bounds(&report, "frozen::q_dmap", "q_dmap"),
+            plumb::evaluate::num::Interval::point(q_from_str("1/2").unwrap())
+        );
+    }
+}
+
+#[test]
+fn q_dmap_distinguishes_an_independent_gap_from_an_incomplete_likelihood() {
+    let study = r#"
+role r
+role s
+role t
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+measurement c: t = 0 +- 1
+theory control { predict r = 5 }
+compare extra: c ~ control accept chi2 <= 1 by consistency_graph
+assumption stat.published: StatisticalModel
+inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
+scope frozen {
+  check left: a accept chi2 <= 100
+  check right: b accept chi2 <= 100
+  accept q_dmap <= 10
+  GAP
+}
+"#;
+    let model =
+        "theory proposal { x in [-10,10] z in [0,4] predict r = x predict s = x predict t = z }";
+    for gap in ["check endpoint: endpt by exclusion_contour", "check extra"] {
+        for (aux, local) in [
+            (String::new(), gap.to_owned()),
+            (
+                format!("scope aux {{ {gap} }}"),
+                "share witness with aux".to_owned(),
+            ),
+        ] {
+            let library = format!("{}\n{aux}", study.replace("GAP", &local));
+            let result = run(&library, model);
+            assert_eq!(status(&result), AuditStatus::Contradicted);
+            assert_eq!(bounds(&result, "frozen::q_dmap", "q_dmap").lo, q_int(18));
+            let summary = result.audit_summary.as_ref().unwrap();
+            assert_eq!(summary.empirical, EmpiricalResult::Conflict);
+            assert!(summary.tested_domain.witness_obligation.is_none());
+            let pass = run(&library.replace("q_dmap <= 10", "q_dmap <= 18"), model);
+            assert_ne!(
+                pass.audit_summary.unwrap().empirical,
+                EmpiricalResult::Agreement
+            );
+        }
+    }
+    for (gap, prediction) in [
+        (
+            "check endpoint: endpt by exclusion_contour",
+            "predict t = x",
+        ),
+        ("check missing: c accept chi2 <= 100", ""),
+    ] {
+        let report = run(
+            &study.replace("GAP", gap),
+            &model.replace("predict t = z", prediction),
+        );
+        let q = &report.findings["frozen::q_dmap"];
+        assert_eq!(q.disposition.class_key(), "unresolved");
+        assert!(!q.measures.contains_key("q_dmap"));
+    }
+}
+
+#[test]
+fn named_contours_covering_the_entire_domain_allow_the_joint_witness() {
+    let study = r#"
+role r
+role t
+measurement a: r = 0 +- 1
+assumption stat.published: StatisticalModel
+inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
+theory model { x in [-10,10] predict r = x predict t = x / 20 + 2 }
+compare epi: endpt ~ model by exclusion_contour
+scope frozen {
+  check left: a accept chi2 <= 1
+  check EP
+}
+"#;
+    for endpoint in ["endpoint: endpt by exclusion_contour", "epi"] {
+        let result = audit(&study.replace("EP", endpoint), "", "model");
+        let summary = result.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert!(summary.tested_domain.whole_box.contains_key("x"));
+        assert_eq!(
+            summary.tested_domain.witness_obligation.as_deref(),
+            Some("frozen::left")
+        );
     }
 }
 

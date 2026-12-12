@@ -1797,6 +1797,19 @@ impl Audit<'_> {
         }
         let mut excluded = Vec::new();
         let scopes = p.scope_closure(self.scope);
+        // A selected contour tests the audited domain, whether it is named
+        // or inline. A pass applies at every point of the joint search.
+        let is_block = |entry: &ScopeEntry, id: &str| {
+            matches!(entry, ScopeEntry::AuditBlock { .. })
+                || (p.audit_comparisons.contains(id)
+                    && p.compares[id].method.name.text == "exclusion_contour")
+        };
+        let add_inputs = |inputs: &mut CheckInputs, compare: &ResolvedCompare| {
+            inputs.use_theory(self, program, compare, memo);
+            for path in &compare.observed {
+                inputs.observe(program, path);
+            }
+        };
         let mut blocks = Vec::new();
         let mut named_inputs = BTreeMap::new();
         for &name in &scopes {
@@ -1805,14 +1818,16 @@ impl Audit<'_> {
                 let Some(id) = scope.obligation_id(&entry.node) else {
                     continue;
                 };
-                if matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
-                    blocks.push(block(p, routed, &id));
+                if is_block(&entry.node, &id) {
+                    let cmp = block(p, routed, &id);
+                    if cmp.method.name.text != "exclusion_contour"
+                        || findings[&id].disposition.class_key() != "compared"
+                    {
+                        blocks.push(cmp);
+                    }
                 } else if let Some(compare) = p.compares.get(&id) {
                     let inputs: &mut CheckInputs = named_inputs.entry(id).or_default();
-                    inputs.use_theory(self, program, compare, memo);
-                    for path in &compare.observed {
-                        inputs.observe(program, path);
-                    }
+                    add_inputs(inputs, compare);
                     visit_names(&compare.model, &mut |path| {
                         if p.observables.contains_key(&path.dotted())
                             || p.fit_target(&path.dotted()).is_some()
@@ -1832,10 +1847,7 @@ impl Audit<'_> {
         let mut block_inputs = CheckInputs::default();
         if !named_inputs.is_empty() {
             for compare in blocks {
-                block_inputs.use_theory(self, program, compare, memo);
-                for path in &compare.observed {
-                    block_inputs.observe(program, path);
-                }
+                add_inputs(&mut block_inputs, compare);
             }
         }
         let mut shared = Vec::new();
@@ -1849,6 +1861,27 @@ impl Audit<'_> {
             let mut scope_premises = AssumptionLedger::default();
             let mut partition_complete = true;
             let mut other_obligations_complete = true;
+            let likelihood = std::cell::OnceCell::new();
+            let affects_score = |extra: &CheckInputs| {
+                scope.q_dmap_limit().is_some()
+                    && extra.overlaps(
+                        program,
+                        likelihood.get_or_init(|| {
+                            let mut inputs = CheckInputs::default();
+                            for item in &scope.entries {
+                                if matches!(item.node, ScopeEntry::AuditBlock { .. })
+                                    && let Some(key) = scope.obligation_id(&item.node)
+                                {
+                                    let cmp = block(p, routed, &key);
+                                    if cmp.method.name.text != "exclusion_contour" {
+                                        add_inputs(&mut inputs, cmp);
+                                    }
+                                }
+                            }
+                            inputs
+                        }),
+                    )
+            };
             let mut has_route = false;
             let mut coupled_check = false;
             for entry in &scope.entries {
@@ -1856,7 +1889,7 @@ impl Audit<'_> {
                     continue;
                 };
                 let finding = &findings[&id];
-                if !matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
+                if !is_block(&entry.node, &id) {
                     let coupled = named_inputs.get(&id).is_some_and(|inputs| {
                         inputs.overlaps(program, &block_inputs)
                             || named_inputs.iter().any(|(other_id, other)| {
@@ -1873,12 +1906,14 @@ impl Audit<'_> {
                         } => !coupled && named_inputs.contains_key(&id),
                         _ => false,
                     };
-                    // A missing proof or an open phenomenon is a coverage gap.
-                    // It affects the partition only if a likelihood depends on it.
-                    if named_inputs.contains_key(&id) {
-                        partition_complete &= certified;
-                    } else {
-                        other_obligations_complete &= certified;
+                    // An independent control gates the whole audit. Its failure
+                    // cannot change the minima of the candidate likelihoods.
+                    other_obligations_complete &= certified;
+                    if !certified
+                        && (p.audit_comparisons.contains(&id)
+                            || named_inputs.get(&id).is_some_and(affects_score))
+                    {
+                        partition_complete = false;
                     }
                     if certified {
                         scope_premises.extend_from(&finding.assumptions);
@@ -1891,7 +1926,12 @@ impl Audit<'_> {
                 if cmp.method.name.text == "exclusion_contour" {
                     // Only a pass encloses the whole admitted box.
                     let certified = finding.disposition.class_key() == "compared";
-                    partition_complete &= certified;
+                    other_obligations_complete &= certified;
+                    if !certified && partition_complete && scope.q_dmap_limit().is_some() {
+                        let mut endpoint = CheckInputs::default();
+                        add_inputs(&mut endpoint, cmp);
+                        partition_complete &= !affects_score(&endpoint);
+                    }
                     if certified {
                         scope_premises.extend_from(&finding.assumptions);
                     }

@@ -416,8 +416,9 @@ Plumb evaluates `accept q_dmap <= T` in search mode. A declared `q_dmap` cut has
 
 The likelihood blocks must form a complete independent partition. A missing
 block or a failed prerequisite of one of those blocks leaves the cut
-unresolved. An unrelated open question or an inconclusive mathematical
-claim remains visible alongside a certified conflict. For instance, two
+unresolved. An independent control or published interval can prevent
+agreement without changing the certified minima. Its own result remains
+visible alongside the result of the cut. For instance, two
 independent readings of 0 and 6 with unit errors give a minimum joint χ²
 of 18 at a common value of 3. Their separate minima are zero, so a
 `q_dmap` cut of 10 fails even if another question remains open.
