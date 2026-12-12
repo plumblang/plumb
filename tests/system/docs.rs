@@ -64,3 +64,56 @@ fn csv_quickstart_runs_without_a_lockfile() {
     assert_eq!(report["expectations"]["agreement"], true, "{report}");
     assert!(!project.path().join("plumb.lock").exists());
 }
+
+#[test]
+fn the_guide_joint_fit_verifies_a_single_point_and_detects_a_changed_cut() {
+    let section = include_str!("../../guide/06-verdicts-and-receipts.md")
+        .split_once("### Try a joint fit with a single possible answer\n")
+        .unwrap()
+        .1;
+    let mut examples = section.split("```plumb\n").skip(1);
+    let mut next = || examples.next().unwrap().split_once("\n```").unwrap().0;
+    let referee = next();
+    let project = tempfile::tempdir().unwrap();
+    let library = project.path().join("referee.plumb");
+    fs::write(&library, referee).unwrap();
+    fs::write(project.path().join("test.plumb"), next()).unwrap();
+    let run = |cmd: &str, expected| {
+        let out = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(project.path())
+            .env("PLUMB_OFFLINE", "1")
+            .args(cmd.split_ascii_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{cmd}: {out:?}");
+        out.stdout
+    };
+    let report = |cmd: &str| -> serde_json::Value {
+        serde_json::from_slice(&run(&format!("{cmd} --json"), 0)).unwrap()
+    };
+    let audit = "audit test.plumb --theory common_value --scope both --locked";
+    run("lock .", 0);
+    let record = report(&format!("{audit} --out results"));
+    let joint = &record["body"]["findings"]["both::global_joint"];
+    assert_eq!(joint["measures"]["witness.x"], "1");
+    assert_eq!(joint["measures"]["chi2"], "2");
+    let why = report("why results/receipt.json --obligation both::global_joint");
+    assert_eq!(why["finding"], *joint);
+    assert_eq!(
+        report("replay results --target test.plumb")["status"],
+        "reproduced"
+    );
+    fs::write(
+        &library,
+        referee.replace("b accept chi2 <=", "b accept chi2 <"),
+    )
+    .unwrap();
+    run(audit, 2);
+    run("lock .", 0);
+    let strict = report(&format!("{audit} --out strict"));
+    assert_eq!(strict["body"]["audit_summary"]["empirical"], "conflict");
+    assert_eq!(
+        strict["body"]["findings"]["both::global_joint"]["measures"]["conflict_cores"],
+        "a,b"
+    );
+}

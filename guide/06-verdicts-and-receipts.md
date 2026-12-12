@@ -265,6 +265,14 @@ obligation IDs to a certified direction, also recorded in the finding's
 that vary along any certified null direction of a fit.
 `unbounded_systematics` names the active unbounded shifts. Empty lists provide no general proof of identifiability.
 
+A parameter can occur in an equation without giving a prediction any
+freedom. For example, `param x in [0,8] where (x - 6)^2 == 0` admits only
+`x = 6`. The predictions `x - 6` and `x` are both constant on that domain.
+A search starting at `x = 6` without the constraint still has the full
+interval to explore. Check `tested_domain.constraints` and `profiled` to
+distinguish the two cases. If the checker cannot establish how a parameter
+affects a prediction, the surplus assessment can remain inconclusive.
+
 ### What the baseline can establish
 
 After empirical agreement, Plumb checks which observations read each
@@ -429,6 +437,15 @@ If the audited scope links other scopes through `share witness with`, the
 receipt includes their findings and a combined `shared_witness` finding.
 Its measures identify the linked scopes (`joint.scopes`), Gaussian blocks
 (`joint.blocks`) and evaluated published contours (`joint.endpoints`).
+A named `consistency_graph` comparison against the selected theory can join
+an inline Gaussian check in this search. Each check keeps its own cut.
+For example, measurements of 0 and 2, each with a standard deviation of 1
+and a cut of χ² ≤ 1, admit exactly one shared prediction of 1. Their
+individual best fits of 0 and 2 would give the wrong answer if treated as
+a common assignment. A named check with its own prediction bridge or
+observation-specific scalar bindings may require a separate check. Plumb
+withholds agreement when it cannot certify the coupling.
+
 An observation checked in more than one block enters the joint likelihood
 once. Every declared cut still applies. If all observation checks are
 published contours that enclose the prediction over the entire admitted
@@ -448,6 +465,63 @@ exists. The joint finding records `joint.disjoint_parameter` and
 `joint.disjoint_checks`. The two findings give the bounds and units.
 Overlapping ranges alone leave the question open. A published interval
 contributes no Gaussian likelihood or variance.
+
+### Try a joint fit with a single possible answer
+
+Use an empty directory for this example. Put the reviewed measurements,
+reference theory and checks in `referee.plumb`. Each measurement has a
+standard deviation of 1. The checks require the same prediction `x` to
+come within one standard deviation of each measurement.
+
+<!-- plumb:check -->
+```plumb
+role first
+
+role second
+
+measurement a: first = 0 +- 1
+
+measurement b: second = 2 +- 1
+
+theory common_value {
+  param x in [0, 3]
+  predict first = x
+  predict second = x
+}
+
+compare left: a ~ common_value
+  accept chi2 <= 1
+  by consistency_graph
+
+scope both {
+  check left
+  check right: b accept chi2 <= 1
+}
+```
+
+Save the following import in `test.plumb`.
+
+```plumb
+import referee (common_value)
+```
+
+Lock the two files, run the audit and inspect the shared assignment.
+
+```sh
+plumb lock .
+plumb audit test.plumb --theory common_value --scope both --locked --out results
+plumb why results/receipt.json --obligation both::global_joint
+plumb replay results --target test.plumb
+```
+
+The left check admits `0 ≤ x ≤ 1`. The right check admits `1 ≤ x ≤ 3`.
+Their intersection is the single point `x = 1`, where both checks have
+χ² = 1. The joint χ² is 2. Each cut applies to its own term.
+
+Now change the right cut to `chi2 < 1`. The old lock detects the edit.
+After reviewing the change, run `plumb lock .` again and repeat the audit
+with `--out strict`. Each check can still pass separately. Their only
+common point has been excluded, so the joint finding reports a conflict.
 
 ### Tier routing with `supersedes`
 
