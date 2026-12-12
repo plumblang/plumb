@@ -1965,7 +1965,7 @@ impl Audit<'_> {
             .filter(|id| {
                 p.audit_comparisons.contains(*id)
                     && self.search_block(p, &p.compares[*id])
-                    && jointly_eligible(&findings[*id])
+                    && can_test_joint_exclusion(&findings[*id])
             })
             .map(String::as_str)
             .collect();
@@ -2155,24 +2155,10 @@ impl Audit<'_> {
                     } else {
                         partition_complete = false;
                     }
-                    let eligible = jointly_eligible(finding);
-                    // A shared shift with no finite bound can still be excluded by
-                    // incompatible blocks. It cannot certify a complete assignment.
-                    if (eligible
-                        || matches!(
-                            &finding.disposition,
-                            Disposition::Evaluated {
-                                outcome: Outcome::NonIdentifiable {
-                                    direction: plumb_domain::Degeneracy::UnboundedSystematics(_),
-                                    ..
-                                },
-                            }
-                        ))
-                        && shared_ids.insert(&cmp.name)
-                    {
+                    if can_test_joint_exclusion(finding) && shared_ids.insert(&cmp.name) {
                         shared.push(cmp);
                     }
-                    incomplete_shared |= !eligible;
+                    incomplete_shared |= !jointly_eligible(finding);
                 }
             }
             shared_premises.extend_from(&scope_premises);
@@ -2318,6 +2304,21 @@ impl Audit<'_> {
         excluded.retain(|id| seen.insert(id.clone()));
         excluded
     }
+}
+
+// A shift with no finite bound can still be excluded by incompatible
+// blocks. Its independent fit cannot certify a complete assignment.
+fn can_test_joint_exclusion(finding: &Finding) -> bool {
+    jointly_eligible(finding)
+        || matches!(
+            &finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::NonIdentifiable {
+                    direction: plumb_domain::Degeneracy::UnboundedSystematics(_),
+                    ..
+                },
+            }
+        )
 }
 
 pub(super) fn jointly_eligible(finding: &Finding) -> bool {

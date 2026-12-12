@@ -315,3 +315,56 @@ fn a_warm_audit_distinguishes_a_search_seed_from_a_fixed_coordinate() {
         }
     }
 }
+
+#[test]
+fn shared_unbounded_shifts_can_exclude_named_checks_but_never_supply_a_point() {
+    let study = r#"
+role first
+role second
+bounded drift: abs(delta) <= inf
+measurement a: first = 10 +- 1 { shared drift along 1 }
+measurement b: second = -10 +- 1 { shared drift along 1 }
+theory model { predict first = 0 predict second = 0 }
+compare near: a ~ model accept chi2 <= 1 by consistency_graph
+compare far: b ~ model accept chi2 <= 1 by consistency_graph
+scope frozen { LEFT
+ RIGHT }
+"#;
+    for left in ["check near", "check left: a accept chi2 <= 1"] {
+        for right in ["check far", "check right: b accept chi2 <= 1"] {
+            for linked in [false, true] {
+                let (join, gate) = if linked {
+                    (
+                        "share witness with companion } scope companion { ",
+                        "frozen::shared_witness",
+                    )
+                } else {
+                    ("", "frozen::global_joint")
+                };
+                let source = study
+                    .replace("LEFT", left)
+                    .replace("RIGHT", &format!("{join}{right}"));
+                let bad = run(&source);
+                let joint = &bad.findings[gate];
+                assert_eq!(
+                    bad.audit_summary.unwrap().empirical,
+                    EmpiricalResult::Conflict
+                );
+                let bounds = joint.measures["chi2_min"].as_interval().unwrap();
+                assert_eq!((&bounds.lo[..], &bounds.hi[..]), ("200", "200"));
+                for compatible in [
+                    source.replace("-10 +- 1", "10 +- 1"),
+                    source.replace(
+                        "-10 +- 1 { shared drift along 1",
+                        "-10 +- 1 { shared drift along -1",
+                    ),
+                ] {
+                    let unresolved = run(&compatible);
+                    let summary = unresolved.audit_summary.unwrap();
+                    assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+                    assert!(summary.tested_domain.witness_obligation.is_none());
+                }
+            }
+        }
+    }
+}
