@@ -812,7 +812,10 @@ impl<'a> SelectedComparisons<'a> {
     }
 }
 
-pub(super) fn scope_baseline<'p>(p: &'p ResolvedProgram, scope: &ResolvedScope) -> Option<&'p ResolvedTheory> {
+pub(super) fn scope_baseline<'p>(
+    p: &'p ResolvedProgram,
+    scope: &ResolvedScope,
+) -> Option<&'p ResolvedTheory> {
     scope.entries.iter().find_map(|entry| match &entry.node {
         ScopeEntry::Policy(ScopePolicy::Baseline(name)) => p.theories.get(&name.dotted()),
         _ => None,
