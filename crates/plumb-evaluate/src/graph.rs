@@ -1678,22 +1678,24 @@ fn varies(expr: &Expr, parameters: &BTreeSet<&str>) -> bool {
 }
 
 // A transparent alias inherits its target. A dummy argument does not make a reading a transformation.
-fn fixed_value(def: &Def) -> bool {
+fn fixed_value(p: &ResolvedProgram, owner: Option<&ResolvedTheory>, def: &Def) -> bool {
     if def.params.is_empty() {
         return !matches!(def.body.kind, ExprKind::Name(_));
     }
     !varies(
         &def.body,
         &def.params.iter().map(|p| p.name.text.as_str()).collect(),
-    )
+    ) || crate::claims::independent_of_arguments(p, owner, def)
 }
 
 fn fixed_origin(p: &ResolvedProgram, target: &Target<'_>) -> Option<(SymbolId, String)> {
     match target {
-        Target::Node(Node::Def(d)) if fixed_value(&p.defs[d].def) => {
+        Target::Node(Node::Def(d)) if fixed_value(p, None, &p.defs[d].def) => {
             Some((symbol_id(p, d), d.clone()))
         }
-        Target::Node(Node::TheoryDef(t, d)) if fixed_value(&p.theories[t].defs[d]) => {
+        Target::Node(Node::TheoryDef(t, d))
+            if fixed_value(p, Some(&p.theories[t]), &p.theories[t].defs[d]) =>
+        {
             let owner = p.theories[t].origins.get(d).unwrap_or(t);
             let (module, original) = symbol_id(p, owner);
             Some(((module, format!("{original}.{d}")), format!("{t}.{d}")))

@@ -206,6 +206,34 @@ pub fn simplify_pricing(s: &Scalar) -> Option<Ratio> {
     }
 }
 
+// This is an identity check on the domain of the function. Evaluation must
+// still establish that the domain contains the supplied arguments.
+pub(crate) fn independent_of_arguments<'p>(
+    program: &'p ResolvedProgram,
+    owner: Option<&'p ResolvedTheory>,
+    def: &Def,
+) -> bool {
+    let mut scope = calculus_scope(owner, owner, std::iter::empty());
+    for (i, parameter) in def.params.iter().enumerate() {
+        scope.locals.insert(
+            parameter.name.text.clone(),
+            Scalar::Variable(format!("@argument:{i}")),
+        );
+    }
+    let Ok(value) = expand_expr(program, None, None, &scope, &def.body, false) else {
+        return false;
+    };
+    let Some(simplified) = simplify_deep(&value, false) else {
+        return false;
+    };
+    let mut fixed = true;
+    simplified.visit_while(&mut |node| {
+        fixed &= !matches!(node, Scalar::Variable(name) if name.starts_with("@argument:"));
+        fixed
+    });
+    fixed
+}
+
 /// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
 /// Returns `None` when the expression is outside the symbolic fragment so callers can fall back
 /// conservatively to syntactic reads without false positives.

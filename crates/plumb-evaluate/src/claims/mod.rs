@@ -1776,7 +1776,7 @@ pub enum Function {
 
 #[doc(hidden)]
 pub mod derivative;
-pub(crate) use derivative::{calculus, polynomial_integral};
+pub(crate) use derivative::{calculus, independent_of_arguments, polynomial_integral};
 pub use derivative::{collect_non_structural_terms, effective_parameters};
 
 fn hoist_integral_invariants(

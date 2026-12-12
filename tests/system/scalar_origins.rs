@@ -230,6 +230,10 @@ fn dummy_bindings_and_inherited_values_cannot_create_new_readings() {
         "let dead = x in 4",
         "4 + 0*x",
         "4 + (x-x)",
+        "4 + x - x",
+        "let y = x in 4 + (y - x)",
+        "4*x/x",
+        "4 + (x+1)^2 - x^2 - 2*x - 1",
         "let x = 4 in x",
     ] {
         let report = evaluate(&format!(
