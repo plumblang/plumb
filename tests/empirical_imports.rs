@@ -313,3 +313,58 @@ fn explicit_qualification_survives_a_binding_sharing_the_module_name() {
         }
     }
 }
+
+#[test]
+fn selective_models_keep_the_calibration_supplied_for_an_ancestor_parameter() {
+    for expression in ["root.limit", "root.forwarded", "relay()", "root.limit + 0"] {
+        let library = calibration("value reading noise gaussian(sigma = scale)")
+            + &format!(
+                r#"
+def relay() = root.limit
+theory root {{
+  param limit in [0,5]
+  def forwarded = limit
+  def stable = 4
+  predict lab.signal = {expression}
+}}
+theory parent extends root {{ override def limit = spare }}
+theory model extends parent {{ override def limit = reading }}
+theory control extends parent {{
+  override def stable = reading
+  override predict lab.signal = root.stable
+}}
+"#
+            );
+        for owner in ["", ", anchor"] {
+            let report = check_with_modules(
+                &[SourceFile::new(
+                    "probe.plumb",
+                    format!(
+                        "import calibration (lab.signal, model as chosen, control{owner})
+measurement raw: lab.signal = 0 +- 1
+measurement other: lab.signal = 5 +- 1
+compare check_input: raw ~ chosen accept chi2 <= 9 by consistency_graph
+compare consistent_control: other ~ control accept chi2 <= 9 by consistency_graph
+compare conflict_control: raw ~ control accept chi2 <= 9 by consistency_graph"
+                    ),
+                )],
+                &modules(&[("calibration", &library)]),
+                &MemoryStore::default(),
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            refused(
+                &report.findings["check_input"],
+                RefusalReason::UnspecifiedUncertainty,
+            );
+            for (id, score) in [("consistent_control", "1"), ("conflict_control", "16")] {
+                let f = &report.findings[id];
+                assert_eq!(
+                    f.measures["chi2_min"].as_interval().unwrap().lo,
+                    score,
+                    "{f:?}"
+                );
+                assert!(!f.assumptions.contains("stat.fit"));
+            }
+        }
+    }
+}

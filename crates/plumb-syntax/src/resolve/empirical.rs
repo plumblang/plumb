@@ -4,8 +4,8 @@ use crate::{
     ir::{DataLeaf, Frac, SymbolId},
 };
 
-// A bare member in an inherited body dispatches on the child. Module names
-// and explicitly qualified members were bound in the declaring scope.
+// Bare members dispatch on the child. Explicit definitions keep their
+// declaring scope, but reads of ancestor parameters use the active instance.
 enum Read {
     Global(String),
     Member(Option<String>, String),
@@ -264,6 +264,7 @@ impl Reads {
         mut visit: impl FnMut(Input),
     ) -> bool {
         let p = lookup.program;
+        let instance = receiver;
         let mut pending: Vec<_> = roots.into_iter().map(|read| (receiver, read)).collect();
         let mut seen = BTreeSet::new();
         let mut cells = BTreeSet::new();
@@ -318,15 +319,26 @@ impl Reads {
                     }
                 }
                 Read::Member(explicit, name) => {
-                    let Some(receiver) = explicit.as_deref().or(receiver) else {
+                    let Some(mut receiver) = explicit.as_deref().or(receiver) else {
                         continue;
                     };
+                    let Some(mut origin) = lookup.member_owner(&p.theories[receiver], name) else {
+                        continue;
+                    };
+                    if !origin.defs.contains_key(name)
+                        && let Some(active) = instance
+                        && receiver != active
+                        && lookup.theory_chain(&p.theories[active]).iter().any(|t| {
+                            t.name == receiver || symbol_id(p, &t.name) == symbol_id(p, receiver)
+                        })
+                        && let Some(replacement) = lookup.member_owner(&p.theories[active], name)
+                    {
+                        receiver = active;
+                        origin = replacement;
+                    }
                     if !seen.insert((receiver, Some(name.as_str()))) {
                         continue;
                     }
-                    let Some(origin) = lookup.member_owner(&p.theories[receiver], name) else {
-                        continue;
-                    };
                     let Some(def) = origin.defs.get(name) else {
                         continue;
                     };
