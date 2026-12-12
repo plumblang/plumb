@@ -34,6 +34,7 @@ assumption stat.fermi_dwarf_profile_limit: StatisticalModel
 artifact fermi_lat_2015_dwarf_bb_axes: Axes
   from "data/fermi_lat_2015_dwarf_bb.axes.json"
   rows 11
+  coordinates (rest_energy: annihilation.rest_energy from "m_chi_c2")
 
 artifact fermi_lat_2015_dwarf_bb_curve: Table[GeV, cm^3/s]
   from "data/fermi_lat_2015_dwarf_bb.table.json"

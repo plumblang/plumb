@@ -46,6 +46,7 @@ assumption stat.lz_boson_er_endpoint: StatisticalModel
 artifact lz_er_alp_axes: Axes
   from "data/dm_lz_electron_alp.axes.json"
   rows 20
+  coordinates (rest_energy: absorption.alp_rest_energy from "m_c2")
 
 artifact lz_er_alp_curve: Table[keV, Dimensionless]
   from "data/dm_lz_electron_alp.table.json"
@@ -55,6 +56,7 @@ artifact lz_er_alp_curve: Table[keV, Dimensionless]
 artifact lz_er_hp_axes: Axes
   from "data/dm_lz_electron_hidden_photon.axes.json"
   rows 20
+  coordinates (rest_energy: absorption.hidden_photon_rest_energy from "m_c2")
 
 artifact lz_er_hp_curve: Table[keV, Dimensionless]
   from "data/dm_lz_electron_hidden_photon.table.json"

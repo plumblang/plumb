@@ -52,6 +52,7 @@ measurement na64_mu_2022_observed: na64.signal_box_candidates {
 artifact na64_mu_2022_pilot_axes: Axes
   from "data/na64_mu_2022_pilot.axes.json"
   rows 14
+  coordinates (mass_mev: trident.zprime_mass from "m_Zprime_c2")
 
 artifact na64_mu_2022_pilot_curve: Table[MeV, Dimensionless]
   from "data/na64_mu_2022_pilot.table.json"
@@ -109,6 +110,7 @@ assumption stat.ccfr_light_mediator_95: StatisticalModel
 artifact na64_mu_fig4_ccfr_axes: Axes
   from "data/na64_mu_fig4_ccfr.axes.json"
   rows 14
+  coordinates (mass_mev: trident.zprime_mass from "m_Zprime_c2")
 
 artifact na64_mu_fig4_ccfr_curve: Table[MeV, Dimensionless]
   from "data/na64_mu_fig4_ccfr.table.json"

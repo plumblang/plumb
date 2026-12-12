@@ -44,6 +44,7 @@ assumptions StatisticalModel {
 artifact lz_ws2022_ws2024_si_axes: Axes
   from "data/dark_matter_lz_ws2022_ws2024_si.axes.json"
   rows 26
+  coordinates (rest_energy: wimp.rest_energy from "m_chi_c2")
 
 artifact lz_ws2022_ws2024_si_curve: Table[GeV, cm^2]
   from "data/dark_matter_lz_ws2022_ws2024_si.table.json"
@@ -94,6 +95,7 @@ rule si_wimp_at_36_gev: (
 artifact xenonnt_sr0_si_axes: Axes
   from "data/dark_matter_xenonnt_sr0_si.axes.json"
   rows 33
+  coordinates (rest_energy: wimp.rest_energy from "m_chi_c2")
 
 artifact xenonnt_sr0_si_curve: Table[GeV, cm^2]
   from "data/dark_matter_xenonnt_sr0_si.table.json"
