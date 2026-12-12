@@ -899,6 +899,8 @@ claim survival_read_twice: forall k in [0.7, 0.8], numeric.decay_surrogate.y(1, 
   by ode_enclosure
 claim survival_beyond_surrogate: 0.4723 < numeric.decay_surrogate.y(1, 0.75)
   by ode_enclosure
+claim survival_impossible: 0.473 < numeric.decay_surrogate.y(1, 0.75)
+  by ode_enclosure
 claim survival_after_interval: numeric.decay_surrogate.y(2, 0.75) > 0
   by ode_enclosure
 claim survival_outside_box: forall k in [0.4, 1], numeric.decay_surrogate.y(1, k) > 0
@@ -944,7 +946,9 @@ fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
     );
     assert!(!measures.contains_key("read.1"), "{measures:?}");
     // The surrogate alone clears 0.4723; the solution within decay_error of it does not.
-    expect(&report, "survival_beyond_surrogate", "conflict");
+    // exp(-0.75) exceeds 0.4723, but the stated enclosure spans the cut.
+    too_loose(&report, "survival_beyond_surrogate");
+    expect(&report, "survival_impossible", "conflict");
     for name in ["survival_after_interval", "survival_outside_box"] {
         refused(&report, name, RefusalReason::DomainViolation);
     }
@@ -1336,6 +1340,7 @@ assumption numeric.hidden: numerical "The initial parameter fixes the whole solu
 claim proof discharges numeric.hidden by ode_residual
 claim right: numeric.hidden.y(1,0) - numeric.hidden.y(1,1) > -1.3 by ode_enclosure
 claim wrong: numeric.hidden.y(1,0) - numeric.hidden.y(1,1) > -0.5 by ode_enclosure
+claim excluded: numeric.hidden.y(1,0) - numeric.hidden.y(1,1) > 1.3 by ode_enclosure
 claim repeated: numeric.hidden.y(1,0) - numeric.hidden.y(1,0) > -0.5 by ode_enclosure
 claim outside: numeric.hidden.y(1,1.1) - numeric.hidden.y(1,1) > -0.5 by ode_enclosure
 "#,
@@ -1343,7 +1348,8 @@ claim outside: numeric.hidden.y(1,1.1) - numeric.hidden.y(1,1) > -0.5 by ode_enc
     for name in ["proof", "right", "repeated"] {
         expect(&report, name, "conditional_result");
     }
-    expect(&report, "wrong", "conflict");
+    too_loose(&report, "wrong");
+    expect(&report, "excluded", "conflict");
     assert!(report.findings["wrong"].measures.contains_key("read.1"));
     assert!(!report.findings["repeated"].measures.contains_key("read.1"));
     refused(&report, "outside", RefusalReason::DomainViolation);
@@ -1424,7 +1430,7 @@ fn a_claim_variable_cannot_rebind_a_name_of_a_certified_read() {
     );
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     // The offsets bind outside the claim, so its variables cannot shrink the error bound.
-    expect(&report, "survival_beyond_shadowed_bound", "conflict");
+    too_loose(&report, "survival_beyond_shadowed_bound");
     refused(
         &report,
         "survival_with_captured_surrogate",
@@ -1492,8 +1498,8 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
     ] {
         expect(&report, name, "conditional_result");
     }
-    // The surrogate alone clears 0.15 at k = 1; the solution within 0.2 of it does not.
-    expect(&report, "late_read_beyond_error", "conflict");
+    // The solution at k = 1 is exp(-1.5). Its enclosure overlaps 0.15.
+    work_limit(&report, "late_read_beyond_error");
     assert!(
         detail(&report, "half_life_after_interval")
             .contains("outside the certified interval [0, 1]")
@@ -1515,8 +1521,8 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
         Some("numeric.decay_pieces.y(s, 0.75) on [1, 2] within 0.2"),
         "{measures:?}"
     );
-    // Only the later piece's looser error reaches below 0.3, near s = 1.5.
-    expect(&report, "across_knot_beyond_late_error", "conflict");
+    // The later piece admits both sides of 0.3 even near s = 1.5.
+    work_limit(&report, "across_knot_beyond_late_error");
     // At a knot the earlier piece's bound applies.
     assert_eq!(
         report.findings["at_knot"]
@@ -1547,6 +1553,7 @@ claim wrong: forall x in [1,1.0000002],
 claim partial: forall x in [1.0000001,1.0000002],
   numeric.flat.y(x) > 1000000*(x-1.00000015) by ode_enclosure
 claim endpoint: numeric.flat.y(1.0000002) > 0.05 by ode_enclosure
+claim excluded: numeric.flat.y(1.0000002) > 0.31 by ode_enclosure
 claim right: forall x in [1,1.0000002], -0.11 < numeric.flat.y(x) < 0.31 by ode_enclosure
 claim knot: numeric.flat.y(1.0000001) < 0.000002 by ode_enclosure
 claim outside: numeric.flat.y(1.00000021) > -1 by ode_enclosure
@@ -1558,9 +1565,11 @@ claim distinct: forall x in [1,1.0000002],
     for name in ["proof", "right", "knot", "twice", "distinct"] {
         expect(&report, name, "conditional_result");
     }
-    for name in ["wrong", "partial", "endpoint"] {
-        expect(&report, name, "conflict");
-    }
+    // At the last piece the enclosing range [-0.1, 0.3] straddles the cut.
+    work_limit(&report, "wrong");
+    work_limit(&report, "partial");
+    too_loose(&report, "endpoint");
+    expect(&report, "excluded", "conflict");
     refused(&report, "outside", RefusalReason::DomainViolation);
     for name in ["wrong", "twice"] {
         let reads = &report.findings[name].measures;
@@ -1648,9 +1657,8 @@ claim across: forall p in [0.5,1.5], numeric.knots.y(p,0) < 1 by ode_enclosure
     let value = &report.findings["right"].measures;
     assert_eq!(value["value"].as_interval().unwrap().lo, "-1/10");
     assert_eq!(value["value"].as_interval().unwrap().hi, "3/10");
-    for name in ["wrong", "wrong_knot"] {
-        expect(&report, name, "conflict");
-    }
+    too_loose(&report, "wrong");
+    expect(&report, "wrong_knot", "conflict");
     for name in ["wrong_box", "wrong_end"] {
         refused(&report, name, RefusalReason::DomainViolation);
     }
@@ -1700,9 +1708,8 @@ claim folded: forall x in [0,1],
     ] {
         expect(&report, name, "conditional_result");
     }
-    for name in ["wrong", "separate_wrong"] {
-        expect(&report, name, "conflict");
-    }
+    work_limit(&report, "wrong");
+    expect(&report, "separate_wrong", "conflict");
     for name in [
         "direct", "alias", "indirect", "chain", "rebound", "retained", "folded",
     ] {

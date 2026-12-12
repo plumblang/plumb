@@ -26,7 +26,7 @@ struct Tube<'c, 'a> {
     /// What each offset bounds, for the receipt.
     reads: Vec<String>,
     keys: BTreeMap<ReadKey<'a>, usize>,
-    inputs: Inputs<'a>,
+    inputs: BTreeMap<String, Input<'a>>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -38,7 +38,10 @@ struct ReadKey<'a> {
 }
 
 /// Private functions and exact bounds available only in the rewritten comparison.
-pub(super) type Inputs<'a> = BTreeMap<String, Input<'a>>;
+pub(super) struct Inputs<'a> {
+    pub(super) functions: BTreeMap<String, Input<'a>>,
+    pub(super) offsets: BTreeSet<String>,
+}
 
 pub(super) enum Input<'a> {
     Bound(Q),
@@ -176,8 +179,12 @@ impl<'a> Checker<'a> {
         let mut claim = self.claim.clone();
         claim.goal = Goal::Prop(prop);
         "interval_enclosure".clone_into(&mut claim.method.name.text);
+        let inputs = Inputs {
+            functions: tube.inputs,
+            offsets: tube.offsets.into_iter().map(|(var, _)| var.text).collect(),
+        };
         let disposition = Checker {
-            certified: Some(&tube.inputs),
+            certified: Some(&inputs),
             claim: &claim,
             ..*self
         }

@@ -105,6 +105,12 @@ claim survival_today: forall k in [0.5, 1],
 
 Plumb replaces each read by the surrogate of the piece that contains `t`, plus an offset anywhere within that piece's `error`, and checks the claim as an interval enclosure over the offsets. Reads of one state with the same arguments share one offset, because they are the same value of the solution. The claim cites the premise, so its verdict rests on the premise and `plumb axioms` lists it as discharged or open.
 
+A conflict requires a point or region of the physical inputs where the claim
+fails across the entire certified error range. For example, a value enclosed
+in `[0.47, 0.48]` proves `y > 0.46` and contradicts `y > 0.49`. That
+enclosure alone leaves `y > 0.475` unresolved. Choosing one possible
+numerical error cannot establish a counterexample.
+
 When two reads resolve to the same state, premise, arguments and pieces,
 their difference is exactly zero wherever both reads are defined. A direct
 comparison of these reads records `difference` in the receipt. The domain

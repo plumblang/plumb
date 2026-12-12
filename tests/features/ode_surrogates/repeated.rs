@@ -281,3 +281,46 @@ claim difference: numeric.heavy.y(1) - numeric.heavy.y(1) == 0 by ode_enclosure
         assert!(detail(&result, name).contains("4096 definition calls"));
     }
 }
+
+#[test]
+fn an_unknown_error_cannot_witness_a_failure_of_the_actual_solution() {
+    let result = report(
+        r#"
+assumption numeric.level: numerical "A stationary state."
+  states ode t in [0,1] { y' = 0 from 1 approx 1 }
+    residual <= 1e-8, error <= 1e-6
+claim proof discharges numeric.level by ode_residual
+claim below: numeric.level.y(0) > 0.99999 by ode_enclosure
+claim above: numeric.level.y(0) > 1.00001 by ode_enclosure
+claim touches: numeric.level.y(0) >= 1 by ode_enclosure
+claim two_times: numeric.level.y(0) == numeric.level.y(1) by ode_enclosure
+claim physical: forall q in [0,1], numeric.level.y(q) >= q+0.5 by ode_enclosure
+"#,
+    );
+    for id in ["proof", "below"] {
+        expect(&result, id, "conditional_result");
+    }
+    for id in ["touches", "two_times"] {
+        too_loose(&result, id);
+        assert!(
+            !result.findings[id]
+                .measures
+                .keys()
+                .any(|k| k.starts_with("counterexample."))
+        );
+    }
+    for id in ["above", "physical"] {
+        expect(&result, id, "conflict");
+        assert!(
+            !result.findings[id]
+                .measures
+                .keys()
+                .any(|k| k.starts_with("counterexample.@"))
+        );
+    }
+    let lower = &result.findings["physical"].measures["counterexample.q"]
+        .as_interval()
+        .unwrap()
+        .lo;
+    assert!(q_from_str(lower).unwrap() > q_from_str("0.500001").unwrap());
+}

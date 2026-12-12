@@ -1408,7 +1408,9 @@ impl<'a> Expand<'a> {
             Arguments::Call(args) => args,
         };
         let unqualified = path.segments.len() == 1;
-        if unqualified && let Some(input) = caller.certified.and_then(|table| table.get(name)) {
+        if unqualified
+            && let Some(input) = caller.certified.and_then(|table| table.functions.get(name))
+        {
             return input.apply(self, arguments, caller, depth);
         }
         if unqualified
@@ -4846,6 +4848,7 @@ pub struct BoundVariable {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum QuantifierKind {
     Forall,
+    Enclosure,
     Exists,
 }
 
@@ -5656,6 +5659,11 @@ fn collect_problems<'a>(
                 bounds.push(BoundVariable {
                     kind: if matches!(prop, Prop::Exists { .. }) {
                         QuantifierKind::Exists
+                    } else if scope
+                        .certified
+                        .is_some_and(|inputs| inputs.offsets.contains(&var.text))
+                    {
+                        QuantifierKind::Enclosure
                     } else {
                         QuantifierKind::Forall
                     },

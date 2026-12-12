@@ -103,7 +103,7 @@ impl<'a> ParameterBox<'a> {
             .bounds
             .iter()
             .map(|bound| {
-                if bound.kind != QuantifierKind::Forall || bound.range.is_empty() {
+                if bound.kind == QuantifierKind::Exists || bound.range.is_empty() {
                     return None;
                 }
                 Some((bound.symbol.clone(), bound.range.interval()?))
@@ -142,9 +142,13 @@ fn parameter_box_search(
     let widths: Vec<BTreeMap<_, _>> = boxes
         .iter()
         .map(|cell| {
-            cell.vars
+            // A certified error encloses one unknown value. A counterexample must
+            // fail for every allowed error at the same physical arguments.
+            cell.problem
+                .bounds
                 .iter()
-                .map(|(k, v)| (k.as_str(), v.width()))
+                .filter(|b| b.kind == QuantifierKind::Forall)
+                .map(|b| (b.symbol.as_str(), cell.vars[&b.symbol].width()))
                 .collect()
         })
         .collect();
@@ -191,7 +195,7 @@ fn parameter_box_search(
                         &q_int(case as i128 + 1),
                     );
                 }
-                for bound in bounds {
+                for bound in bounds.iter().filter(|b| b.kind == QuantifierKind::Forall) {
                     enclosure(
                         measures,
                         &format!("counterexample.{}", bound.name),
@@ -247,7 +251,7 @@ fn parameter_box_search(
         }
         let split = vars
             .iter()
-            .filter(|(_, v)| !v.is_point())
+            .filter(|(k, v)| !v.is_point() && widths[case].contains_key(k.as_str()))
             .max_by_key(|(k, v)| v.width() / &widths[case][k.as_str()]);
         if let Some((k, v)) = split.filter(|_| depth < MAX_BOX_DEPTH) {
             let mid = v.midpoint();
