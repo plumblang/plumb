@@ -9,7 +9,7 @@ roles gravity {
   g_ratio_early "Ratio of early effective gravitational strength to its value today."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.ppn_metric "Weak-field metric PPN light propagation in the solar system."
   regime.messenger_constrained_orbit
       "Use Genova et al. Table 2 with the Mercury orbit force model, eta = 4 beta - gamma - 3, and gamma fixed to unity with the Cassini uncertainty."
@@ -23,7 +23,7 @@ assumptions RegimeApproximation {
   regime.uniform_pre_drag_g_rescale "Uniform expansion rescaling before baryon drag"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.ppn_marginal "Use the reported one-standard-error marginal as a scalar Gaussian."
 }
 

@@ -313,7 +313,7 @@ fn shipped_axis_coordinates_parse() {
 
 const TOY: &str = "import std.statistics
 
-assumption stat.toy_gaussian : StatisticalModel
+assumption stat.toy_gaussian : statistical
 
 role demo.x : Dimensionless
 measurement toy : demo.x as Dimensionless {
@@ -413,7 +413,7 @@ fn fair_sampling_is_recognised_by_kind_not_name() {
     let calibration = Case::new(BELL)
         .edit(
             "  stat.fair_sampling \"",
-            "}\nassumptions CalibrationAndInstrument {\n  stat.fair_sampling \"",
+            "}\nassumptions calibration {\n  stat.fair_sampling \"",
         )
         .run();
     assert_eq!(
@@ -526,7 +526,7 @@ fn joint_shared_nuisance_is_one_cross_covariance() {
     let out = Case::new(JOINT)
             .edit(
                 "\nmeasurement anchor_1",
-                "\nassumption calibration.common_offset : CalibrationAndInstrument\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma = 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
+                "\nassumption calibration.common_offset : calibration\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma = 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
             )
             .edit_all(
                 "+- 1 / 10\n  assuming stat.independent_gaussian_anchors",
@@ -649,7 +649,7 @@ fn every_accept_clause_must_hold() {
 fn observable_models_must_share_shape_dimension_and_axes() {
     let src = "import std.statistics
 
-assumption stat.toy_gaussian : StatisticalModel
+assumption stat.toy_gaussian : statistical
 
 role demo.t : s
 measurement lag_s : demo.t as s {
@@ -657,7 +657,7 @@ measurement lag_s : demo.t as s {
   noise gaussian(sigma = 1 s) assuming stat.toy_gaussian
 }
 
-prediction lag_m : demo.t as m {
+benchmark lag_m : demo.t as m {
   value 1 m
 }
 
@@ -679,7 +679,7 @@ compare seconds_vs_metres : lag_s ~ joint(lag_m)
     template["axis_manifest_sha256"] = serde_json::Value::String(sha(&ax_bytes));
     let t_bytes = serde_json::to_vec_pretty(&template).unwrap();
     let src = format!(
-        "{DESI}\nartifact shifted_axes : Axes from \"data/shifted.axes.json\" rows 13\n\nartifact shifted_template : Table from \"data/shifted.template.json\" axes shifted_axes rows 13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless] {{\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  by gaussian_ldlt\n"
+        "{DESI}\nartifact shifted_axes : Axes from \"data/shifted.axes.json\" rows 13\n\nartifact shifted_template : Table from \"data/shifted.template.json\" axes shifted_axes rows 13\n\nbenchmark shifted_lcdm : Vector[shifted_axes, Dimensionless] {{\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  by gaussian_ldlt\n"
     );
     let out = Case::new(&src)
         .blob("data/shifted.axes.json", ax_bytes)
@@ -693,9 +693,9 @@ compare seconds_vs_metres : lag_s ~ joint(lag_m)
 
 const STACK: &str = "import std.statistics
 
-assumption stat.g    : StatisticalModel
-assumption calib.zp  : CalibrationAndInstrument
-assumption calib.sys : CalibrationAndInstrument
+assumption stat.g    : statistical
+assumption calib.zp  : calibration
+assumption calib.sys : calibration
 
 nuisance zp : mag ~ gaussian(sigma = 0.3 mag)
   assuming calib.zp
@@ -794,7 +794,7 @@ fn repeated_references_to_one_input_share_one_noise_draw() {
 #[test]
 fn stacked_inputs_convert_units_and_broadcast_scalars() {
     let src = "import std.statistics
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 role demo.l : m
 measurement metres : demo.l as m {
   value 1500 m
@@ -820,13 +820,13 @@ compare km_check : kilometres ~ length.demo.l
 #[test]
 fn nonlinear_stacking_refuses_noisy_inputs_and_evaluates_exact_ones() {
     let src = "import std.statistics
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 role demo.x : Dimensionless
 measurement noisy : demo.x as Dimensionless {
   value 3
   noise gaussian(sigma = 1) assuming stat.g
 }
-prediction exact_input : demo.x as Dimensionless {
+benchmark exact_input : demo.x as Dimensionless {
   value 3
   derived from benchmark.toy
 }
@@ -835,11 +835,11 @@ measurement squared : demo.y as Dimensionless {
   value 9
   noise gaussian(sigma = 1) assuming stat.g
 }
-prediction squared_noisy : demo.y as Dimensionless {
+benchmark squared_noisy : demo.y as Dimensionless {
   value noisy * noisy
   derived from noisy
 }
-prediction squared_exact : demo.y as Dimensionless {
+benchmark squared_exact : demo.y as Dimensionless {
   value exact_input * exact_input
   derived from exact_input
 }
@@ -916,7 +916,7 @@ fn model_side_reading_the_observation_is_circular() {
     );
 
     let echo = format!(
-        "{DESI}\nprediction desi_echo : Vector[desi_axes, Dimensionless] {{\n  value desi_values[\"value\"]\n  derived from benchmark.echo\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_echo : desi_bao ~ desi_echo\n  by gaussian_ldlt\n"
+        "{DESI}\nbenchmark desi_echo : Vector[desi_axes, Dimensionless] {{\n  value desi_values[\"value\"]\n  derived from benchmark.echo\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_echo : desi_bao ~ desi_echo\n  by gaussian_ldlt\n"
     );
     let out = Case::new(&echo).run();
     assert_eq!(
@@ -1016,7 +1016,7 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
 const SN_LEAVES: &str = "import std.statistics
 import std.astronomy.photometry
 
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 artifact sn_axes  : Axes  from \"data/sn.axes.json\"  rows 8
 artifact sn_table : Table from \"data/sn.table.json\" axes sn_axes  rows 8
@@ -1250,8 +1250,8 @@ compare leaky_check : direct ~ leaky
 fn shared_bounded_systematics_pool_in_si_across_units() {
     let src = "import std.statistics
 
-assumption stat.g   : StatisticalModel
-assumption calib.off : CalibrationAndInstrument
+assumption stat.g   : statistical
+assumption calib.off : calibration
 
 bounded off : abs(delta) <= 1 km
   assuming calib.off
@@ -1290,7 +1290,7 @@ fn stacked_inputs_carry_their_validity_premises() {
     let src = TOY
             .replace(
                 "role demo.x : Dimensionless\nmeasurement toy : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n",
-                "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\ninference toy : demo.x as Dimensionless {\n  value base\n}\n",
+                "assumption regime.base : regime\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\ninference toy : demo.x as Dimensionless {\n  value base\n}\n",
             )
             .replace("  param theta : Dimensionless\n", "  param theta : Dimensionless\n  assume regime.base\n");
     let out = Case::new(&src).run();
@@ -1333,7 +1333,7 @@ fn scalar_masks_only_skip_covariates_outside_the_record() {
     );
 }
 
-const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\n";
+const PREMISED: &str = "assumption regime.base : regime\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\n";
 
 #[test]
 fn validity_premises_follow_derived_from_and_the_model_observable() {
@@ -1495,7 +1495,7 @@ fn covariate_masks_on_the_measured_outcome_are_not_ignorable() {
 
 const DISTANCE: &str = "import std.statistics
 
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.d : Mpc
 measurement dist : demo.d as Mpc {
@@ -1603,7 +1603,7 @@ fn on_small_stack(elab: ElaboratedProgram) -> (Finding, BTreeSet<String>) {
         .unwrap()
 }
 
-const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t {\n  param theta : Dimensionless\n  predict anchor_bridge {\n    demo.x = theta\n  }\n}\n\ncompare anchor_check : o0 ~ t.anchor_bridge\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n\n";
+const DEEP_HEAD: &str = "assumption stat.g : statistical\nassumption calib.root : calibration\n\nrole demo.x : Dimensionless\n\ntheory t {\n  param theta : Dimensionless\n  predict anchor_bridge {\n    demo.x = theta\n  }\n}\n\ncompare anchor_check : o0 ~ t.anchor_bridge\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n\n";
 
 #[test]
 fn deep_value_chains_evaluate_on_a_small_stack() {
@@ -1647,7 +1647,7 @@ fn deep_def_chains_are_walked_on_a_small_stack() {
 fn deep_lineage_chains_gate_on_a_small_stack() {
     let n = 20000;
     let mut src = format!(
-        "{DEEP_HEAD}assumption ontology.x : PhysicalOntology\n\ninference o0 : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  conditioned on fid requires ontology.x\n}}\n"
+        "{DEEP_HEAD}assumption ontology.x : ontology\n\ninference o0 : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  conditioned on fid requires ontology.x\n}}\n"
     );
     for k in 1..=n {
         src.push_str(&format!(
@@ -1686,8 +1686,8 @@ fn check_finding(src: &str, store: &MemoryStore) -> Finding {
 #[test]
 fn invariant_claim_and_shared_systematic_ontology_lineage_block() {
     let base_inv = r#"
-assumption ontology.unseen : PhysicalOntology
-assumption stat.g : StatisticalModel
+assumption ontology.unseen : ontology
+assumption stat.g : statistical
 
 theory granting {
   param theta : Dimensionless
@@ -1733,8 +1733,8 @@ compare agreement : downstream ~ clean.demo.b
     );
 
     let nuis_inf = r#"
-assumption ontology.unseen : PhysicalOntology
-assumption stat.g : StatisticalModel
+assumption ontology.unseen : ontology
+assumption stat.g : statistical
 
 nuisance zp_ont : Dimensionless ~ gaussian(sigma = 1)
   assuming ontology.unseen
@@ -1784,7 +1784,7 @@ compare agreement : downstream ~ clean.demo.b
 #[test]
 fn aliased_stack_on_model_side_is_refused() {
     let src = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.o : Dimensionless
 measurement origin : demo.o as Dimensionless {
@@ -1829,8 +1829,8 @@ compare agreement : obs ~ stacked_model
 #[test]
 fn validity_lineage_follows_def_wrappers() {
     let src = r#"
-assumption stat.g : StatisticalModel
-assumption regime.r : RegimeApproximation
+assumption stat.g : statistical
+assumption regime.r : regime
 
 role demo.x : Dimensionless
 inference base : demo.x as Dimensionless {
@@ -1888,7 +1888,7 @@ fn full_primitive_covariance_is_checked_before_row_masking() {
         cov.into_bytes(),
     );
     let src = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 artifact a : Axes from "a.json" rows 2
 artifact t : Table from "t.json" axes a rows 2
 artifact cov_mat : Matrix from "c.json" axes a
@@ -1935,7 +1935,7 @@ fn outcome_mask_via_def_or_aliased_artifact_is_refused() {
     store.insert_path("t_copy.json", tbl_sha, tbl.into_bytes());
 
     let via_def = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 artifact a : Axes from "a.json" rows 2
 artifact t : Table from "t.json" axes a rows 2
 def hidden_v = t["v"]
@@ -1974,7 +1974,7 @@ compare agreement : obs ~ m.demo.v
 #[test]
 fn reversed_budget_profiles_unbounded_shifts_identically() {
     let src = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 bounded free_shift : abs(delta) <= inf
 
 role demo.x : Dimensionless
@@ -2046,8 +2046,8 @@ fn cross_observable_included_nuisance_is_refused_in_joint_stacked_and_direct_com
     );
 
     let header = r#"
-assumption stat.g : StatisticalModel
-assumption cal.zp : CalibrationAndInstrument
+assumption stat.g : statistical
+assumption cal.zp : calibration
 
 artifact a   : Axes   from "a.json"  rows 1
 artifact ta  : Table  from "ta.json" axes a rows 1
@@ -2192,11 +2192,11 @@ fn fiducial_of_does_not_hijack_observable_from_imported_module() {
             FileId(1),
             "other.plumb",
             r#"
-assumption regime.other : RegimeApproximation
+assumption regime.other : regime
 
 -- Value 1000 would make abs(predicted / fiducial - 1) <= 0.1 fail if hijacked.
 role demo.x : Dimensionless
-prediction aaa_foreign_fiducial : demo.x as Dimensionless {
+benchmark aaa_foreign_fiducial : demo.x as Dimensionless {
   value 1000
   derived from benchmark.foreign
   conditioned on shared_fit requires regime.other
@@ -2210,8 +2210,8 @@ prediction aaa_foreign_fiducial : demo.x as Dimensionless {
         r#"
 import other
 
-assumption regime.local : RegimeApproximation
-assumption stat.g : StatisticalModel
+assumption regime.local : regime
+assumption stat.g : statistical
 
 inference obs : demo.x as Dimensionless {
   value 10
@@ -2245,7 +2245,7 @@ compare agreement : obs ~ m.demo.x
 #[test]
 fn joint_bounded_gaussian_allows_distinct_scalar_roles_under_theory() {
     let src = r#"
-assumption stat.synthetic_gaussian: StatisticalModel
+assumption stat.synthetic_gaussian: statistical
 nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming stat.synthetic_gaussian
 bounded ceph_metal_sys: abs(delta) <= 0.020 mag
 
@@ -2343,7 +2343,7 @@ compare pair: left, right ~ fixed
         let conflict = finding(&distinct.replace("right: test.rate = 0", "right: test.rate = 5"));
         assert_eq!(class(&conflict), "conflict");
         let circular = src
-            .replace("inference right", "prediction right")
+            .replace("inference right", "benchmark right")
             .replace("left, right ~ fixed", "left ~ fixed")
             .replace("predict test.rate = 0", "predict test.rate = right");
         assert_eq!(
@@ -2780,7 +2780,7 @@ fn validated_graph_requires_the_whole_rule_domain_before_accepting_a_witness() {
 #[test]
 fn validated_graph_requires_rule_and_observation_guards_over_the_same_box() {
     let case = dense_comparison(2, true)
-        .edit("measurement y:", "assumption stat.local: StatisticalModel\ninference y:")
+        .edit("measurement y:", "assumption stat.local: statistical\ninference y:")
         .edit(" noise gaussian", " conditioned on local_template requires stat.local valid when predicted <= 1\n noise gaussian")
         .edit("theory model { predict test.y = 0 }", "role test.input\ntheory model { param t: Dimensionless\n assume stat.local\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = input")
         .edit("accept chi2 <= 1 by gaussian_ldlt", "at t in [0, 1] witness t = 0 accept chi2 <= 1 by consistency_graph");

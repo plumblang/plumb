@@ -25,22 +25,22 @@ roles absorption {
   equivalent_kappa "Kinetic mixing that gives the same rate at full local density."
 }
 
-assumption ontology.lz_axioelectric: PhysicalOntology
+assumption ontology.lz_axioelectric: ontology
     "Nonrelativistic pseudoscalar absorption on xenon electrons through the axion-electron coupling. Use the LZ single-signal line template."
 
-assumption ontology.lz_hidden_photoelectric: PhysicalOntology
+assumption ontology.lz_hidden_photoelectric: ontology
     "Nonrelativistic vector absorption through kinetic mixing, with the published xenon photoelectric response. Use the LZ single-signal line template."
 
-assumption ontology.kinetically_mixed_light_vector: PhysicalOntology
+assumption ontology.kinetically_mixed_light_vector: ontology
     "The absorbed boson is a massive vector coupled to the electromagnetic current through kinetic mixing kappa, with no other new contribution to the electron anomaly."
 
-assumption regime.hidden_photon_electron_anomaly: RegimeApproximation
+assumption regime.hidden_photon_electron_anomaly: regime
     "Use the vacuum one-loop vector contribution at leading order in kinetic mixing alongside the WP25 electron prediction. For this benchmark use the published rubidium recoil alpha reduction at fixed auxiliary calibration and compare its marginal and the trap result separately."
 
-assumption calibration.lz_combined_1d_er: CalibrationAndInstrument
+assumption calibration.lz_combined_1d_er: calibration
     "Use the WS2022 and WS2024 4.2 tonne-year electronic-recoil selection, detector response and calibrated energy likelihood."
 
-assumption stat.lz_boson_er_endpoint: StatisticalModel
+assumption stat.lz_boson_er_endpoint: statistical
     "Use the observed power-constrained 90% upper endpoint of the combined one-dimensional likelihood, with one boson signal at a time."
 
 artifact lz_er_alp_axes: Axes

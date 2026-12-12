@@ -778,7 +778,7 @@ fn inline_cells_carry_ontology_to_measurements_and_ledgers() {
         r#"sum(r in inline_values, r["distance"])"#,
     ] {
         let program = r#"
-assumption ontology.base: PhysicalOntology
+assumption ontology.base: ontology
 theory calibration {
   assume ontology.base
   def baseline = 2
@@ -816,7 +816,7 @@ table inline_values(key, distance)
 #[test]
 fn table_folds_trace_only_columns_read_by_the_body() {
     let program = r#"
-assumption ontology.base: PhysicalOntology
+assumption ontology.base: ontology
 theory calibration {
   assume ontology.base
   def baseline = 2
@@ -868,7 +868,7 @@ measurement summary: trace.sample {{
 #[test]
 fn table_quantifiers_trace_only_columns_read_by_the_body() {
     let program = r#"
-assumption hidden: PhysicalOntology
+assumption hidden: ontology
 theory calibration {
   assume hidden
   def baseline = 3

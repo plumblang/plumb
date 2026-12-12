@@ -9,7 +9,7 @@ import std.cosmology.lss.growth (
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
 -- Use the scale-independent growth-index approximation in Gil-Marín et al., §7.
-assumption regime.linear_growth_index: RegimeApproximation
+assumption regime.linear_growth_index: regime
     "Scale-independent linear growth with f = Omega_m(z)^(6/11) in a flat matter-plus-Lambda background."
 
 def growth_rate(z, Omega_m): Dimensionless = (Omega_m * (1 + z)^3 / E_flat(z, Omega_m)^2)^(6 / 11)

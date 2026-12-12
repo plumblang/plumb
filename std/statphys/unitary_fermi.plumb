@@ -5,14 +5,14 @@
 -- give the initial T/TF and beta*mu terms carried into the Fig. 4 coordinates.
 -- https://arxiv.org/pdf/1110.3309
 -- Authors' tabulation: https://www.rle.mit.edu/uqg/Fig4.dat (numeric observations).
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.ku_density_profiles
       "Ku et al. calibrate absorption on a noninteracting gas and reconstruct density and pressure from the same trapped profiles."
   calibration.ku_virial_reference
       "The integration for temperature starts in the hot virial regime; the tabulation is conditioned on that reference."
 }
 
-assumption regime.ku_third_virial: RegimeApproximation
+assumption regime.ku_third_virial: regime
     "Homogeneous balanced unitary gas in local equilibrium; truncate both interacting and ideal fugacity series through z cubed."
 
 -- Columns: beta*mu, n(mu,T)/n0(mu,T), P(mu,T)/P0(mu,T) from Fig4.dat.
@@ -143,7 +143,7 @@ inference ku_hot_virial_reference: unitary_eos.virial_scale_reference {
 
 -- Last row with all three error columns populated, beta*mu = -0.6698821
 -- (+/- 0.02971506). Both ratios also share uncertainty in that coordinate.
-assumption stat.ku_marginal: StatisticalModel
+assumption stat.ku_marginal: statistical
     "Treat a plotted single-axis error as a Gaussian marginal at the nominal coordinate."
 
 inference ku_density_at_last_error_bar: unitary_eos.density_ratio {
@@ -171,7 +171,7 @@ inference ku_reconstructed_hot_pressure: unitary_eos.pressure_ratio {
       calibration.ku_virial_reference
 }
 
-prediction ku_reference_curve_at_hot_coordinate: unitary_eos.pressure_ratio {
+benchmark ku_reference_curve_at_hot_coordinate: unitary_eos.pressure_ratio {
   value virial_pressure_ratio(exp(ku_minimum_beta_mu))
   assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
   derived from ku_hot_virial_reference
@@ -184,5 +184,5 @@ def ku_lowest_scaled_pressure = 0.3799432
 
 def ku_compressibility_at_lowest_pressure = 2.655974
 
-assumption regime.unitary_ground_state: RegimeApproximation
+assumption regime.unitary_ground_state: regime
     "At zero temperature a balanced unitary gas has P proportional to n^(5/3), so scaled compressibility times scaled pressure is one."

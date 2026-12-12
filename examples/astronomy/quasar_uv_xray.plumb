@@ -22,7 +22,7 @@ theory quasar_flux_trial {
   predict quasar.selection_padding = 0.9
 }
 
-prediction quasar_row_reference: quasar.flux_deviance {
+benchmark quasar_row_reference: quasar.flux_deviance {
   value -1.103221918461
   noise gaussian(sigma = 0.01)
   derived from benchmark.lusso_2020_table_3, benchmark.synthetic_quasar_calibration

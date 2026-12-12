@@ -2,16 +2,16 @@
 role neutrino.beta_mass_squared: eV^2
     "Squared effective electron-antineutrino rest energy (m_beta c^2)^2"
 
-assumption ontology.beta_endpoint_three_active: PhysicalOntology
+assumption ontology.beta_endpoint_three_active: ontology
     "The beta-decay spectrum's only neutrino contributions are three nonnegative active masses summed incoherently with normalized nonnegative electron-flavor weights"
 
-assumption regime.katrin_knm15_endpoint: RegimeApproximation
+assumption regime.katrin_knm15_endpoint: regime
     "A single effective squared mass describes the unresolved, quasi-degenerate endpoints under the KNM1–5 molecular final-state, response and background model"
 
-assumption stat.katrin_knm15_lokhov_tkachov: StatisticalModel
+assumption stat.katrin_knm15_lokhov_tkachov: statistical
     "Use KATRIN's published 90% Lokhov–Tkachov confidence set on the nonnegative true squared mass, including the fit's constrained nuisance parameters"
 
-assumption math.katrin_knm15_reporting_resolution: MathematicalPremise
+assumption math.katrin_knm15_reporting_resolution: mathematical
     "Interpret 0.45 eV as rounded to the nearest 0.01 eV for a deterministic half-last-digit guard band"
 
 -- KATRIN Collaboration, Science 388 (2025) 180–185, doi:10.1126/science.adq9592.

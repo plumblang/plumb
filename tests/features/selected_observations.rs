@@ -65,7 +65,7 @@ scope frozen { baseline reference check probe }
 #[test]
 fn a_named_refit_keeps_its_conditioning_and_respects_after() {
     let library = r#"
-assumption regime.reading: RegimeApproximation
+assumption regime.reading: regime
 role first
 role second
 measurement a: first = 0 +- 1
@@ -187,8 +187,8 @@ scope frozen { baseline reference check late }
 fn the_price_includes_only_grants_of_the_selected_checks_in_each_scope() {
     use plumb::domain::AdmissionStatus;
     let library = r#"
-assumption regime.base: RegimeApproximation
-assumption regime.control: RegimeApproximation
+assumption regime.base: regime
+assumption regime.control: regime
 role signal
 role other
 measurement a: other = 0 +- 1
@@ -244,8 +244,8 @@ scope frozen {
 #[test]
 fn a_named_baseline_grant_requires_its_own_prerequisite_to_pass() {
     let library = r#"
-assumption regime.base: RegimeApproximation
-assumption math.identity: MathematicalPremise states 1 == 1
+assumption regime.base: regime
+assumption math.identity: mathematical states 1 == 1
 role anchor
 role raw
 role summary
@@ -372,7 +372,7 @@ scope frozen { baseline reference check local: a accept chi2 <= 1 }
 
 const ENDPOINT: &str = r#"
 role signal
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference endpt: signal {
   noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
@@ -519,9 +519,9 @@ fn a_linked_named_endpoint_resolves_its_bridge_and_explicit_domain() {
 #[test]
 fn a_control_on_the_baseline_stays_independent_during_price_replay() {
     let source = r#"
-assumption regime.base: RegimeApproximation
-assumption math.identity: MathematicalPremise states 1 == 1
-assumption stat.published: StatisticalModel
+assumption regime.base: regime
+assumption math.identity: mathematical states 1 == 1
+assumption stat.published: statistical
 role anchor
 role raw
 role summary

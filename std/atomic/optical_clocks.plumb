@@ -8,7 +8,7 @@ roles optical_clock {
   yb_over_sr "171Yb over 87Sr, using the unperturbed 1S0–3P0 clock transitions."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.bacon_2025_hierarchical
       "Published hierarchical aggregation of corrected daily ratios with shared clock effects, daily statistical correlations, between-day scatter, and uncertainties in the geopotential and optical transfer."
   stat.bacon_2025_gaussian_summary

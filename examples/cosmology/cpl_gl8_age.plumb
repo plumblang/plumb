@@ -24,7 +24,7 @@ def age_matter_min = 0.2
 
 def age_matter_max = 0.42
 
-assumption math.cpl_age_log_domain: MathematicalPremise
+assumption math.cpl_age_log_domain: mathematical
     "The age Bernstein ellipse lies to the right of the logarithm cut."
   states age_centre - age_major > 0
 
@@ -34,7 +34,7 @@ claim age_log_domain discharges math.cpl_age_log_domain
 
 -- At w0 = -0.5, wa = 0.5, Im(L) = 3 Re(x) Im(x). Its magnitude
 -- is below one on the filled ellipse, so the reference has Re(D) > 0.
-assumption math.cpl_age_zero_free_reference: MathematicalPremise
+assumption math.cpl_age_zero_free_reference: mathematical
     "The CPL age denominator has a zero-free reference at w0=-0.5, wa=0.5."
   states 3 * (age_centre + age_major) * age_minor < 1
 
@@ -86,7 +86,7 @@ table age_right_tiles(arc, lo, hi)
   | t4 => 1, 0, 0.3
   | t5 => 1, 0.3, 0.6
 
-assumption math.cpl_age_left_arc: MathematicalPremise
+assumption math.cpl_age_left_arc: mathematical
     "The modulus of the unweighted CPL age kernel is below age_modulus on the lower left contour arc."
   states forall r in age_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -98,7 +98,7 @@ claim age_left_arc discharges math.cpl_age_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_age_upper_left_arc: MathematicalPremise
+assumption math.cpl_age_upper_left_arc: mathematical
     "The modulus of the unweighted CPL age kernel is below age_modulus on the upper left contour."
   states forall r in age_upper_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -110,7 +110,7 @@ claim age_upper_left_arc discharges math.cpl_age_upper_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_age_right_arc: MathematicalPremise
+assumption math.cpl_age_right_arc: mathematical
     "The modulus of the unweighted CPL age kernel is below age_modulus on the right contour."
   states forall r in age_right_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -122,7 +122,7 @@ claim age_right_arc discharges math.cpl_age_right_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_age_matter_domain: MathematicalPremise
+assumption math.cpl_age_matter_domain: mathematical
     "The historical CPL matter fraction lies within the interval used by the age proof."
   states forall h in [0.6, 0.8],
       forall bc in [0.13, 0.15], age_matter_min < (bc + flrw_massive_nu(1)) / h^2 < age_matter_max
@@ -150,7 +150,7 @@ def age_omitted_mass =
 -- masses times 2/sqrt(0.2). Their difference is bounded by the larger.
 def age_tail_scale = 4.5
 
-assumption math.cpl_age_tail_bound: MathematicalPremise
+assumption math.cpl_age_tail_bound: mathematical
     "The age kernel on the omitted segment is nonnegative and below age_tail_scale*x²."
   states age_tail_scale^2 * age_matter_min > 4
 
@@ -158,7 +158,7 @@ claim age_tail_scale_bound discharges math.cpl_age_tail_bound
   expect conditional_result
   by exact_rational
 
-assumption math.cpl_age_conversion: MathematicalPremise
+assumption math.cpl_age_conversion: mathematical
     "The historical h range gives a time conversion below 17 Gyr."
   states 1 / (0.6 * H100 * 1 Gyr) < 17
 

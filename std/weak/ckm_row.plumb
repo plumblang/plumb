@@ -10,13 +10,13 @@ roles ckm {
   isospin_decay_constant_ratio "Kaon-to-pion decay-constant ratio in isosymmetric QCD"
 }
 
-assumption ontology.kaon_left_handed_current: PhysicalOntology
+assumption ontology.kaon_left_handed_current: ontology
     "Universal left-handed charged current for the kaon and pion decays"
 
-assumption ontology.first_row_ckm_unitarity: PhysicalOntology
+assumption ontology.first_row_ckm_unitarity: ontology
     "The sum of the three first-row CKM magnitudes squared is one"
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.kl3_decay_fit "Dispersive kaon form-factor shapes with radiative and isospin corrections"
   regime.kmu2_decay_fit "Photon-inclusive widths corrected for QED and strong isospin breaking"
   regime.milc_2019_fplus "Four-flavor HISQ lattice QCD with the neutral-channel isospin correction"
@@ -25,7 +25,7 @@ assumptions RegimeApproximation {
       "Treat the different isosymmetric kaon mass tunings as equivalent at summary precision"
 }
 
-assumption stat.kaon_summary_gaussian: StatisticalModel
+assumption stat.kaon_summary_gaussian: statistical
     "Gaussian approximations to the quoted kaon summary uncertainties"
 
 -- Cirigliano et al. 2023, doi:10.1016/j.physletb.2023.137748, Sec. 2 and Table 1 (CC BY 4.0).

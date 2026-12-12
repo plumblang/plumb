@@ -1,5 +1,5 @@
 -- expect: P0302 sn_axes#3
-assumption stat.gaussian_magnitudes : StatisticalModel
+assumption stat.gaussian_magnitudes : statistical
 
 artifact sn_axes  : Axes  from "data/sn.axes.json"
 artifact sn_table : Table from "data/sn.table.json" axes sn_axes

@@ -18,7 +18,7 @@ roles photometry {
   vega_mag: mag "Magnitude relative to the adopted Vega reference in the passband."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.photon_counting_passband
       "Response is per incident photon. Flux densities and pivot wavelength use the same telescope, detector, and passband."
   calibration.matched_photometric_sensitivity

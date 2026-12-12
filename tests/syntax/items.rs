@@ -19,7 +19,7 @@ const MODULE: &str = r#"
 -- File preamble.
 import    std.cosmology -- import note
 import std.second
-assumption stat.gaussian  : StatisticalModel "Gaussian \"errors\""
+assumption stat.gaussian  : statistical "Gaussian \"errors\""
 artifact data : Vector[data.axes, km/s] -- artifact header
  from "data/sample.table.json"
  axes data_axis
@@ -53,7 +53,7 @@ inference refined : astro.flux as mag {
   conditioned on model requires stat.gaussian
   supersedes  flux when not ontology.background,stat.gaussian
 }
-prediction baseline : astro.flux {
+benchmark baseline : astro.flux {
   derived from template
 }
 def one = 1e0
@@ -251,7 +251,7 @@ fn every_declaration_and_clause_round_trips() {
     assert!(canonical.contains(
         "role astro.flux: mag \"Calibrated \\\"flux\\\"\" -- role note\n\nrole astro.bias\n"
     ));
-    assert!(canonical.contains("prediction baseline: astro.flux {\n  derived from template\n}\n"));
+    assert!(canonical.contains("benchmark baseline: astro.flux {\n  derived from template\n}\n"));
     assert!(
         canonical.contains("  supersedes flux when not ontology.background, stat.gaussian\n}\n")
     );
@@ -285,7 +285,7 @@ fn every_declaration_and_clause_round_trips() {
 const LADDER: &str = r#"
 import std.statistics
 import   std.cosmology.flrw ( E_flat,I_flat  as comoving_integral ) -- selective
-assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
+assumption calibration.gaia_dr3_zp : calibration
 convention c_si : m/s = 299792458 m/s "SI 2019 exact definition"
 convention parsec_ratio : Dimensionless = 1
 role cepheid.mag_w : mag
@@ -699,7 +699,7 @@ fn grouped_declarations_predictions_and_scalar_readings_round_trip() {
   length : m "Measured length"
   ratio
 }
-assumptions RegimeApproximation { regime.linear "Linear response" }
+assumptions regime { regime.linear "Linear response" }
 theory T {
   param H in [60, 80] km/s/Mpc
   param omega in [0.1, 0.5]
@@ -718,7 +718,7 @@ measurement obs : lab.length = 1 + 2 +- 1/2 m
     let formatted = format(&module, &file);
     for part in [
         "roles lab {",
-        "assumptions RegimeApproximation {",
+        "assumptions regime {",
         "predict assuming regime.linear {",
         "lab.length(z)",
         "square(x) = x^2",
@@ -774,7 +774,7 @@ fn retired_declaration_and_proof_spellings_are_rejected() {
         "measurement old : lab.mass\n  value 1",
         "scope s { obligation c }",
         "scope s\n  check c",
-        "assumption math.p : MathematicalPremise\n  states 1 == 1\n  discharged by c",
+        "assumption math.p : mathematical\n  states 1 == 1\n  discharged by c",
         "claim c discharges math.p, math.q by exact_rational",
         "claim c by exact_rational",
     ] {

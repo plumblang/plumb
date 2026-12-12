@@ -91,7 +91,7 @@ fn assumption_kinds_form_a_closed_set() {
     base.check().assert_clean().assert_has_findings();
     let folklore = base.edit(replace_in(
         "stat.independent_gaussian_anchors",
-        ": StatisticalModel",
+        ": statistical",
         ": Folklore",
     ));
     folklore
@@ -124,8 +124,8 @@ fn duplicate_definitions_are_rejected() {
     base.check().assert_clean().assert_has_findings();
     let dup = base.edit(replace_in(
         "a_mu_sm_2025",
-        "prediction a_mu_sm_2025",
-        "prediction a_mu_sm_2020",
+        "benchmark a_mu_sm_2025",
+        "benchmark a_mu_sm_2020",
     ));
     dup.check_expecting_diagnostics()
         .assert_code(Code::DuplicateDefinition);

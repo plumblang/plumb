@@ -19,7 +19,7 @@ def hensen_wins =
     )
 
 -- Elkouss and Wehner (2016), Fig. 1, uses this bound on excess predictability per setting bit.
-assumption calibration.hensen_2015_trial_protocol: CalibrationAndInstrument
+assumption calibration.hensen_2015_trial_protocol: calibration
     "Use the published Delft event-ready trial definition, space-time assessment and setting RNG calibration."
 
 def hensen_setting_bias = 1.08e-5

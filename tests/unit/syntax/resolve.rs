@@ -171,7 +171,7 @@ mod tests {
         let file = SourceFile::new(
             "references.plumb",
             r#"
-assumption math.rule : MathematicalPremise
+assumption math.rule : mathematical
 artifact dataset : Table
   from "data/dataset.table.json"
   rows 1
@@ -369,8 +369,8 @@ compare failed : anchor_3 ~ concrete
 
     const RUNGS: &str = "import std.statistics
 
-assumption stat.rung  : StatisticalModel
-assumption calib.rung : CalibrationAndInstrument
+assumption stat.rung  : statistical
+assumption calib.rung : calibration
 
 role demo.cal   : Dimensionless
 role demo.other : Dimensionless
@@ -556,7 +556,7 @@ def f = g",
         let module = "role demo.r : Dimensionless
 convention calibration : Dimensionless = 1
 measurement raw : demo.r = 4 +- 1
-prediction adjusted : demo.r {
+benchmark adjusted : demo.r {
   value 3
   derived from raw, calibration
 }";
@@ -614,7 +614,7 @@ measurement total : spectrum.flux {
     fn dotted_selections_load_only_selected_exports_and_their_dependencies() {
         let module = r#"role cosmo.drag_horizon : Mpc
 role cosmo.hubble_constant : km/s/Mpc
-assumption regime.drag : RegimeApproximation
+assumption regime.drag : regime
 scope cosmo.survey {
   open foreground "foreground"
 }
@@ -797,9 +797,9 @@ rule response: (a.elapsed, b.elapsed) -> demo.result
 
     #[test]
     fn selective_import_brings_the_fiducial_template_of_a_conditioned_observable() {
-        let module = "assumption regime.fit : RegimeApproximation
+        let module = "assumption regime.fit : regime
 role demo.x : Dimensionless
-prediction template : demo.x as Dimensionless {
+benchmark template : demo.x as Dimensionless {
   value 10
   derived from benchmark.template
   conditioned on shared_fit requires regime.fit
@@ -809,7 +809,7 @@ inference fitted : demo.x as Dimensionless {
   conditioned on shared_fit requires regime.fit
     valid when abs(predicted / fiducial - 1) <= 0.1
 }
-prediction other_template : demo.x as Dimensionless {
+benchmark other_template : demo.x as Dimensionless {
   value 1000
   derived from benchmark.other
   conditioned on other_fit requires regime.fit
@@ -870,7 +870,7 @@ def calibrated(x : Dimensionless) = x
         }
     }
 
-    const EVERYWHERE: &str = "assumption a.one : StatisticalModel
+    const EVERYWHERE: &str = "assumption a.one : statistical
 role ro.v : Dimensionless
 artifact ax : Axes from \"ax.json\" rows 1
 artifact cov : Matrix from \"cov.json\" axes ax includes nu
@@ -941,7 +941,7 @@ scope sc.one {
             "gap",
         ];
         let mut entry =
-            String::from("assumption a.one : MathematicalPremise\nrole ro.v : Dimensionless\n");
+            String::from("assumption a.one : mathematical\nrole ro.v : Dimensionless\n");
         for name in hidden {
             if name == "th" {
                 entry.push_str("theory th { predict ro.v = 1 }\n");

@@ -16,7 +16,7 @@ fn duplicate_empty_class_version_header_is_refused() {
 }
 
 const LIBRARY: &str = r#"
-assumption regime.template : RegimeApproximation
+assumption regime.template : regime
 role probe.summary : Dimensionless
 role probe.ruler : Mpc
 role probe.angle : Dimensionless

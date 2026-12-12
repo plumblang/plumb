@@ -1,5 +1,5 @@
 -- expect: P0120 anchor_missing
-assumption stat.independent_gaussian_anchors : StatisticalModel
+assumption stat.independent_gaussian_anchors : statistical
 
 theory shared_mean {
   param theta : Dimensionless

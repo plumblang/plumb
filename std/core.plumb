@@ -4,11 +4,11 @@ roles codata {
   newton_G: m^3/kg/s^2 "Newtonian constant of gravitation."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.codata_2022 "CODATA 2022 recommended adjustment of fundamental physical constants."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.codata_gaussian "CODATA 2022 Gaussian marginal uncertainty"
 }
 
@@ -116,7 +116,7 @@ convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2
 
 -- CODATA 2022, doi:10.1103/RevModPhys.97.025002, Sec. VI and Tables XI, XIV, XXV.
 -- In SI, m_e = 2 h R∞ / (c α²). The published marginal includes the adjustment covariance.
-assumption ontology.codata_2022_spectroscopic_adjustment: PhysicalOntology
+assumption ontology.codata_2022_spectroscopic_adjustment: ontology
     "Use the CODATA 2022 hydrogenic level and electron-anomaly theory in the joint adjustment of the Rydberg and fine-structure constants."
 
 inference m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg {

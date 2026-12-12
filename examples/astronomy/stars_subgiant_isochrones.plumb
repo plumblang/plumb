@@ -53,7 +53,7 @@ compare bond_omitted_abundances_refused: bond_2013_hd140283_age ~ hd140283_birth
 -- Fig. 1 gives about 13.8 and 13.3 Gyr for initial oxygen increases of 0.15
 -- and 0.30 dex. Test the envelope of those examples and the nominal fit;
 -- its endpoints are rounded and it is a sensitivity trial at fixed microphysics.
-assumption regime.bond_fig1_oxygen_trial: RegimeApproximation
+assumption regime.bond_fig1_oxygen_trial: regime
     "Allow the age offset within the envelope spanned by the three Figure 1 examples and keep the nominal photometric width fixed."
 
 bounded bond_fig1_oxygen_range: abs(delta) <= 0.58 Gyr assuming stat.box_bound_modeling

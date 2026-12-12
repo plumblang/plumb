@@ -190,7 +190,7 @@ fn conditional_input_preserves_pass_conflict_and_refusal() {
     let tmp = workspace(
         r#"
 role lab.signal: Dimensionless
-assumption stat.hold: StatisticalModel "Hold this calibration at its centre."
+assumption stat.hold: statistical "Hold this calibration at its centre."
 def central = 4
 measurement reference: lab.signal = central +- 10
 def nominal = central fixed from reference assuming stat.hold
@@ -628,9 +628,9 @@ fn resolved_rule_chain_keeps_premises_distinct_from_statistical_noise() {
 role lab.raw: Dimensionless
 role lab.mid: Dimensionless
 role lab.final: Dimensionless
-assumption calibration.read: CalibrationAndInstrument "Detector scale."
+assumption calibration.read: calibration "Detector scale."
 assumptions readings = calibration.read
-assumption regime.safe: RegimeApproximation "Readout within calibrated range."
+assumption regime.safe: regime "Readout within calibrated range."
 bounded drift: abs(delta) <= 0.1 assuming calibration.read
 inference obs: lab.final = 0 +- 1 {
    shared drift along 1
@@ -698,8 +698,8 @@ compare check_detector: obs ~ detector accept chi2 <= 9 by gaussian_ldlt
 fn nested_bundle_does_not_restore_a_withdrawn_premise() {
     let tmp = workspace(
         r#"
-assumption sci.p: RegimeApproximation
-assumption sci.q: RegimeApproximation
+assumption sci.p: regime
+assumption sci.q: regime
 assumptions both = sci.p, sci.q
 assumptions group = both
 role demo.signal: Dimensionless
@@ -773,7 +773,7 @@ claim proof: model supports positive by exact_symbolic
 fn discharged_premise_points_to_the_checked_certificate() {
     let tmp = workspace(
         r#"
-assumption math.identity: MathematicalPremise "Unit identity." states 1 == 1
+assumption math.identity: mathematical "Unit identity." states 1 == 1
 claim identity discharges math.identity by exact_rational
 claim use: 1 == 1 assuming math.identity by exact_rational
 "#,

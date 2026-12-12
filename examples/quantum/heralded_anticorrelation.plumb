@@ -3,7 +3,7 @@ import std.quantum.heralded_anticorrelation
 
 -- Supplementary Information §§I and VI describe the per-channel time-tagger dead time
 -- of 86 ns and how the analysis counts two detections in the same fluorescence gate.
-assumption calibration.li_2023_fluorescence_gates: CalibrationAndInstrument
+assumption calibration.li_2023_fluorescence_gates: calibration
     "Each reported Detector 1 herald defines a 10 ns fluorescence gate. The two singles and coincidence counts are binary outcomes for the same gates."
 
 def heralds = sum(row in li_2023_fluorescence_counts, row["heralds"])

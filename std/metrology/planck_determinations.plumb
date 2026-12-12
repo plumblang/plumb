@@ -8,13 +8,13 @@ roles planck_metrology {
   historical_molar_planck_constant: J*s/mol "The product N_A h in pre-2019 SI units."
 }
 
-assumption calibration.planck_pre_2019_si: CalibrationAndInstrument
+assumption calibration.planck_pre_2019_si: calibration
     "Use the prototype-based SI kilogram and the pre-2019 mole definition, with exact molar mass constant 0.001 kg/mol."
 
-assumption calibration.kibble_conventional_electrical_scale: CalibrationAndInstrument
+assumption calibration.kibble_conventional_electrical_scale: calibration
     "Use the 1990 conventional volt and ohm and the Josephson and quantum Hall relations to reduce the force and velocity balances."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.planck_published_standard_uncertainties
       "Use the original combined standard uncertainties as Gaussian scalars. The CODATA 2017 fit's uncertainty expansion is separate."
   stat.planck_cross_method_covariance

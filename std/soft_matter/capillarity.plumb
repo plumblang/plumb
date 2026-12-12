@@ -1,6 +1,6 @@
 -- Static Young–Laplace pressure and the Jurin rise in a circular capillary.
 -- For the cylindrical-tube equations, see Baek et al. (2021), Eqs. (6)–(8), doi:10.3390/app11083533.
-assumption regime.narrow_equilibrium_capillary: RegimeApproximation
+assumption regime.narrow_equilibrium_capillary: regime
     "A vertical circular tube is narrow relative to the capillary length, with hydrostatic equilibrium, uniform surface tension and a nearly spherical meniscus."
 
 -- Gas pressure minus liquid pressure for a wetting meniscus. The contact angle is measured through the liquid.

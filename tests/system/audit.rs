@@ -16,7 +16,7 @@ use tempfile::{TempDir, tempdir};
 const LIBRARY: &str = r#"
 role particle.delta : Dimensionless
 role cosmo.ruler : Dimensionless
-assumption calibration.reviewed : RegimeApproximation
+assumption calibration.reviewed : regime
 measurement near : particle.delta {
   value 0
   noise gaussian(sigma = 1)
@@ -39,7 +39,7 @@ scope frozen {
 }
 "#;
 const CANDIDATE: &str = r#"
-assumption regime.cand.new : RegimeApproximation
+assumption regime.cand.new : regime
 theory proposal {
   param x : Dimensionless in [-10, 10]
   assume regime.cand.new
@@ -332,7 +332,7 @@ fn forbidden_declarations_shadowing_and_candidate_scopes_are_diagnostics() {
     for item in [
         "measurement forged : particle.delta {\n  value 0\n}",
         "inference forged : particle.delta {\n  value 0\n}",
-        "prediction forged : particle.delta {\n  value 0\n}",
+        "benchmark forged : particle.delta {\n  value 0\n}",
         "artifact forged : Axes from \"data.json\" rows 1",
         "table forged (v)\n  | row => 1",
         "nuisance forged : mag ~ gaussian(sigma = 1 mag)",
@@ -346,10 +346,7 @@ fn forbidden_declarations_shadowing_and_candidate_scopes_are_diagnostics() {
     ] {
         refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{item}"), "P0342");
     }
-    for item in [
-        "assumption calibration.reviewed : RegimeApproximation",
-        "def far = 1",
-    ] {
+    for item in ["assumption calibration.reviewed : regime", "def far = 1"] {
         refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{item}"), "P0341");
     }
     refuses_mem(
@@ -399,7 +396,7 @@ fn referee_policy_formats_and_resolves() {
         "predict particle.delta = x",
         "predict particle.delta = x\n predict cosmo.ruler = x",
     );
-    let library = library.replace("RegimeApproximation", "PhysicalOntology");
+    let library = library.replace(": regime", ": ontology");
     assert_eq!(
         reason(
             &audit_mem(
@@ -711,7 +708,7 @@ fn a_grant_under_an_import_alias_keeps_premise_identity_but_no_authority() {
 #[test]
 fn candidate_grant_hints_follow_the_failed_conditioning_path() {
     let library = r#"
-assumption reviewed: RegimeApproximation
+assumption reviewed: regime
 role probe.input
 role probe.output
 role probe.other
@@ -963,8 +960,8 @@ fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
 #[test]
 fn candidate_namespace_applies_to_entries_imports_and_groups() {
     for declaration in [
-        "assumption regime.x : RegimeApproximation",
-        "assumptions RegimeApproximation { regime.x }",
+        "assumption regime.x : regime",
+        "assumptions regime { regime.x }",
     ] {
         refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{declaration}"), "P0343");
         let fixture = Fixture::new(LIBRARY, &format!("import helper\n{CANDIDATE}"));
@@ -1120,7 +1117,7 @@ fn audit_denies_study_limits_separately_and_preserves_receipts() {
 fn complexity_and_identifiability_follow_the_candidate_and_evaluated_scope() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
-assumption baseline.premise : RegimeApproximation
+assumption baseline.premise : regime
 role demo : Dimensionless
 measurement data : demo = 0 +- 1 {}
 theory reference {
@@ -1132,7 +1129,7 @@ scope frozen {
   check agreement: data accept chi2 <= 4
 }"#;
     let candidate = r#"
-assumption regime.cand.new : RegimeApproximation
+assumption regime.cand.new : regime
 def shift(x) = 0.25 * x + 0.5 - 1 / 2
 theory proposal {
   param x in [-1, 1]
@@ -1207,15 +1204,15 @@ theory proposal {
 fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
     let lib = LIBRARY
         .replace(
-            "calibration.reviewed : RegimeApproximation",
-            "calibration.reviewed : MathematicalPremise\n  states 1 == 1",
+            "calibration.reviewed : regime",
+            "calibration.reviewed : mathematical\n  states 1 == 1",
         )
         .replace(
             "claim identity : 1 == 1\n",
             "claim identity : 1 == 1\n  discharges calibration.reviewed\n",
         );
     let candidate = CANDIDATE.replace("assuming calibration.reviewed", "predict cosmo.ruler = x");
-    let missing = LIBRARY.replace("RegimeApproximation", "MathematicalPremise");
+    let missing = LIBRARY.replace(": regime", ": mathematical");
     assert_eq!(
         reason(&audit_mem(&missing, &candidate).findings["frozen::distant"]),
         RefusalReason::IncompatibleConditioning
@@ -1233,12 +1230,7 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
             ("identity", "exact_rational")
         );
     }
-    for kind in [
-        "PhysicalOntology",
-        "CalibrationAndInstrument",
-        "RegimeApproximation",
-        "NumericalApproximation",
-    ] {
+    for kind in ["ontology", "calibration", "regime", "numerical"] {
         let library = format!(
             "assumption other.reviewed : {kind}\n{}",
             lib.replace(
@@ -1265,7 +1257,7 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
 fn partially_covered_scope_reports_incomplete_not_unaffected() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
-assumption cond.early : PhysicalOntology
+assumption cond.early : ontology
 role early : Dimensionless
 role late : Dimensionless
 measurement late_obs : late = 0 +- 1 {}
@@ -1314,7 +1306,7 @@ theory proposal {
 fn physical_boxes_baseline_params_and_constant_bypasses_are_priced_soundly() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
-assumption baseline.early : PhysicalOntology
+assumption baseline.early : ontology
 role rate : km/s/Mpc
 role ratio : Dimensionless
 measurement h0_obs : rate = 70 +- 5 km/s/Mpc {}
@@ -1337,7 +1329,7 @@ scope frozen {
 
     // 1-parameter extension with realistic physical box + 1 dropped baseline assumption: price = 2.
     let rd_like = r#"
-assumption ontology.cand.early : PhysicalOntology
+assumption ontology.cand.early : ontology
 theory proposal extends reference {
   param eps in [0, 0.1]
   assume ontology.cand.early
@@ -1513,7 +1505,7 @@ scope frozen {
 fn candidate_to_candidate_extends_preserves_scope_allowed_grants() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
-assumption calibration.allowed : RegimeApproximation
+assumption calibration.allowed : regime
 role demo : Dimensionless
 inference obs : demo = 0 +- 1 {
   conditioned on standard requires calibration.allowed
@@ -1537,7 +1529,7 @@ theory proposal extends cand_base {}"#;
 
     // Explicitly `allow`ed grant on candidate theory also satisfies a downstream `rule ... requires`.
     let rule_lib = r#"
-assumption calibration.allowed : RegimeApproximation
+assumption calibration.allowed : regime
 role raw : Dimensionless
 role derived_role : Dimensionless
 rule lift : (raw) -> derived_role
@@ -1721,7 +1713,7 @@ theory proposal {
 #[test]
 fn rule_requirements_use_scope_allowed_candidate_theory_grants() {
     let library = r#"
-assumption reviewed : PhysicalOntology
+assumption reviewed : ontology
 role probe.input
 role probe.output
 role probe.other
@@ -1763,7 +1755,7 @@ theory proposal {
     );
 
     let external = r#"
-prediction external_input: probe.input {
+benchmark external_input: probe.input {
   value 0
   assuming reviewed
   derived from benchmark.independent
@@ -1837,7 +1829,7 @@ prediction external_input: probe.input {
 #[test]
 fn inherited_theory_grant_cannot_authorize_an_added_candidate_input() {
     let library = r#"
-assumption reviewed: PhysicalOntology
+assumption reviewed: ontology
 role probe.input
 role probe.inherited
 role probe.output
@@ -1866,7 +1858,7 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
 mod surplus;
 
 const SURPLUS_LIBRARY: &str = r#"
-assumption calibration.sn_universality : CalibrationAndInstrument
+assumption calibration.sn_universality : calibration
 role local.h0 : Dimensionless
 role early.h0 : Dimensionless
 role late.shape : Dimensionless
@@ -2013,7 +2005,7 @@ scope frozen { baseline reference check network: problem, bystander accept chi2 
 }
 
 const TIERED_LIBRARY: &str = r#"
-assumption ontology.lcdm_early : PhysicalOntology
+assumption ontology.lcdm_early : ontology
 role cosmo.rd : Dimensionless
 role cosmo.theta : Dimensionless
 role late.h : Dimensionless
@@ -2132,7 +2124,7 @@ fn supersedes_routes_a_dropped_premise_to_the_deeper_tier() {
     // The referee cannot name a requirement the summary does not carry.
     refuses_mem(
         &format!(
-            "assumption regime.other : RegimeApproximation\n{}",
+            "assumption regime.other : regime\n{}",
             TIERED_LIBRARY.replace("when not ontology.lcdm_early", "when not regime.other")
         ),
         NON_LCDM,
@@ -2186,7 +2178,7 @@ scope other {
 fn supersession_keeps_a_summary_whose_own_role_grants_the_premise() {
     use plumb::domain::AuditStatus;
     let lib = r#"
-assumption regime.fit: RegimeApproximation
+assumption regime.fit: regime
 role a
 role b
 role deeper
@@ -2224,7 +2216,7 @@ scope frozen { check joint: first, second accept chi2 <= 1 }
 #[test]
 fn superseding_observations_require_their_own_upstream_results() {
     use plumb::domain::AuditStatus;
-    let library = TIERED_LIBRARY.replace("measurement cmb_early", "assumption calib: CalibrationAndInstrument\nclaim calibrated: 1 == 1 assuming calib by exact_rational\nmeasurement cmb_early")
+    let library = TIERED_LIBRARY.replace("measurement cmb_early", "assumption calib: calibration\nclaim calibrated: 1 == 1 assuming calib by exact_rational\nmeasurement cmb_early")
         .replace("  supersedes", "  derived from calibrated\n  supersedes");
     for (goal, expected) in [
         ("1 == 1", AuditStatus::Consistent),
@@ -2259,7 +2251,7 @@ const MIXED_LIBRARY: &str = r#"
 role demo.lag : Dimensionless
 role demo.other : Dimensionless
 role demo.missing : Dimensionless
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 measurement lagged : demo.lag {
   value 0
   bounded source: abs(delta) <= 2 along 1

@@ -14,10 +14,10 @@ def fitted_intercept = 94756.178 m^2/s^2
 -- Table 12, first May 8 reading, at 101.85 kPa with the transducers correctly installed.
 def finite_pressure_reading = 94779.869 m^2/s^2
 
-assumption calibration.nbs_1988_acoustic_scales: CalibrationAndInstrument
+assumption calibration.nbs_1988_acoustic_scales: calibration
     "The 1988 triple-point temperature scale, Ar-M sample mass ratio and corrected spherical-cavity fit apply."
 
-assumption stat.nbs_1988_reported_standard_error: StatisticalModel
+assumption stat.nbs_1988_reported_standard_error: statistical
     "Use the combined standard error of R in Table 1 and section 11 as a scalar Gaussian approximation."
 
 inference nbs_1988_acoustic_result: acoustics.molar_gas_constant = 8.314471 +- 0.000014 J/mol/K {

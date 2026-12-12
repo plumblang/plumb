@@ -45,7 +45,7 @@ fn reported_differences_keep_the_source_without_counting_a_second_observation() 
 role lab.signal: Dimensionless
 def centre = 4
 measurement primary: lab.signal = centre +- 1
-assumption stat.printed: StatisticalModel "Use the printed value with the separately reported error."
+assumption stat.printed: statistical "Use the printed value with the separately reported error."
 def nominal = centre fixed from primary assuming stat.printed
 inference difference: lab.signal = (6 - nominal) +- 0.5 {
   derived from primary
@@ -225,7 +225,7 @@ role lab.residual: Dimensionless
 def setting = 3
 def readout = 4
 measurement sample: lab.signal = readout +- 1
-prediction reference: lab.signal = setting +- 1 {
+benchmark reference: lab.signal = setting +- 1 {
   derived from benchmark.response_at_setting
 }
 inference residual: lab.residual {
@@ -237,7 +237,7 @@ theory trial {
 compare fixed_input: residual ~ trial
   accept chi2 <= 4
   by gaussian_ldlt
-prediction wrapped: lab.residual {
+benchmark wrapped: lab.residual {
   value readout - setting
   derived from benchmark.other_response
 }
@@ -263,7 +263,7 @@ fn interval_endpoints_are_observations_but_confidence_levels_are_not() {
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.profile: StatisticalModel "Reported 90% confidence set."
+assumption stat.profile: statistical "Reported 90% confidence set."
 def low = 2
 def high = 6
 def confidence = 0.9
@@ -431,7 +431,7 @@ role lab.signal: Dimensionless
 def setting = 3
 def measured = 4
 measurement sample: lab.signal = measured +- 1
-prediction reference: lab.signal = setting +- 1 {
+benchmark reference: lab.signal = setting +- 1 {
   derived from benchmark.response_at_setting
 }
 inference residual: lab.signal {
@@ -569,9 +569,9 @@ compare large: remaining ~ zero accept chi2 <= 9 by gaussian_ldlt
         .replace(
             "def cut = 0",
             r#"
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "The inferred threshold is uncertain."
-assumption stat.hold: StatisticalModel "Condition on the inferred threshold."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "The inferred threshold is uncertain."
+assumption stat.hold: statistical "Condition on the inferred threshold."
 def level = 0
 inference run: lab.signal = level +- 1 {
   assuming stat.fit
@@ -654,7 +654,7 @@ fn the_two_kaon_marginals_cannot_calibrate_each_other_through_a_scalar() {
     let report = evaluate(
         r#"
 import std.weak.ckm_row
-prediction scalar: ckm.kl3_product = 0.78 * kmu2_product_central +- 0.00026 {
+benchmark scalar: ckm.kl3_product = 0.78 * kmu2_product_central +- 0.00026 {
   derived from kmu2_product_central
 }
 compare reuse: kl3_decay_product ~ scalar
@@ -671,8 +671,8 @@ fn scalar_inputs_carry_the_premises_and_refuse_to_drop_the_noise() {
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption ontology.reference: PhysicalOntology "A."
-assumption stat.uncertainty: StatisticalModel "G."
+assumption ontology.reference: ontology "A."
+assumption stat.uncertainty: statistical "G."
 def measured = 4
 inference survey: lab.signal = measured +- 10 {
   assuming stat.uncertainty
@@ -704,7 +704,7 @@ compare propagated: target ~ survey accept chi2 <= 9 by gaussian_ldlt
 
 const CONDITIONED_INPUT: &str = r#"
 role lab.signal: Dimensionless
-assumption stat.hold: StatisticalModel "Condition on the calibration centre in this sensitivity check."
+assumption stat.hold: statistical "Condition on the calibration centre in this sensitivity check."
 def central = 4
 measurement reference: lab.signal = central +- 10
 def nominal = central fixed from reference assuming stat.hold
@@ -744,7 +744,7 @@ fn explicit_fixed_references_are_conditional_and_cannot_hide_overlap() {
 fn fixed_references_require_the_right_source_and_a_statistical_premise() {
     for (from, to) in [
         ("fixed from reference", "fixed from near"),
-        ("StatisticalModel", "RegimeApproximation"),
+        (": statistical", ": regime"),
         ("nominal = central", "nominal = 4"),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -802,7 +802,7 @@ fn importing_a_centre_cannot_change_its_owner_or_erase_its_uncertainty() {
                 "calibration.plumb",
                 r#"
 role lab.signal: Dimensionless
-assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption ontology.instrument: ontology "Sensor law."
 def centre = 4
 def alias = centre
 def scale = 10
@@ -876,7 +876,7 @@ scope frozen { check result: raw accept chi2 <= 9 }
 fn a_transform_inherits_the_same_conditioning_as_an_explicit_sum() {
     for calibration in [
         r#"
-assumption stat.hold: StatisticalModel "Use the calibration centre as fixed."
+assumption stat.hold: statistical "Use the calibration centre as fixed."
 def reading = 4
 inference anchor: lab.signal = reading +- 10 {
   conditioned on physical_model requires ontology.instrument
@@ -893,7 +893,7 @@ def nominal = child.estimate
             r#"
 role lab.signal: Dimensionless
 measurement raw: lab.signal = 0 +- 1
-assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption ontology.instrument: ontology "Sensor law."
 {calibration}
 inference added: lab.signal {{ value raw + nominal }}
 inference shifted: lab.signal {{ value raw transform x => x + nominal }}
@@ -933,7 +933,7 @@ fn hiding_a_fixed_subtraction_in_a_second_observation_cannot_restore_variance() 
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.hold: StatisticalModel "Hold the calibration centre at its published value."
+assumption stat.hold: statistical "Hold the calibration centre at its published value."
 def center = 4
 measurement raw: lab.signal = center +- 1
 measurement other: lab.signal = 4 +- 1
@@ -1019,9 +1019,9 @@ role lab.signal: Dimensionless
 artifact rows_axis: Axes from "rows.json"
 artifact samples: Table[Dimensionless,Dimensionless] from "values.json" axes rows_axis
 artifact mirror: Table[Dimensionless,Dimensionless] from "mirror.json" axes rows_axis
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Original noise."
-assumption stat.other: StatisticalModel "Claimed interval coverage."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Original noise."
+assumption stat.other: statistical "Claimed interval coverage."
 def reading = sum(row in samples, row["v"])
 def relay(x) = (x + x) / 2
 def copied = sum(sample in mirror, relay(sample["v"]))
@@ -1082,7 +1082,7 @@ role lab.signal: Dimensionless
 table cells(v)
   | first => 1
   | second => 3
-assumption stat.other: StatisticalModel "Only for the reanalysis."
+assumption stat.other: statistical "Only for the reanalysis."
 measurement original: lab.signal = sum(row in cells, row["v"]) +- 10
 inference reanalysis: lab.signal = sum(r in cells, r["v"] + 0) +- 1 {
   derived from original
@@ -1112,9 +1112,9 @@ fn a_new_noise_clause_does_not_replace_a_named_calibrations_uncertainty() {
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Independent calibration noise."
-assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Independent calibration noise."
+assumption stat.hold: statistical "Condition on the calibration centre."
 def reading = 4
 inference anchor: lab.signal = reading +- 10 {
   assuming stat.fit
@@ -1152,8 +1152,8 @@ fn an_unused_reanalysis_cannot_change_the_original_score_or_conditioning() {
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption ontology.instrument: PhysicalOntology "Used only by the reanalysis."
-assumption stat.fit: StatisticalModel "Reanalysed summary."
+assumption ontology.instrument: ontology "Used only by the reanalysis."
+assumption stat.fit: statistical "Reanalysed summary."
 def reading = 4
 def alias = reading
 measurement original: lab.signal = reading +- 10
@@ -1222,9 +1222,9 @@ fn transparent_names_and_interval_endpoints_do_not_hide_a_calibration() {
             let source = format!(
                 r#"
 role lab.signal: Dimensionless
-assumption ontology.instrument: PhysicalOntology "Original instrument."
-assumption stat.fit: StatisticalModel "Published calibration."
-assumption stat.other: StatisticalModel "Independent claimed error."
+assumption ontology.instrument: ontology "Original instrument."
+assumption stat.fit: statistical "Published calibration."
+assumption stat.other: statistical "Independent claimed error."
 def reading = 4
 def alias = reading
 def identity(x) = x
@@ -1260,7 +1260,7 @@ fn identity_is_formal_and_preserves_distinct_readings_and_the_original_domain() 
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.other: StatisticalModel "Assumed by the reanalysis alone."
+assumption stat.other: statistical "Assumed by the reanalysis alone."
 def reading = 4
 def separate = 4
 def shared_input = 4
@@ -1340,7 +1340,7 @@ compare contrast: a ~ b accept chi2 <= 9 by gaussian_ldlt
 
     let implicit = source.replace(
         "theory first extends shared_sensor {}",
-        "assumption calibration.sensor: CalibrationAndInstrument\n\
+        "assumption calibration.sensor: calibration\n\
          theory first extends shared_sensor { assume calibration.sensor }",
     );
     let implicit = crate::support::Case::inline("test.plumb", &implicit).check();
@@ -1372,7 +1372,7 @@ fn comparing_in_reverse_keeps_the_same_calibration_and_the_same_propagated_varia
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.hold: StatisticalModel "Hold the central value as a reference."
+assumption stat.hold: statistical "Hold the central value as a reference."
 def center = 4
 measurement raw: lab.signal = center +- 1
 measurement other: lab.signal = 4 +- 1
@@ -1406,7 +1406,7 @@ fn a_first_order_expansion_must_keep_the_full_slope_on_the_stochastic_input() {
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.hold: StatisticalModel "Expand the square locally at the observed centre."
+assumption stat.hold: statistical "Expand the square locally at the observed centre."
 def center = 4
 measurement raw: lab.signal = center +- 1
 def nominal = center fixed from raw assuming stat.hold
@@ -1440,12 +1440,12 @@ fn shared_fixed_zero_points_do_not_hide_reuse_of_an_exposure() {
 role lab.signal: Dimensionless
 def bias = 1
 measurement zero_point: lab.signal = bias +- 2
-assumption stat.zero: StatisticalModel "Condition on the independent zero point."
+assumption stat.zero: statistical "Condition on the independent zero point."
 def zero = bias fixed from zero_point assuming stat.zero
 def signal = 3
 def supplied = signal + zero
 inference exposure: lab.signal = supplied +- 1
-assumption stat.hold: StatisticalModel "Hold the central value of this exposure."
+assumption stat.hold: statistical "Hold the central value of this exposure."
 def nominal = supplied fixed from exposure assuming stat.hold
 measurement other: lab.signal = 4 +- 1
 def repeated = signal + zero
@@ -1481,7 +1481,7 @@ fn holding_the_same_external_reference_does_not_duplicate_two_distinct_observati
 role lab.signal: Dimensionless
 def reading = 4
 measurement anchor: lab.signal = reading +- 1
-assumption stat.hold: StatisticalModel "Condition on an independent reference."
+assumption stat.hold: statistical "Condition on an independent reference."
 def nominal = reading fixed from anchor assuming stat.hold
 measurement a: lab.signal = 5 +- 1
 measurement b: lab.signal = 7 +- 1
@@ -1511,7 +1511,7 @@ fn identical_conditioned_residuals_can_be_used_once_but_are_not_two_measurements
     let report = evaluate(
         r#"
 role lab.signal: Dimensionless
-assumption stat.printed: StatisticalModel "Use the printed exposure with its own published variance."
+assumption stat.printed: statistical "Use the printed exposure with its own published variance."
 def level = 4
 measurement exposure: lab.signal = level +- 1
 def nominal = level fixed from exposure assuming stat.printed

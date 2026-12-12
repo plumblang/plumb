@@ -6,14 +6,14 @@ roles ew {
   w_boson_mass: MeV "Running-width W boson rest energy"
 }
 
-assumptions MathematicalPremise {
+assumptions mathematical {
   -- He, Joshi, Lew & Volkas, Phys. Rev. D 43 (1991) R22, family lepton numbers.
   -- All fields are left-handed, with no right-handed neutrinos.
   -- Q_em = T_3 + Y and T(fundamental) = 1/2.
   math.sm_three_weyl_families "Three Standard Model families in Weyl form"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   -- Use the published one-sigma total uncertainties.
   stat.w_mass_marginals "Gaussian W mass fit marginals"
   -- Neglect shared PDF and other inter-experiment covariance.
@@ -109,7 +109,7 @@ claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]^3)
   expect conflict exact_witness
   by exact_rational
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.cdf_w_mass_templates
       "The CDF II simulated lepton, recoil and transverse-mass distributions apply to the proposed mass in the electron and muon channels."
   regime.atlas_w_mass_templates

@@ -24,16 +24,16 @@ roles firas {
   mu_magnitude "Absolute value of the fitted monopole chemical potential"
 }
 
-assumption regime.firas_distortion_projection: RegimeApproximation
+assumption regime.firas_distortion_projection: regime
     "Use the response of the linearized FIRAS fit that re-estimates the monopole temperature and Galactic foreground. The reported sensitivity is after removal of the fitted directions."
 
-assumption regime.firas_only_y_template: RegimeApproximation
+assumption regime.firas_only_y_template: regime
     "The candidate's departure from the Planck monopole is a nonrelativistic Kompaneets y distortion. Fix the chemical-potential amplitude to zero."
 
-assumption regime.firas_only_mu_template: RegimeApproximation
+assumption regime.firas_only_mu_template: regime
     "The candidate's departure from the Planck monopole is a linearized Bose–Einstein chemical-potential distortion. Fix the Compton amplitude to zero."
 
-assumption stat.firas_distortion_published_limit: StatisticalModel
+assumption stat.firas_distortion_published_limit: statistical
     "Apply the published 95% magnitude limit for one distortion at a time. The limit already includes the authors' assessment of systematic and foreground-model variation."
 
 -- The Table 2 statistical widths already include fitting the nuisance
@@ -75,7 +75,7 @@ def firas_y_shape(x, T0: K) =
 
 def firas_mu_shape(x, T0: K) = -firas_planck_slope_shape(x, T0) / firas_planck_argument(x, T0)
 
-assumption regime.firas_band_center_distortion_fit: RegimeApproximation
+assumption regime.firas_band_center_distortion_fit: regime
     "Linearize the released zero-distortion FIRAS residuals at 2.728 K and 9 K on the rounded channel centers. Refit the three null-fit tangents and one distortion in the reconstructed input metric. Instrument band averaging and the full Galactic-model variation are outside this local diagnostic."
 
 -- Parameter rows are CMB temperature tangent, dust amplitude, dust temperature

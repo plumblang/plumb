@@ -6,9 +6,9 @@ use tempfile::tempdir;
 
 const ACTION: &str = r#"role toy.signal : Dimensionless
 def energy(x): Dimensionless = x^2 + 1
-assumption math.energy_positive : MathematicalPremise "The energy density stays positive."
+assumption math.energy_positive : mathematical "The energy density stays positive."
   states forall x in [0, 10], energy(x) > 0
-assumption numeric.energy_sum : NumericalApproximation "Three-term sum of the energy agrees with its closed form."
+assumption numeric.energy_sum : numerical "Three-term sum of the energy agrees with its closed form."
   states energy(0) + energy(1) + energy(2) == 8
 "#;
 
@@ -180,18 +180,12 @@ fn only_provable_premise_kinds_state_a_proposition() {
     let dir = tower(&[("action.plumb", ACTION)]);
     assert!(cli(dir.path(), &["check", "action.plumb"]).status.success());
     for (kind, help) in [
-        ("PhysicalOntology", "test this premise against data"),
-        (
-            "CalibrationAndInstrument",
-            "describe this premise with a string literal",
-        ),
-        (
-            "StatisticalModel",
-            "describe this premise with a string literal",
-        ),
+        ("ontology", "test this premise against data"),
+        ("calibration", "describe this premise with a string literal"),
+        ("statistical", "describe this premise with a string literal"),
     ] {
         let action = ACTION.replace(
-            "math.energy_positive : MathematicalPremise",
+            "math.energy_positive : mathematical",
             &format!("math.energy_positive : {kind}"),
         );
         let dir = tower(&[("action.plumb", &action)]);
@@ -220,20 +214,20 @@ fn discharges_must_name_one_stated_premise_of_the_same_proposition() {
             "same proposition",
         ),
         (
-            "math.energy_positive : MathematicalPremise",
-            "math.energy_positive : RegimeApproximation",
+            "math.energy_positive : mathematical",
+            "math.energy_positive : regime",
             "P0207",
-            "only `MathematicalPremise` and `NumericalApproximation` premises",
+            "only `mathematical` and `numerical` premises",
         ),
         (
-            "numeric.energy_sum : NumericalApproximation \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
-            "numeric.energy_sum : RegimeApproximation \"Three-term sum of the energy agrees with its closed form.\"\n",
+            "numeric.energy_sum : numerical \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
+            "numeric.energy_sum : regime \"Three-term sum of the energy agrees with its closed form.\"\n",
             "P0207",
-            "help: restate the approximation as a `MathematicalPremise` or `NumericalApproximation`",
+            "help: restate the approximation as a `mathematical` or `numerical`",
         ),
         (
-            "numeric.energy_sum : NumericalApproximation \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
-            "numeric.energy_sum : PhysicalOntology \"Three-term sum of the energy agrees with its closed form.\"\n",
+            "numeric.energy_sum : numerical \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
+            "numeric.energy_sum : ontology \"Three-term sum of the energy agrees with its closed form.\"\n",
             "P0207",
             "help: test this premise against data instead of discharging it with a claim",
         ),
@@ -300,8 +294,8 @@ fn a_workspace_module_under_a_std_directory_cannot_discharge_a_standard_library_
 
 const REFEREE: &str = r#"
 role probe.summary
-assumption regime.compression : RegimeApproximation
-assumption math.referee_bound : MathematicalPremise "The referee's bound holds."
+assumption regime.compression : regime
+assumption math.referee_bound : mathematical "The referee's bound holds."
   states 2 > 1
 inference summary : probe.summary = 1 +- 1 {
   conditioned on compression requires regime.compression
@@ -314,7 +308,7 @@ scope frozen {
 
 const CANDIDATE_ACTION: &str = r#"
 def coupling(x) = x^2 + 1
-assumption math.cand.coupling_positive : MathematicalPremise "The coupling stays positive."
+assumption math.cand.coupling_positive : mathematical "The coupling stays positive."
   states forall x in [0, 2], coupling(x) > 0
 "#;
 
@@ -425,8 +419,8 @@ fn an_unproved_candidate_premise_suggests_checkers_but_a_referee_premise_does_no
 
 const LADDER: &str = r#"
 role probe.ratio
-assumption regime.compression : RegimeApproximation
-assumption regime.template : RegimeApproximation
+assumption regime.compression : regime
+assumption regime.template : regime
 inference summary : probe.ratio = 2 +- 1 {
   conditioned on compressed requires regime.compression, regime.template
 }
@@ -567,8 +561,8 @@ fn observations_a_budget_runs_together_are_one_promotion_hop() {
 
 const TIERED_REFEREE: &str = r#"
 role probe.ratio
-assumption regime.compression : RegimeApproximation
-assumption regime.template : RegimeApproximation
+assumption regime.compression : regime
+assumption regime.template : regime
 inference summary : probe.ratio = 2 +- 1 {
   conditioned on compressed requires regime.compression, regime.template
 }
@@ -710,7 +704,7 @@ fn a_downstream_fit_pins_a_factor_emitted_upstream() {
 
 const THERMAL_REFEREE: &str = r#"role probe.temperature: K
 role probe.ratio
-assumption regime.blackbody: RegimeApproximation "The source radiates as a blackbody."
+assumption regime.blackbody: regime "The source radiates as a blackbody."
 inference ratio_summary: probe.ratio = SUMMARY +- 1 {
   conditioned on thermal requires regime.blackbody
 }
@@ -842,9 +836,9 @@ fn a_broken_premise_goal_lists_every_conditioned_stage_and_ancestor() {
     let report = check_ladder(
         r#"
 role probe.ratio
-assumption regime.compression : RegimeApproximation
-assumption regime.template : RegimeApproximation
-assumption regime.source : RegimeApproximation
+assumption regime.compression : regime
+assumption regime.template : regime
+assumption regime.source : regime
 inference base : probe.ratio = 2 +- 1 {
   conditioned on sourced requires regime.source
 }

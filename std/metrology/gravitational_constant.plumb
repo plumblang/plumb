@@ -10,13 +10,13 @@ import std.math.correlated_estimates (
 )
 import std.statistics (stat.common_covariance_scale, chi2_after_common_uncertainty_scale)
 
-assumption stat.codata_g_covariance: StatisticalModel
+assumption stat.codata_g_covariance: statistical
     "Use the Gaussian common-mean model with the combined standard uncertainties and three nonzero correlations in CODATA 2022 Table XXX."
 
-assumption stat.codata_g_expansion: StatisticalModel
+assumption stat.codata_g_expansion: statistical
     "Apply CODATA's common 3.9 uncertainty expansion to the 16 inputs, preserving all correlations."
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.g_time_of_swing
       "Infer G from the change in torsion-oscillation frequency when the source masses move."
   calibration.g_angular_acceleration_feedback

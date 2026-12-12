@@ -8,18 +8,18 @@ roles cosmo {
   omega_gamma "Present-day physical photon density omega_gamma = Omega_gamma * h^2."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.blackbody_photon_gas
       "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- Fixsen (2009) includes FIRAS thermometry, color and WMAP velocity fits in its literature mean.
   calibration.fixsen2009_monopole_combination
       "Fixsen (2009), Table 2. The literature mean includes absolute, color and velocity FIRAS determinations that share the external calibrator."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.gaussian_cmb_temperature
       "Use the author’s independent-input weighting and reported combined uncertainty as a scalar Gaussian approximation. The joint calibration covariance of the FIRAS inputs is unavailable."
 }

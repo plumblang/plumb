@@ -6,10 +6,10 @@ roles trident {
   zprime_mass: GeV "Z' rest energy"
 }
 
-assumption regime.ccfr_trident_reference: RegimeApproximation
+assumption regime.ccfr_trident_reference: regime
     "CCFR geometric and kinematic corrections and its W/Z Standard Model normalization apply"
 
-assumption stat.ccfr_trident_gaussian: StatisticalModel
+assumption stat.ccfr_trident_gaussian: statistical
     "Scalar Gaussian approximation to the published CCFR ratio uncertainty"
 
 -- Mishra et al. (CCFR), Phys. Rev. Lett. 66 (1991) 3117, doi:10.1103/PhysRevLett.66.3117.
@@ -27,10 +27,10 @@ inference ccfr_muonic_trident: trident.ccfr_cross_section_ratio = 0.82 +- 0.28 {
   conditioned on ccfr_sm_normalization requires regime.ccfr_trident_reference
 }
 
-assumption ontology.lmu_ltau_vector: PhysicalOntology
+assumption ontology.lmu_ltau_vector: ontology
     "The L_mu - L_tau boson couples to the muon vector current and the left-handed muon-neutrino current, with negligible kinetic mixing"
 
-assumption regime.lmu_ltau_trident_contact: RegimeApproximation
+assumption regime.lmu_ltau_trident_contact: regime
     "At tree level the Z' rest energy far exceeds the neutrino-photon subprocess energies that contribute to the CCFR rate, and muon-mass corrections to the ratio are neglected"
 
 -- Altmannshofer et al. (2014), Eq. (8), using v_Z' = m_Z'/g'.

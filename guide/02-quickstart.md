@@ -11,7 +11,7 @@ of 300 km/s and a Gaussian standard deviation of 10 km/s.
 
 <!-- plumb:check -->
 ```plumb
-assumption stat.gaussian_demo: StatisticalModel "Independent Gaussian measurement error."
+assumption stat.gaussian_demo: statistical "Independent Gaussian measurement error."
 
 role demo.speed: km/s "Speed of the demo carrier."
 
@@ -74,7 +74,7 @@ second,310
 **`analysis.plumb`**
 
 ```plumb
-assumption stat.independent: StatisticalModel "Independent Gaussian errors."
+assumption stat.independent: statistical "Independent Gaussian errors."
 role demo.speed: km/s "Carrier speed."
 
 artifact speed_axes: Axes from "axes.json"

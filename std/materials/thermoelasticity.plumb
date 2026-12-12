@@ -8,7 +8,7 @@ roles thermoelastic {
   isochoric_molar_heat_capacity: J/mol/K "Molar heat capacity at constant volume."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.cubic_thermal_expansion
       "Thermal expansion under hydrostatic pressure is isotropic by cubic symmetry. The elastic shear response can be anisotropic."
   regime.equilibrium_thermoelasticity

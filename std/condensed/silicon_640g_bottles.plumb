@@ -3,7 +3,7 @@
 -- https://doi.org/10.6028/NIST.SP.260-245
 import std.condensed.silicon_640g
 
-assumption stat.srm640g_bottle_f_test: StatisticalModel
+assumption stat.srm640g_bottle_f_test: statistical
     "Under the equal-bottle-means null, independent normal preparation errors have common variance. Between- and within-bottle mean squares then give an F statistic with 10 and 11 degrees of freedom."
 
 -- The sensitivity coordinate adds a displacement in nm to preparation 3460a only.

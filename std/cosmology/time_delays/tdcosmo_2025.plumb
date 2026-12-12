@@ -17,31 +17,31 @@ roles lens {
       "KCWI second velocity moment in a radial shell of SDSS J0029-0055."
 }
 
-assumption ontology.tdcosmo_gr_lensing: PhysicalOntology
+assumption ontology.tdcosmo_gr_lensing: ontology
     "Use general relativity for gravitational deflection and time delays and its weak-field limit for stellar dynamics."
 
-assumption regime.tdcosmo_extended_sheet: RegimeApproximation
+assumption regime.tdcosmo_extended_sheet: regime
     "The effective internal sheet extends well outside the kinematic aperture. Use the leading response J(lambda) = lambda * J(1) of Eq. (13)."
 
-assumption calibration.tdcosmo_power_law_imaging: CalibrationAndInstrument
+assumption calibration.tdcosmo_power_law_imaging: calibration
     "Use the released lens-model-only power-law distance samples for PG 1115+080 and WFI 2033-4723. Line-of-sight convergence and internal mass-sheet corrections enter the prediction as explicit coordinates."
 
-assumption calibration.tdcosmo_slacs_kcwi: CalibrationAndInstrument
+assumption calibration.tdcosmo_slacs_kcwi: calibration
     "Use TDCOSMO's KCWI radial second moments and released within-lens covariance, including the authors' statistical treatment of template and continuum-model uncertainty."
 
-assumption stat.tdcosmo_ifu_covariance: StatisticalModel
+assumption stat.tdcosmo_ifu_covariance: statistical
     "Use a joint Gaussian on the six KCWI shells with the released covariance fixed."
 
-assumption stat.tdcosmo_2025_hierarchy: StatisticalModel
+assumption stat.tdcosmo_2025_hierarchy: statistical
     "Use the TDCOSMO-2025 mass-profile, external-convergence and stellar-anisotropy population model. Table 3 uses uniform lambda_0 in [0.5,1.5], uniform slope in [-1,1], and log-uniform intrinsic Gaussian scatter in [0.001,0.5] at fixed R_eff/theta_E."
 
-assumption stat.tdcosmo_lens_intervals: StatisticalModel
+assumption stat.tdcosmo_lens_intervals: statistical
     "Use weighted empirical 16th and 84th percentiles of the imaging and delay chains on the power-law model distance coordinate."
 
-assumption stat.tdcosmo_2025_intervals: StatisticalModel
+assumption stat.tdcosmo_2025_intervals: statistical
     "Use the marginal 16th and 84th percentiles of Table 6, retaining all likelihood terms, population priors and their degeneracies."
 
-assumption regime.tdcosmo_2025_flat_background: RegimeApproximation
+assumption regime.tdcosmo_2025_flat_background: regime
     "Use flat Lambda-CDM and the Table 3 priors H0 uniform on [0,150] km/s/Mpc and Omega_m uniform on [0.05,0.5]."
 
 -- Eq. (23); the offset is a per-lens realization of the population scatter.

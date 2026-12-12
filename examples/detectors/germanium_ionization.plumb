@@ -22,7 +22,7 @@ claim lindhard_mean_squared_point_residual_below_one: nominal_quenching_squared_
 
 -- For a zero-intercept linear energy response q is constant. A common recoil
 -- energy rescaling within Table 6(b) can be absorbed into that unknown slope.
-assumption regime.bonhomme_linear_test_envelope: RegimeApproximation
+assumption regime.bonhomme_linear_test_envelope: regime
     "Use Table 6(b) at 2.01 and 6.32 keVnr. Allow three printed point widths in quenching and the shared 12 eVee scale offset. Follow the source in treating the trigger effect above 1.2 keVnr as negligible. This is a sensitivity envelope."
 
 -- One row at 2.01 keV and the two entries at 6.32 keV in Table 6(b).
@@ -69,7 +69,7 @@ compare calibrated_response_below_fitted_domain: kavner_2024_ge_ionization ~ bon
 
 -- Deliberately extrapolate the 88 K form to the 77 K detector. Compare the
 -- printed ±0.004 sensitivity interval against three quoted Kavner widths.
-assumption regime.ge_lindhard_subkev_transfer: RegimeApproximation
+assumption regime.ge_lindhard_subkev_transfer: regime
     "Extend the 88 K calibration formula to the independent 77 K detector and 254.1 eV recoil. Sweep k over the published central value plus or minus its reported width."
 
 claim extrapolated_lindhard_undershoots_kavner: forall k in [bonhomme_ge_lindhard_k - bonhomme_ge_lindhard_reported_width, bonhomme_ge_lindhard_k + bonhomme_ge_lindhard_reported_width],

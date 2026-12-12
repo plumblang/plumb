@@ -107,17 +107,17 @@ measurement edge: probe.range as um {
   noise published_limit(confidence = 0.95)
   shared calibration along 1
 }
-prediction model: probe.range as m {
+benchmark model: probe.range as m {
   value 0.000010 m
   shared calibration along 1
   derived from benchmark.range
 }
-prediction opposing: probe.range as m {
+benchmark opposing: probe.range as m {
   value 0.000010 m
   shared calibration along -1
   derived from benchmark.range
 }
-prediction noisy: probe.range as um {
+benchmark noisy: probe.range as um {
   value 9 um
   noise gaussian(sigma = 1 um)
   derived from benchmark.range
@@ -187,7 +187,7 @@ fn torsion_balance_strict_edges_and_uncertified_numerical_overlap() {
         writeln!(
             source,
             "
-prediction {name}: gravity.yukawa_range_limit_unit_strength {{
+benchmark {name}: gravity.yukawa_range_limit_unit_strength {{
   value {center}
   bounded range_shift: abs(delta) {bound} along 1
   derived from benchmark.upper_limit_probe
@@ -242,7 +242,7 @@ compare test_{name}: lee_2020_yukawa_range ~ {name}
 fn published_interval_checks_both_edges_and_canonical_shifts() {
     let src = r#"
 role distance: um
-assumption stat.interval: StatisticalModel "Closed 90% confidence interval from the published fit."
+assumption stat.interval: statistical "Closed 90% confidence interval from the published fit."
 bounded cal: abs(delta) <= 1 um
 bounded origin: abs(delta) <= inf
 inference band: distance {
@@ -258,12 +258,12 @@ inference relative_band: distance {
   noise published_interval(lower = 6 um, upper = 9 um, level = 0.9) assuming stat.interval
 }
 theory fixed { param x: um predict distance = x }
-prediction spans_both: distance { value 7 um bounded offset: abs(delta) <= 4 um along 1 derived from benchmark.geometry }
-prediction touches: distance { value 5 um bounded offset: abs(delta) <= 1 um along 1 derived from benchmark.geometry }
-prediction strict_below: distance { value 5 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
-prediction strict_above: distance { value 10 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
-prediction same: distance as m { value 0.000006 m shared cal along 1 derived from benchmark.geometry }
-prediction relative: distance { value 6 um shared origin along 1 derived from benchmark.geometry }
+benchmark spans_both: distance { value 7 um bounded offset: abs(delta) <= 4 um along 1 derived from benchmark.geometry }
+benchmark touches: distance { value 5 um bounded offset: abs(delta) <= 1 um along 1 derived from benchmark.geometry }
+benchmark strict_below: distance { value 5 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
+benchmark strict_above: distance { value 10 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
+benchmark same: distance as m { value 0.000006 m shared cal along 1 derived from benchmark.geometry }
+benchmark relative: distance { value 6 um shared origin along 1 derived from benchmark.geometry }
 compare lower_edge: band ~ fixed at x = 0.000006 m by exclusion_contour
 compare upper_edge: band ~ fixed at x = 9 um by exclusion_contour
 compare below: band ~ fixed at x = (6 - 1e-30) * 1 um by exclusion_contour
@@ -304,8 +304,8 @@ fn published_interval_refuses_invalid_constructions_and_likelihood_reuse() {
     let mut src = String::from(
         r#"
 role signal: Dimensionless
-assumption stat.set: StatisticalModel
-assumption regime.fit: RegimeApproximation
+assumption stat.set: statistical
+assumption regime.fit: regime
 theory exact_model { predict signal = 2 }
 measurement readout: signal = 2 +- 1
 measurement bare: signal { value 2 }
@@ -415,7 +415,7 @@ compare extra_judge: set_only ~ exact_model accept 0 > 1 by exclusion_contour
 fn published_interval_endpoints_have_observable_units_and_level_is_dimensionless() {
     use crate::support::Case;
     use plumb::syntax::diag::Code;
-    let src = "role length: m\nassumption stat.source: StatisticalModel\nmeasurement band: length { noise published_interval(lower = 1 m, upper = 3 m, level = 0.9) assuming stat.source }";
+    let src = "role length: m\nassumption stat.source: statistical\nmeasurement band: length { noise published_interval(lower = 1 m, upper = 3 m, level = 0.9) assuming stat.source }";
     for (valid, invalid) in [
         ("lower = 1 m", "lower = 1 s"),
         ("upper = 3 m", "upper = 3"),
@@ -434,7 +434,7 @@ fn equal_endpoints_with_different_statistical_constructions_refuse_receipt_compa
     let path = dir.path().join("band.plumb");
     let run = |construction: &str| {
         let src = format!(
-            "role rate: Dimensionless\nassumption stat.set: StatisticalModel \"{construction}\"\ninference band: rate {{ noise published_interval(lower = 1, upper = 2, level = 0.9) assuming stat.set }}\ntheory fixed {{ predict rate = 1.5 }}\ncompare test: band ~ fixed by exclusion_contour"
+            "role rate: Dimensionless\nassumption stat.set: statistical \"{construction}\"\ninference band: rate {{ noise published_interval(lower = 1, upper = 2, level = 0.9) assuming stat.set }}\ntheory fixed {{ predict rate = 1.5 }}\ncompare test: band ~ fixed by exclusion_contour"
         );
         std::fs::write(&path, src).unwrap();
         plumb::runner::run_check(

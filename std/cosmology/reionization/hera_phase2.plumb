@@ -22,13 +22,13 @@ role hera.phase2_bandpower(band: hera.phase2_band): K^2
 
 role hera.phase2_unwindowed_power: K^2 "Unwindowed Δ² at a specified k and z."
 
-assumption stat.hera_phase2_thermal_covariance: StatisticalModel
+assumption stat.hera_phase2_thermal_covariance: statistical
     "Use the full released real thermal covariance within one spectral window. No cross-band covariance is specified. It omits the signal–noise cross term: the Table 5 P_SN width exceeds the thermal width by 3–10% in noise-dominated rows and by up to a factor of 7 in the foreground-dominated lowest-k rows, so the diagnostic overstates residuals wherever the predicted signal plus foreground is not small compared with the thermal noise."
 
-assumption regime.hera_phase2_foreground_response: RegimeApproximation
+assumption regime.hera_phase2_foreground_response: regime
     "Supply the residual foreground and mutual-coupling contribution in observed bandpower coordinates, including the contaminated low-k bins, before applying the thermal covariance. State how the model treats non-redundancy signal loss. The Table 4 median estimates, in spectral-window order, are 1.2, 2.2, 1.7, 1.8, 1.3, 1.3, 2.1 and 3.1 percent. These estimates do not define hard bounds."
 
-assumption calibration.hera_phase2_spw01_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw01_window: calibration
     "Use the HERA Phase II 56.20 MHz spherical response (z=24.37) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw01_axes: Axes
@@ -54,7 +54,7 @@ inference hera_phase2_spw01: Vector[hera_phase2_spw01_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw02_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw02_window: calibration
     "Use the HERA Phase II 68.41 MHz spherical response (z=19.80) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw02_axes: Axes
@@ -80,7 +80,7 @@ inference hera_phase2_spw02: Vector[hera_phase2_spw02_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw03_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw03_window: calibration
     "Use the HERA Phase II 80.00 MHz spherical response (z=16.78) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw03_axes: Axes
@@ -106,7 +106,7 @@ inference hera_phase2_spw03: Vector[hera_phase2_spw03_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw04_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw04_window: calibration
     "Use the HERA Phase II 120.83 MHz spherical response (z=10.76) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw04_axes: Axes
@@ -132,7 +132,7 @@ inference hera_phase2_spw04: Vector[hera_phase2_spw04_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw05_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw05_window: calibration
     "Use the HERA Phase II 130.78 MHz spherical response (z=9.87) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw05_axes: Axes
@@ -158,7 +158,7 @@ inference hera_phase2_spw05: Vector[hera_phase2_spw05_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw06_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw06_window: calibration
     "Use the HERA Phase II 164.60 MHz spherical response (z=7.63) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw06_axes: Axes
@@ -184,7 +184,7 @@ inference hera_phase2_spw06: Vector[hera_phase2_spw06_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw07_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw07_window: calibration
     "Use the HERA Phase II 176.50 MHz spherical response (z=7.05) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw07_axes: Axes
@@ -210,7 +210,7 @@ inference hera_phase2_spw07: Vector[hera_phase2_spw07_axes, K^2] {
       regime.hera_phase2_foreground_response
 }
 
-assumption calibration.hera_phase2_spw08_window: CalibrationAndInstrument
+assumption calibration.hera_phase2_spw08_window: calibration
     "Use the HERA Phase II 216.42 MHz spherical response (z=5.56) in the release's fiducial comoving coordinates."
 
 artifact hera_phase2_spw08_axes: Axes

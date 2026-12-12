@@ -21,16 +21,16 @@ roles lss {
       "Unwindowed LRG2 redshift-space power coefficient in (h_catalogue^-1 Mpc)^3; k is a coefficient in h_catalogue Mpc^-1."
 }
 
-assumption regime.desi_dr1_lrg2_redshift_space: RegimeApproximation
+assumption regime.desi_dr1_lrg2_redshift_space: regime
     "Supply tracer power multipoles at z_eff = 0.7057956472488681 for ell = 0, 2, 4 over the full theory grid, including the model's redshift-space and galaxy-bias response."
 
-assumption calibration.desi_dr1_lrg2_catalogue_grid: CalibrationAndInstrument
+assumption calibration.desi_dr1_lrg2_catalogue_grid: calibration
     "DESI maps redshifts to distances on the Planck LCDM catalogue grid (Table 6, h = 0.6736). Express the candidate power in that grid, including the Alcock–Paczynski remapping and volume Jacobian when its distance relation differs."
 
-assumption calibration.desi_dr1_lrg2_rotated_window: CalibrationAndInstrument
+assumption calibration.desi_dr1_lrg2_rotated_window: calibration
     "Convolve catalogue-grid power with the released rotated window for the 0.05 degree pair cut used to mitigate fibre assignment. The observed powers include radial and angular integral-constraint corrections."
 
-assumption stat.desi_dr1_lrg2_multipoles_gaussian: StatisticalModel
+assumption stat.desi_dr1_lrg2_multipoles_gaussian: statistical
     "Use the released Gaussian covariance with its mock-covariance correction, HOD contribution and rotation-template marginalization. The release includes the photometric-systematics prescription, whose template is zero for LRGs."
 
 artifact desi_dr1_lrg2_multipoles_axes: Axes

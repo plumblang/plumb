@@ -12,7 +12,7 @@ roles kinematics {
       "Mean in-plane tracer rotation speed of a selected outer portion of a rotation curve."
 }
 
-assumption regime.major_axis_disk_projection: RegimeApproximation
+assumption regime.major_axis_disk_projection: regime
     "A thin disk in circular rotation, evaluated on its projected major axis after removing the systemic velocity. Inclination is the angle between the disk normal and the line of sight."
 
 -- Speed magnitudes on the projected major axis. The azimuth factor has magnitude one.

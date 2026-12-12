@@ -35,7 +35,7 @@ claim dropping_covariance_preserves_estimate: blue_estimate(b1, b2, v1, v2, 0) =
 
 role statistics.valassi_common_mean
 
-assumption stat.illustrative_gaussian_blue: StatisticalModel
+assumption stat.illustrative_gaussian_blue: statistical
     "Gaussian uncertainty for the illustrative BLUE summary."
 
 inference valassi_blue: statistics.valassi_common_mean {

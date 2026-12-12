@@ -10,16 +10,16 @@ roles cosmo {
 release desi_2025_neutrino_profiles:
     "Elbers et al. (DESI), arXiv:2503.14744v3, Phys. Rev. D 112, 083513 (2025), doi:10.1103/w9pk-xsk7. Sec. II C,E,F; Sec. IV A–C; Sec. V A, Table 3 and Fig. 10."
 
-assumption regime.desi_flat_w0wa_background: RegimeApproximation
+assumption regime.desi_flat_w0wa_background: regime
     "Flat GR background with the CPL equation of state w(a) = w0 + wa(1 - a); use the DESI profile over both dark-energy parameters."
 
-assumption regime.desi_mass_sum_profile_transfer: RegimeApproximation
+assumption regime.desi_mass_sum_profile_transfer: regime
     "Use the published equal-mass Boltzmann profile evaluated at the sum of a physically ordered triplet. This approximation retains the leading mass-sum response and does not test unequal-mass transfer functions."
 
-assumption stat.desi_parabolic_mass_profile: StatisticalModel
+assumption stat.desi_parabolic_mass_profile: statistical
     "Use the printed minimum and curvature in DESI Table 3 as a quadratic profile score relative to its own fitted minimum. The scale is curvature, not a posterior standard deviation. A score cut is not a Feldman–Cousins confidence limit or ordering odds."
 
-assumption stat.katrin_knm15_positive_flank: StatisticalModel
+assumption stat.katrin_knm15_positive_flank: statistical
     "Approximate the positive flank of the KNM1–5 profiled squared-mass score by its upper one-sigma scale, 0.13 eV^2. Use it only for physical squared masses up to 0.05 eV^2. The published confidence construction is a separate check on the same data."
 
 rule ordered_mass_sum_for_desi_profile: (

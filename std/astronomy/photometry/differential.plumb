@@ -1,5 +1,5 @@
 -- A common additive zero point in same-band magnitudes cancels within each exposure.
-assumption calibration.common_exposure_zero_point: CalibrationAndInstrument
+assumption calibration.common_exposure_zero_point: calibration
     "Both magnitudes use the same passband and receive the same additive zero point in each exposure. The zero point may vary between exposures."
 
 -- Both time arguments must identify the same exposure, on the same time scale.

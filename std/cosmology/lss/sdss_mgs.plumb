@@ -8,10 +8,10 @@ role bao.sdss_mgs_dilation "D_V/r_d at z = 0.15 divided by the Ross et al. fiduc
 
 role bao.mgs_profile_deviance "Ross et al. post-reconstruction DR7 MGS consensus delta chi-square."
 
-assumption regime.sdss_mgs_reconstruction: RegimeApproximation
+assumption regime.sdss_mgs_reconstruction: regime
     "Apply the Ross et al. isotropic dilation to the post-reconstruction DR7 MGS power-spectrum and correlation-function templates, with their fiducial damping and broadband profiling."
 
-assumption stat.sdss_mgs_profile: StatisticalModel
+assumption stat.sdss_mgs_profile: statistical
     "Interpolate the released mean delta chi-square of the two correlated fits linearly between adjacent nodes. Use the paper's nominal two-sigma delta chi-square cut of 4."
 
 def sdss_mgs_rd_fid = 148.69 Mpc

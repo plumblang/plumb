@@ -2,17 +2,17 @@
 import std.cosmology.flrw
 import std.relativity
 
-assumption ontology.planck_scale_liv: PhysicalOntology
+assumption ontology.planck_scale_liv: ontology
     "Modified photon dispersion at order n with scale E_QG and sign s_n."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.flat_flrw_background
   regime.leading_order_liv "(1 + z_s) * E_h / E_QG << 1 along the whole path."
 }
 
-assumption stat.gaussian_arrival_times: StatisticalModel
+assumption stat.gaussian_arrival_times: statistical
 
-assumption calibration.grb_band_timing: CalibrationAndInstrument
+assumption calibration.grb_band_timing: calibration
     "Pinned energy bands, time origin and feature-matching rule."
 
 theory liv_dispersion {

@@ -275,7 +275,7 @@ scope frozen {
 }
 
 const NAMED_CONTROL: &str = r#"
-assumption stat.control: StatisticalModel
+assumption stat.control: statistical
 measurement c: r {
     value 0
     bounded offset: abs(delta) <= 2 along 1
@@ -341,7 +341,7 @@ measurement b: s = 6 +- 1
 measurement c: t = 0 +- 1
 theory control { predict r = 5 }
 compare extra: c ~ control accept chi2 <= 1 by consistency_graph
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
 scope frozen {
   check left: a accept chi2 <= 100
@@ -396,7 +396,7 @@ fn named_contours_covering_the_entire_domain_allow_the_joint_witness() {
 role r
 role t
 measurement a: r = 0 +- 1
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference endpt: t { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
 theory model { param x in [-10,10] predict r = x predict t = x / 20 + 2 }
 compare epi: endpt ~ model by exclusion_contour
@@ -533,7 +533,7 @@ role endpoint
 role control
 role r
 role s
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference contour: endpoint {
     noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
@@ -605,7 +605,7 @@ fn incomplete_baseline_refit_is_unresolved_with_or_without_q_dmap() {
 role endpoint
 role control
 role r
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference contour: endpoint {
     noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }
@@ -891,7 +891,7 @@ role r
 role s
 measurement a: r = 4 +- 1
 measurement b: s = -4 +- 1
-assumption calibration.drift: CalibrationAndInstrument
+assumption calibration.drift: calibration
 bounded drift: abs(delta) <= 8 assuming calibration.drift
 theory proposal {
     predict r = 0 shared drift along 1
@@ -1195,7 +1195,7 @@ fn independent_fit_preserves_scope_certificates_and_premises() {
     }
     let fit = r#"
 role fit_role: m
-assumption stat.control: StatisticalModel
+assumption stat.control: statistical
 artifact rows_axis: Axes from "rows.json"
 artifact parameters: Axes from "parameters.json"
 artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
@@ -1290,8 +1290,8 @@ scope frozen {
 fn shared_witness_requires_a_certified_companion_contour() {
     let library = r#"
 role r
-assumption stat.published: StatisticalModel
-assumption regime.fit: RegimeApproximation
+assumption stat.published: statistical
+assumption regime.fit: regime
 measurement anchor: r = 5 +- 1
 inference contour: r {
     noise published_interval(lower = -1, upper = UPPER, level = 0.9) assuming stat.published
@@ -1342,8 +1342,8 @@ scope companion {
 fn linked_published_contours_certify_a_shared_witness() {
     let library = r#"
 role r
-assumption stat.published: StatisticalModel
-assumption stat.companion: StatisticalModel
+assumption stat.published: statistical
+assumption stat.companion: statistical
 inference a: r {
     noise published_interval(lower = -1, upper = 8, level = 0.9) assuming stat.published
 }
@@ -1525,7 +1525,7 @@ const ROUTE: &str = r#"
 role r
 role deeper
 role unused
-assumption regime.compression: RegimeApproximation
+assumption regime.compression: regime
 inference base: r = 1 +- 1 { conditioned on compressed requires regime.compression }
 inference irrelevant: unused = 90 +- 1 { conditioned on compressed requires regime.compression }
 measurement other: r = 1 +- 1
@@ -1588,8 +1588,8 @@ fn supersession_checks_the_active_observation_at_the_joint_witness() {
 fn an_uncertified_routed_contour_withholds_the_local_joint_witness() {
     let library = r#"
 role r
-assumption regime.compression: RegimeApproximation
-assumption stat.published: StatisticalModel
+assumption regime.compression: regime
+assumption stat.published: statistical
 inference base: r {
     noise published_interval(lower = -1, upper = 8, level = 0.9) assuming stat.published
     conditioned on compressed requires regime.compression
@@ -1813,7 +1813,7 @@ fn companion_grants_stay_with_their_own_scope() {
     let library = SCOPES
         .replace(
             "role r",
-            "role r\nassumption regime.compression: RegimeApproximation",
+            "role r\nassumption regime.compression: regime",
         )
         .replace(
             "measurement b: r = 5 +- 1",
@@ -1884,7 +1884,7 @@ fn companion_grants_do_not_reduce_primary_price() {
     let library = r#"
 role r
 role s
-assumption calibration.p: RegimeApproximation
+assumption calibration.p: regime
 measurement a: r = 1 +- 1
 inference b: s = 1 +- 1 { conditioned on compressed requires calibration.p }
 theory reference {
@@ -1962,7 +1962,7 @@ scope companion {
 fn primary_grants_do_not_bypass_companion_price_limits() {
     let library = r#"
 role r
-assumption regime.p: RegimeApproximation
+assumption regime.p: regime
 measurement a: r = 1 +- 1
 measurement b: r = 1 +- 1
 measurement c: r = 1 +- 1
@@ -2298,7 +2298,7 @@ scope frozen {
     let conditioned = split
         .replace(
             "role r\n",
-            "role r\nassumption regime.compression: RegimeApproximation\n",
+            "role r\nassumption regime.compression: regime\n",
         )
         .replace(
             "measurement negative: r {",
@@ -2325,7 +2325,7 @@ fn incomplete_shared_witness_withholds_systematics_limited_feasibility() {
     let library = r#"
 role r
 role absent
-assumption regime.compression: RegimeApproximation
+assumption regime.compression: regime
 measurement a: r = 3 +- 1 { bounded drift: abs(delta) <= 3 along 1 }
 inference b: r = 0 +- 1 { conditioned on compressed requires regime.compression }
 measurement deeper: absent = 0 +- 1 { supersedes b when not regime.compression }
@@ -2589,8 +2589,8 @@ fn conditioning_summary_and_goals_name_every_missing_premise_and_only_premises()
     use plumb::domain::NextAction;
     let library = r#"
 role signal
-assumption regime.a: RegimeApproximation
-assumption regime.b: RegimeApproximation
+assumption regime.a: regime
+assumption regime.b: regime
 inference selected: signal = 6 +- 1 { conditioned on prior requires regime.a, regime.b }
 scope frozen {
     allow regime.a, regime.b

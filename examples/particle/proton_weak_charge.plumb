@@ -52,7 +52,7 @@ theory low_energy_weak_couplings_matched extends low_energy_weak_couplings_at_sc
       regime.dzuba_2012_density_transfer
 }
 
-assumption stat.pves_apv_independent: StatisticalModel
+assumption stat.pves_apv_independent: statistical
     "Treat the Gaussian errors in the scattering and atomic extractions as independent once their correction conventions are fixed"
 
 claim cesium_radiative_factor_rounding: abs(

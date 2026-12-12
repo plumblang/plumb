@@ -13,10 +13,10 @@ import std.cosmology.lss.growth
 import std.cosmology.lss.lensing
 import std.math.quadrature
 
-assumption numeric.gl8_quadrature: NumericalApproximation
+assumption numeric.gl8_quadrature: numerical
     "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.linearized_theta_star
       "First-order response at the DESI early-CMB mean densities. The 0.00002161 rad triangle bound combines the 0.0000215 rad flat T1 certificate in scripts/certify_theta.py at plumb-hubble 79c9fb92e0b4b2a791eb3288c64f59e5f10cbc46 with the affine coefficient change. It covers h in [0.6, 0.8], omega_b in [0.0214, 0.0234], omega_bc in [0.13, 0.15], and N_eff = 3.046 with the same background and recombination prescriptions. A uniform bound relative to a Boltzmann and recombination calculation remains open."
   regime.fields_central_rates

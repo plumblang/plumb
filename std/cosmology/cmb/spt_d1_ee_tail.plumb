@@ -14,16 +14,16 @@ roles cmb {
   spt_d1_polarization_efficiency "SPTlite external polarization efficiency factor Ecal"
 }
 
-assumption regime.primary_cmb_damping_transfer: RegimeApproximation
+assumption regime.primary_cmb_damping_transfer: regime
     "Supply lensed EE from a specified recombination and radiative-transfer model with a specified primordial spectrum, including the choice of its running. A damping scale or a reconstructed lensing amplitude alone supplies no EE bandpowers."
 
-assumption calibration.spt_d1_lite_ee_response: CalibrationAndInstrument
+assumption calibration.spt_d1_lite_ee_response: calibration
     "Apply the released SPTlite EE window to the predicted spectrum after the Main-field aberration correction and the common SPTlite temperature and polarization calibration factors."
 
-assumption stat.spt_d1_lite_marginal_ee: StatisticalModel
+assumption stat.spt_d1_lite_marginal_ee: statistical
     "Use the Gaussian foreground-marginalized SPTlite covariance restricted to the selected EE bands, conditional on the supplied temperature and polarization calibration factors. Check the separate calibration priors at the same supplied values."
 
-assumption stat.spt_d1_external_calibration: StatisticalModel
+assumption stat.spt_d1_external_calibration: statistical
     "Use the Gaussian external temperature calibration and EE-subset polarization efficiency priors from Table 9."
 
 -- The SPT-3G 150 GHz maps are recalibrated using Planck PR3 143 GHz in the

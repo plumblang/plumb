@@ -6,7 +6,7 @@ import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance)
 -- 26 Mpc is the lower endpoint of the GW luminosity distance's 90% credible interval.
 -- Use it as a fixed path length in the low-redshift approximation.
 -- The assumed 0 to 10 s emission window is in observer time, where a source-frame lag scales by 1 + z.
-assumption regime.gw170817_timing_scenario: RegimeApproximation
+assumption regime.gw170817_timing_scenario: regime
     "Use a 26 Mpc propagation distance and a 0 to 10 s observer-frame emission lag."
 
 def scenario_distance = 26 Mpc
@@ -91,7 +91,7 @@ compare photon_only: gw170817_grb_lag ~ photon_dispersion_only
 
 -- The fixed-sky distance and the merger time both use the GW170817 strain.
 -- A propagation prediction that takes this distance from the event needs a joint model.
-prediction same_event_propagation: multimessenger.photon_minus_gw_arrival {
+benchmark same_event_propagation: multimessenger.photon_minus_gw_arrival {
   value gw170817_fixed_sky_distance / c * 4e-16
   assuming regime.nearby_multimessenger_propagation
   derived from gw170817_fixed_sky_distance

@@ -26,22 +26,22 @@ roles bottom_portal {
   s_wave_rate: cm^3/s "Leading low-velocity chi chi to bottom-pair rate."
 }
 
-assumption ontology.real_scalar_bottom_portal: PhysicalOntology
+assumption ontology.real_scalar_bottom_portal: ontology
     "A stable real scalar chi couples to a CP-even scalar S by -A S chi^2/2, with -y_b S b-bar b as its only tree-level Standard Model interaction. Retain only the tree-level bottom-pair annihilation channel and drop loop-induced annihilation and additional dark-sector particles."
 
-assumption regime.bottom_portal_off_resonance: RegimeApproximation
+assumption regime.bottom_portal_off_resonance: regime
     "Use the nonrelativistic leading s-wave term and the tree-level propagator away from threshold and resonance. Width, thermal velocity corrections and loop corrections to annihilation are outside this benchmark."
 
-assumption regime.bottom_scalar_nucleon_matching: RegimeApproximation
+assumption regime.bottom_scalar_nucleon_matching: regime
     "At small momentum transfer use the leading heavy-bottom-quark matching g_N = y_b m_N f_Tb / m_b. f_Tb = (2/27)(1 - sum_{u,d,s} f_Tq) at leading order. Use one isoscalar nucleon matrix element."
 
-assumption regime.steigman_s_wave_freezeout: RegimeApproximation
+assumption regime.steigman_s_wave_freezeout: regime
     "Use Steigman, Dasgupta and Beacom's Eq. (25) fit for a self-conjugate relic in standard radiation domination and conserved entropy, with constant s-wave sigma v and no coannihilation. Limit the benchmark to masses through 1 TeV so nonrelativistic freeze-out occurs in the broken electroweak phase where the bottom vertex is defined."
 
-assumption regime.pure_p_wave_freezeout: RegimeApproximation
+assumption regime.pure_p_wave_freezeout: regime
     "Use a nonrelativistic Maxwell-Boltzmann relic with a pure p-wave law at freeze-out. The thermal relative-speed moment is 6/x_f."
 
-assumption regime.p_wave_dwarf_moment: RegimeApproximation
+assumption regime.p_wave_dwarf_moment: regime
     "Use the local pairwise velocity moment of one dwarf for its pure p-wave rate. A velocity-weighted J-factor and likelihood for each dwarf are needed for a joint gamma-ray analysis."
 
 -- Planck 2018 VI, A&A 641 A6 (2020), Table 2, Plik TT,TE,EE+lowE+lensing.

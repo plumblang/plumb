@@ -33,7 +33,7 @@ rule r22_flow_intercept_from_scale: (
 
 -- The signed drift amplitude is a one-magnitude reference coordinate. Supply the
 -- worst-case magnitude over the reference span in the response loading.
-assumption regime.sn_linear_drift_envelope: RegimeApproximation
+assumption regime.sn_linear_drift_envelope: regime
     "Admit one coherent linear SN magnitude drift with a specified half-width over the reference redshift span, with a common reference and no extrapolation."
 
 bounded sn_luminosity_drift: abs(delta) <= 1 mag assuming regime.sn_linear_drift_envelope

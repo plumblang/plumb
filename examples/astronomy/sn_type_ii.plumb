@@ -2,7 +2,7 @@ import std.astronomy.supernovae.type_ii
 
 -- The Hamuy–Pinto catalogue does not supply early flux/temperature epochs
 -- or modern H-beta measurements. These controls exercise the two bridges.
-prediction epm_control: type_ii.epm_distance {
+benchmark epm_control: type_ii.epm_distance {
   value 10 Mpc
   noise gaussian(sigma = 0.2 Mpc)
   derived from benchmark.synthetic_type_ii_epm
@@ -40,7 +40,7 @@ compare epm_needs_atmosphere: epm_control ~ epm_observables
   expect blocked incompatible_conditioning
   by gaussian_ldlt
 
-prediction scm_control: type_ii.scm_modulus {
+benchmark scm_control: type_ii.scm_modulus {
   value 34.006114754244 mag
   noise gaussian(sigma = 0.28 mag)
   derived from benchmark.synthetic_type_ii_scm

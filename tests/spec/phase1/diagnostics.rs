@@ -133,8 +133,8 @@ fn rendering_points_at_the_primary_span() {
 }
 
 const STAGED_MEASUREMENT: &str = r#"
-assumption ontology.dark : PhysicalOntology "A dark component."
-assumption stat.g : StatisticalModel
+assumption ontology.dark : ontology "A dark component."
+assumption stat.g : statistical
 role demo.reading : Dimensionless
 nuisance offset : Dimensionless ~ gaussian(sigma = 1/10) assuming stat.g
 

@@ -388,7 +388,7 @@ pub(super) fn receipt_matches_schema(receipt: &serde_json::Value) -> bool {
 const BOUNDED: &str = r#"
 role distance : m
 measurement obs: distance = 0 +- 1 m
-prediction trial: distance {
+benchmark trial: distance {
     value 2 m
     bounded offset: abs(delta) <= 1 m along 1
     derived from benchmark.demo

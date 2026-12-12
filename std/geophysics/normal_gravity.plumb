@@ -2,7 +2,7 @@
 -- https://w3.uch.edu.tw/ccchang50/NGA.STND.0036_1.0.0_WGS84.pdf#page=37
 import std.core
 
-assumption regime.wgs84_normal_ellipsoid: RegimeApproximation
+assumption regime.wgs84_normal_ellipsoid: regime
     "Use the WGS 84 rotating reference ellipsoid. Its normal gravity includes centrifugal acceleration and describes the reference potential."
 
 convention wgs84_flattening: Dimensionless = 1 / 298.257223563

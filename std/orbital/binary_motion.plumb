@@ -7,7 +7,7 @@ roles orbital {
   mass_ratio_b_over_a "Binary component mass ratio M_B / M_A."
 }
 
-assumption regime.newtonian_binary_reflex: RegimeApproximation
+assumption regime.newtonian_binary_reflex: regime
     "Both positive Doppler semi-amplitudes trace one Newtonian two-body orbit."
 
 -- Wilson (1941), ApJ 93, 29, Eqs. (1)–(2), doi:10.1086/144239.

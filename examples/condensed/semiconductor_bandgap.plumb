@@ -2,7 +2,7 @@
 import std.condensed.semiconductor_bandgap
 
 -- Alex, Finkbeiner & Weber, J. Appl. Phys. 79, 6943 (1996), https://doi.org/10.1063/1.362447.
-assumption regime.si_fixed_varshni_beta: RegimeApproximation
+assumption regime.si_fixed_varshni_beta: regime
     "Fix beta at 655 K, the central value of the published photoluminescence fit (±40 K), and fit only the gap-shift coefficient."
 
 def varshni_beta: K = 655 K
@@ -143,7 +143,7 @@ claim si_warm_conflict_across_beta_scan: forall beta in [615 K, 695 K],
   expect conditional_result
   by interval_enclosure
 
-assumption calibration.macfarlane_printed_edges: CalibrationAndInstrument
+assumption calibration.macfarlane_printed_edges: calibration
     "Allow each tabulated exciton energy to vary by half its last displayed digit before applying the energy-scale correction. This quantifies rounding only."
 
 -- At 363 and 415 K Table I gives three decimal places in eV; the other rows give four.

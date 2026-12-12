@@ -5,7 +5,7 @@
 -- https://spec.jpl.nasa.gov/ftp/pub/catalog/doc/d028001.cat
 -- Negative tags identify laboratory frequencies. Only numeric facts are transcribed.
 -- Frequency and catalogue error are in MHz. No fitted catalogue constants or intensities enter.
-assumption calibration.cologne_subdoppler: CalibrationAndInstrument
+assumption calibration.cologne_subdoppler: calibration
     "Cologne laboratory line centres on the reported frequency scale, with possible shared calibration."
 
 -- E(J)/h = B J(J+1) - D J^2(J+1)^2, so the upper-J transition is 2BJ - 4DJ^3.
@@ -52,7 +52,7 @@ measurement cologne_j2: co.j2_rest_frequency {
   assuming calibration.cologne_subdoppler
 }
 
-prediction two_anchor_rotor_at_j2: co.j2_rest_frequency {
+benchmark two_anchor_rotor_at_j2: co.j2_rest_frequency {
   value co_distorted_frequency(2, co_j1, co_j2)
   derived from cologne_j1, cologne_j2
 }

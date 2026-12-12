@@ -258,7 +258,7 @@ fn radiation_reduction_only_reaches_a_conditioned_drag_horizon_ratio() {
 
     // Ratio of independent composite midpoint integrals at N_eff = 3.5 and 3.046.
     let control = r#"
-prediction numerical_response : bbn.drag_horizon_ratio {
+benchmark numerical_response : bbn.drag_horizon_ratio {
   value 0.985107150939
   noise gaussian(sigma = 1e-7)
   derived from benchmark.synthetic_midpoint_quadrature

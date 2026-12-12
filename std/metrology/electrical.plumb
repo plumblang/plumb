@@ -12,7 +12,7 @@ roles electrical {
       "Ideal current from one positive first-step junction through a plateau-two Hall resistance."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.josephson_locked_steps
       "Each active junction is locked to its specified integer Josephson step."
   regime.integer_quantum_hall_plateau

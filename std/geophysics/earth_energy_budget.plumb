@@ -13,7 +13,7 @@ roles earth_budget {
       "Trend of CERES net downward flux minus the heat uptake series, on the same windows."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.loeb_2021_ceres_ed41
       "Terra and Aqua CERES EBAF Edition 4.1 all-sky net downward flux, using reflected shortwave, outgoing longwave and incoming solar irradiance."
   calibration.loeb_2021_argo_altimetry
@@ -22,7 +22,7 @@ assumptions CalibrationAndInstrument {
       "The satellite series is shifted by a constant chosen from the in-situ heat inventory."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.earth_heat_global_area
       "Normalize heat gain by the full Earth surface area, using the rounded 5.10e14 m² adopted by von Schuckmann et al. (2023), §6."
   regime.loeb_2021_inventory_terms
@@ -33,7 +33,7 @@ assumptions RegimeApproximation {
       "Compute a descriptive least-squares slope of the annual 0–2000 m world-ocean heat anomalies centered at mid-2005 through mid-2019."
 }
 
-assumption stat.loeb_2021_autocorrelated_trend: StatisticalModel
+assumption stat.loeb_2021_autocorrelated_trend: statistical
     "Use the least-squares fit and the published 5th–95th percentile confidence set, with the serial-correlation correction cited in Loeb et al. §3.1. For the paired residual, use the fit to the difference series."
 
 convention earth_heat_surface_area: m^2 = 5.10e14 m^2
@@ -79,7 +79,7 @@ inference loeb_2021_inventory_mean: earth_budget.inventory_flux {
 }
 
 -- The reported comparison imposed this mean agreement as a calibration.
-prediction loeb_2021_anchored_ceres_mean: earth_budget.inventory_flux {
+benchmark loeb_2021_anchored_ceres_mean: earth_budget.inventory_flux {
   value loeb_2021_mean_flux
   derived from benchmark.loeb_2021_ceres_ed41_monthly_toa, loeb_2021_inventory_mean
   assuming calibration.loeb_2021_ceres_ed41, calibration.loeb_2021_anchored_ceres_mean

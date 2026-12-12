@@ -29,10 +29,10 @@ theory lmu_ltau_zprime {
 -- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.13)–(3.14), Fig. 5 (bottom left).
 -- Use the published 10 MeV contour bracket 3.5 < N_eff < 4.0. The 0.21 freeze-in
 -- plateau in Sec. 3.2 applies in a different regime.
-assumption regime.cand.escudero_thermal_contours: RegimeApproximation
+assumption regime.cand.escudero_thermal_contours: regime
     "At 10 MeV and zero kinetic mixing, assume a common active-neutrino temperature and monotonic interpolation between the surrounding late N_eff contours in Figure 5. No numerical contour error is published."
 
-assumption regime.cand.planck_neff_compression: RegimeApproximation
+assumption regime.cand.planck_neff_compression: regime
     "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {

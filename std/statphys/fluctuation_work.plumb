@@ -1,20 +1,20 @@
 -- Martins et al., Eur. Phys. J. Plus 141, 71 (2026), doi:10.1140/epjp/s13360-025-07181-4.
 import std.core (k_B)
 
-assumption regime.canonical_harmonic_trap: RegimeApproximation
+assumption regime.canonical_harmonic_trap: regime
     "The measured axis has a harmonic potential and each drive starts in canonical equilibrium at the common bath temperature."
 
-assumption regime.time_reversed_trap_drives: RegimeApproximation
+assumption regime.time_reversed_trap_drives: regime
     "Open-loop compression and expansion are time-reversed stiffness protocols under microscopically reversible dynamics, with a thermalization hold at each endpoint."
 
 -- Eqs. (27)–(31) and Figs. 7–9. Separate equilibrium PSD fits give stiffness
 -- 24.9 * (PD voltage / V) + 0.09 in pN/um and QPD gain 1.17 * (PD voltage / V)
 -- + 3.33 in V/um. Each half uses its initial-hold gain. Axial radiation pressure
 -- can change the gain during a ramp. Both reductions share the stiffness calibration.
-assumption calibration.martins_optical_work: CalibrationAndInstrument
+assumption calibration.martins_optical_work: calibration
     "Use the published photodiode stiffness calibration, initial-hold displacement gain and synchronized work reduction."
 
-assumption calibration.martins_work_figures: CalibrationAndInstrument
+assumption calibration.martins_work_figures: calibration
     "Read central curves and traces at the resolution of the published plots."
 
 -- Work done on the particle, with position at the left endpoint (Eq. 31).

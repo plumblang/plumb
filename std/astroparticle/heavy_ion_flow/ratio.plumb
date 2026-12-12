@@ -11,7 +11,7 @@ roles heavy_ion {
   alice_2025_ratio_lineage "Common release lineage of the ALICE four-particle flow ratio"
 }
 
-assumption stat.alice_2025_v2_4_ratio_marginal: StatisticalModel
+assumption stat.alice_2025_v2_4_ratio_marginal: statistical
     "Approximate the statistical uncertainty of each released Xe–Xe/Pb–Pb v2{4} ratio by a Gaussian marginal. The cross-bin covariance is unspecified."
 
 -- Shared origin of the scalar views of Table 1d.

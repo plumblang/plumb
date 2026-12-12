@@ -7,7 +7,7 @@ roles astro {
   modulus_lmc: mag "Distance modulus of the Large Magellanic Cloud."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- Lindegren et al. (2021, A&A 649, A4).
   calibration.gaia_edr3_zp_model "Gaia EDR3 parallax zero point"
   -- Reid, Pesce & Riess (2019, ApJ 886, L27).
@@ -16,7 +16,7 @@ assumptions CalibrationAndInstrument {
   calibration.lmc_deb_sb "LMC eclipsing binary surface brightness"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.gaussian_geometric "Gaussian statistical uncertainty on geometric distance anchor."
   stat.anchor_systematic_gaussian
       "Independent Gaussian approximation to each anchor's quoted systematic error scale"

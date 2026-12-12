@@ -1,5 +1,5 @@
 -- expect: P0301 kg
-assumption stat.gaussian_range : StatisticalModel
+assumption stat.gaussian_range : statistical
 
 role demo.range : Mpc "A distance."
 

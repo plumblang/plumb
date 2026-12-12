@@ -10,7 +10,7 @@ roles early {
   omega_bc "Combined baryon and cold matter density"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.early_cmb_compression "Standard early physics with late effects marginalized"
 }
 

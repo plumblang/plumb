@@ -1,7 +1,7 @@
 -- Kocian et al., Int. J. Thermophys. 47, 45 (2026), DOI 10.1007/s10765-025-03700-8.
 -- HFE-7300 (C7H3F13O, CAS 132182-92-4). Article and Zenodo 18335397 are CC BY 4.0.
 -- https://creativecommons.org/licenses/by/4.0/
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.hfe7300_density
       "Rackett and Tait density correlations in Kocian et al. (2026), Eqs. (19)–(21) and Table 13, determined from density data."
   calibration.hfe7300_calorimetry
@@ -10,7 +10,7 @@ assumptions CalibrationAndInstrument {
       "Table 11 TUC dual-path 5 MHz pulse echo. Density and acoustic measurements at TUC share a sample batch and pressure system."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.hfe7300_liquid_acoustics
       "Single-phase, fixed-composition equilibrium liquid with isentropic acoustic response and the thermodynamic identity in Eq. (23)."
   regime.hfe7300_ambient_pressure

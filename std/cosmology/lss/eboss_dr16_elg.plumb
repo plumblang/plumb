@@ -9,10 +9,10 @@ role bao.eboss_elg_dv_over_rd "Isotropic eBOSS DR16 ELG BAO coordinate D_V/r_d a
 
 role bao.eboss_elg_profile_deviance "Minus twice the log of the eBOSS ELG relative BAO likelihood."
 
-assumption regime.eboss_dr16_elg_reconstruction: RegimeApproximation
+assumption regime.eboss_dr16_elg_reconstruction: regime
     "Use the fiducial post-reconstruction ELG isotropic BAO template and its treatment of observational systematics."
 
-assumption stat.eboss_dr16_elg_profile: StatisticalModel
+assumption stat.eboss_dr16_elg_profile: statistical
     "Linearly interpolate the released BAO-only relative likelihood and apply the nominal one-parameter 95.45% cut at minus twice its log equal to 4."
 
 def eboss_dr16_elg_min_dv_rd = 14.87792213104118133

@@ -8,10 +8,10 @@ import std.cosmology.bbn.primordial (
 
 role bbn.log_deuterium_ratio "Base-10 logarithm of the primordial D/H number ratio."
 
-assumption regime.absorber_neutral_ratio: RegimeApproximation
+assumption regime.absorber_neutral_ratio: regime
     "Identify the fitted neutral column ratio N(D I)/N(H I) with a common primordial D/H. Neglect differential ionization, astration and any trend with redshift or metallicity."
 
-assumption stat.cooke_common_log_ratio: StatisticalModel
+assumption stat.cooke_common_log_ratio: statistical
     "Use the seven independent Gaussian profile estimates in dex with zero intrinsic scatter as in Eq. (9). The free-scatter fit in Eq. (7) is a different summary."
 
 rule log_deuterium_from_ratio: (bbn.deuterium_ratio) -> bbn.log_deuterium_ratio
@@ -63,10 +63,10 @@ claim cooke_log_internal_scatter: 5.9052 < cooke_log_chi2(cooke_log_mean) < 5.90
 
 -- Kislitsyn et al., MNRAS 528 (2024) 4068, doi:10.1093/mnras/stae248,
 -- Table 4, J1332+0052 at z_abs = 3.42. Use this row alone, not their pooled value.
-assumption calibration.j1332_profiles: CalibrationAndInstrument
+assumption calibration.j1332_profiles: calibration
     "Adopt the VLT/UVES and Keck/HIRES Lyman-series and low-ion metal fits and the authors' treatment of velocity structure, blends and continuum choices."
 
-assumption stat.j1332_total_width: StatisticalModel
+assumption stat.j1332_total_width: statistical
     "Approximate the reported total 0.014 dex width by a Gaussian scale. It already includes statistical (0.008 dex) and model-choice (0.012 dex) contributions. The latter is not a hard bound."
 
 def j1332_log_mean = -4.622

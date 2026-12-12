@@ -1,9 +1,9 @@
 -- Lucon, Eckhardt & Santoyo, NIST TN 2301 (2024), sections 2, 3.1 and 4.2.
 -- https://doi.org/10.6028/NIST.TN.2301 (NIST public technical report; numerical observations).
-assumption calibration.tn2301_impact: CalibrationAndInstrument
+assumption calibration.tn2301_impact: calibration
     "Matched NIST lots, full-size V-notch specimens, 21 °C, C-type pendulums and 2 mm strikers."
 
-assumption stat.charpy_separate_sets: StatisticalModel
+assumption stat.charpy_separate_sets: statistical
     "Destructive tests sample distinct specimens. Within-lot sample variances estimate independent repeatability contributions to the two means."
 
 -- Table 2, June 18, 2024, ATMS ITM-2. Lot numbers denote LL-198, HH-149 and SH-67.

@@ -4,7 +4,7 @@
 -- The full OGLE light curve is available at https://ftp.astrouw.edu.pl/ogle/ogle3/huchra/.
 import std.astronomy.photometry.differential
 
-assumption calibration.ogle_iii_q2237_v: CalibrationAndInstrument
+assumption calibration.ogle_iii_q2237_v: calibration
     "Simultaneous difference-image PSF fits, with image-specific reference fluxes tied to the OGLE-II V scale as in Udalski et al. (2006), §4."
 
 -- Complete printed sample in chronological order. HJD offset is HJD minus 2450000

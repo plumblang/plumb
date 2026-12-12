@@ -12,25 +12,25 @@ role ew.lep_hadronic_peak_nb
 role ew.lep_hadronic_to_leptonic_width
     "Hadronic width over the massless charged-lepton partial width"
 
-assumption ontology.lep_charged_lepton_universality: PhysicalOntology
+assumption ontology.lep_charged_lepton_universality: ontology
     "Equal charged-lepton partial widths after mass corrections and universal charged-lepton pole asymmetries"
 
-assumption ontology.lep_sm_hadronic_interference: PhysicalOntology
+assumption ontology.lep_sm_hadronic_interference: ontology
     "SM hadronic photon–Z interference applies to the LEP-I line-shape extraction"
 
-assumption regime.lep_qed_line_shape: RegimeApproximation
+assumption regime.lep_qed_line_shape: regime
     "Published QED radiator, SM nonfactorizable corrections and running-width line shape apply"
 
-assumption calibration.lep_bhabha_luminosity: CalibrationAndInstrument
+assumption calibration.lep_bhabha_luminosity: calibration
     "Use the historical LEP small-angle Bhabha luminosity normalization"
 
-assumption stat.lep_z_pole_gaussian: StatisticalModel
+assumption stat.lep_z_pole_gaussian: statistical
     "Gaussian approximation with the published total pseudo-observable covariance"
 
-assumption ontology.z_invisible_neutrino_width: PhysicalOntology
+assumption ontology.z_invisible_neutrino_width: ontology
     "The invisible Z width is a sum of identical light-neutrino widths, with the standard visible channels and no other invisible modes"
 
-assumption regime.lep_sm_width_ratio_scan: RegimeApproximation
+assumption regime.lep_sm_width_ratio_scan: regime
     "Use the SM single-species width ratio range in Sec. 7.1 of the historical LEP analysis"
 
 -- Schael et al., Phys. Rep. 427 (2006), §2.4.3. The common BHLUMI amplitude

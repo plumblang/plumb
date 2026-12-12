@@ -66,7 +66,7 @@ fn checked(text: &str) -> Option<Vec<String>> {
 
 #[test]
 fn module_results_exclude_lean_and_unevaluated_verdicts() {
-    let text = r#"assumption math.lemma: MathematicalPremise "Two exceeds one."
+    let text = r#"assumption math.lemma: mathematical "Two exceeds one."
   states 2 > 1
 
 claim lemma: 2 > 1
@@ -86,13 +86,13 @@ claim refuted: 3 < 2
   discharges math.p_refuted
   by exact_rational
 
-assumption math.p_plain: MathematicalPremise "Three exceeds two."
+assumption math.p_plain: mathematical "Three exceeds two."
   states 3 > 2
 
-assumption math.p_refuted: MathematicalPremise "Three is below two."
+assumption math.p_refuted: mathematical "Three is below two."
   states 3 < 2
 
-assumption math.p_uses: MathematicalPremise "Three exceeds one."
+assumption math.p_uses: mathematical "Three exceeds one."
   states 3 > 1
 "#;
     assert_eq!(

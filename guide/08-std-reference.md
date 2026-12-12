@@ -332,7 +332,7 @@ examples/cosmology/hubble_tension.plumb  Comparisons using the distance ladder a
   - `parallax_from_mu(mu: mag): mas`
   - `distance_from_mu(mu: mag): Mpc`
 - **Roles:** `astro.distance_megamaser : Mpc`, `astro.modulus_lmc : mag`.
-- **Measurements (zero `PhysicalOntology`):**
+- **Measurements (no `ontology` premises):**
   - `ngc4258_maser: astro.distance_megamaser` gives $7.576 \pm 0.082\text{ (stat)} \pm 0.076\text{ (sys) Mpc}$.
   - `lmc_deb: astro.modulus_lmc` gives $18.477 \pm 0.004\text{ (stat)} \pm 0.026\text{ (sys) mag}$.
 - The disk-model and eclipsing-binary systematic scales are represented as separate Gaussian nuisances, each shared by uses of its anchor.
@@ -352,7 +352,7 @@ Breuval et al. (2024) report an SMC H-band Wesenheit period slope of $-3.31 \pm 
 - **Function:** `h0_from_mb_ab(M_B: mag, a_B): km/s/Mpc`.
 - **Roles:** `astro.joint_fit_lineage`, `astro.hubble_intercept` (both `Dimensionless`), `astro.sn_ia_fiducial_mB : mag`; `shoes_2022_h0` records `cosmo.hubble_constant` from `std.cosmology.flrw`.
 - **Lineage origin.** `shoes_2022_joint_fit` traces the NGC 4258 and LMC geometric anchors, Riess et al. Milky Way Cepheid inputs, the separate HST spatial-scan constraint and eight supernovae also used by Anand et al.
-- **Inferences (zero `PhysicalOntology` — calibration + low-$z$ cosmography only):**
+- **Inferences (no `ontology` premises — calibration + low-$z$ cosmography only):**
   - `shoes_hubble_flow_aB`: $0.714158 \pm 0.001769$ (`derived from shoes_2022_joint_fit`).
   - `shoes_2022_mb0`: $-19.253 \pm 0.027\text{ mag}$ (`derived from shoes_2022_joint_fit`).
   - `shoes_2022_h0`: $73.04 \pm 1.01\text{ km/s/Mpc}$ (`derived from shoes_2022_mb0, shoes_hubble_flow_aB`).
@@ -365,7 +365,7 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
 `std.astronomy.ladder.overlap` reproduces the published Anand et al. calibrator means and tests the effect of covariance shared by supernovae in the same host. The SH0ES and Anand summaries reuse eight explosions. Their common event identities survive changes in the photometric reduction.
 
 ### `std.cosmology.recombination`
-- **Explicit `PhysicalOntology` & regime assumptions:** `ontology.cold_dark_matter`, `ontology.standard_neutrinos_neff3046`, `ontology.standard_bbn_recombination`, `regime.flat_lcdm_background`.
+- **Explicit `ontology` and `regime` assumptions:** `ontology.cold_dark_matter`, `ontology.standard_neutrinos_neff3046`, `ontology.standard_bbn_recombination`, `regime.flat_lcdm_background`.
 - **Convention:** `H100: km/s/Mpc = 100 km/s/Mpc`.
 - **Functions:**
   - `baryon_photon_ratio(a, omega_b, omega_gamma)`

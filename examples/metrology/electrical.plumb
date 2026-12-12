@@ -9,7 +9,7 @@ roles electrical {
   nist_pjvs_voltage: V "Voltage of the twelve-junction NIST subarray."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.pqcg_quantum_readout
       "Triple series connection and quantum voltmeter with a common frequency reference."
   calibration.ptb_lne_ulca "PTB-traceable ULCA transresistance and LNE-traceable voltmeter."
@@ -17,10 +17,10 @@ assumptions CalibrationAndInstrument {
       "Voltmeter independently calibrated against a separate Josephson standard."
 }
 
-assumption stat.electrical_gaussian_summary: StatisticalModel
+assumption stat.electrical_gaussian_summary: statistical
     "Gaussian approximation using the published combined k = 1 standard uncertainty."
 
-assumption regime.nist_ideal_qah_null: RegimeApproximation
+assumption regime.nist_ideal_qah_null: regime
     "Anomalous Hall resistance equal to R_K and zero null voltage."
 
 -- Djordjevic, Behr & Poirier, Nat. Commun. 16, 1447 (2025), doi:10.1038/s41467-025-56413-9.

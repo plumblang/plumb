@@ -11,16 +11,16 @@ import std.math.correlated_estimates (
 )
 import std.nuclear.reno (neutrino.sin2_2theta13)
 
-assumption ontology.daya_bay_621d_three_flavour: PhysicalOntology
+assumption ontology.daya_bay_621d_three_flavour: ontology
     "Three-flavour electron-antineutrino disappearance in the two published Daya Bay fits."
 
-assumption calibration.daya_bay_621d_nh_rate_fit: CalibrationAndInstrument
+assumption calibration.daya_bay_621d_nh_rate_fit: calibration
     "Use the published nH rate-only fit with its detector efficiency and background pulls and externally specified mass splittings."
 
-assumption calibration.daya_bay_621d_ngd_spectral_fit: CalibrationAndInstrument
+assumption calibration.daya_bay_621d_ngd_spectral_fit: calibration
     "Use the published nGd near-to-far rate-and-spectrum fit with its detector response, background covariance and fitted effective mass splitting."
 
-assumption stat.daya_bay_621d_gaussian_amplitudes: StatisticalModel
+assumption stat.daya_bay_621d_gaussian_amplitudes: statistical
     "Bivariate Gaussian approximation to the two amplitude estimates using the rounded total standard errors and Section VIII.3 overall correlation."
 
 -- Covariance order (nH, nGd). Amplitudes, standard errors and covariance are dimensionless.

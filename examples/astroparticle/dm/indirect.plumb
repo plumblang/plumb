@@ -25,7 +25,7 @@ compare bb_between_published_masses: fermi_lat_2015_dwarf_bb_limit ~ steady_bb_a
   expect unassessed no_applicable_checker
   by exclusion_contour
 
-assumption ontology.pure_tau_annihilation: PhysicalOntology
+assumption ontology.pure_tau_annihilation: ontology
     "Every annihilation produces a tau lepton and antilepton."
 
 theory steady_tau_annihilation {

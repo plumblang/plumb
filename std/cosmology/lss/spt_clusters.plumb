@@ -8,19 +8,19 @@ import std.cosmology.recombination (ontology.cold_dark_matter)
 role growth.spt_2024_optimal_amplitude
     "Present-day sigma_8 (Omega_m / 0.3)^(1/4), the SPT(SZ+pol) Table II S8opt coordinate."
 
-assumption regime.spt_2024_abundance: RegimeApproximation
+assumption regime.spt_2024_abundance: regime
     "Bocquet et al. fiducial flat Lambda CDM with massive neutrinos, gravity-only halo mass function and lognormal mass-proxy scatter, including the covariance of SZ significance and optical richness."
 
-assumption calibration.spt_2024_selection: CalibrationAndInstrument
+assumption calibration.spt_2024_selection: calibration
     "Use z > 0.25, xi > 5 outside DES, and xi > 4.25/4.5/5 in the DES-overlapping 500d/SZ/ECS fields with lambda > lambda_min(z). Use field-dependent SZ depth and optical/WISE confirmation."
 
-assumption calibration.spt_2024_lensing_mass: CalibrationAndInstrument
+assumption calibration.spt_2024_lensing_mass: calibration
     "Use the DES Y3 shear profiles of 688 clusters and the HST-39 profiles. Calibrate the weak-lensing mass bias and scatter with simulations and fit the SZ and richness relations jointly with cluster counts."
 
-assumption stat.spt_2024_interval: StatisticalModel
+assumption stat.spt_2024_interval: statistical
     "Mean and 68% credible interval in Table II for SPTclusters+lensing, without the Planck likelihood."
 
-assumption stat.spt_2024_total_count: StatisticalModel
+assumption stat.spt_2024_total_count: statistical
     "Total-count Poisson deviance conditional on the expected number after selection. The unbinned abundance and cluster lens profiles of Eq. (11) contain additional information."
 
 rule spt_2024_amplitude_from_growth: (

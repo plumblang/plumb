@@ -217,7 +217,7 @@ claim entry : covariance[1][0] == (1/3) * 1 GeV^2
 claim bad_entry : covariance[1][2] == 0 GeV^2
   by exact_rational
 
-assumption stat.fixture : StatisticalModel
+assumption stat.fixture : statistical
 role demo.variance : GeV^2
 measurement zero_variance : demo.variance as GeV^2 {
   value 0 GeV^2
@@ -244,7 +244,7 @@ fn comparisons_preserve_conflict_and_overlap() {
     let source = format!(
         "{TABLES}{}",
         r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 role demo.value : Dimensionless
 measurement observed : demo.value as Dimensionless {
   value 0
@@ -811,7 +811,7 @@ compare graph : observed ~ model
 #[test]
 fn inline_cells_carry_ontology_and_data_lineage() {
     let source = r#"
-assumption ontology.calibrated : PhysicalOntology
+assumption ontology.calibrated : ontology
 theory fiducial {
   assume ontology.calibrated
   def amplitude = 1
@@ -894,7 +894,7 @@ fn interpolation_provenance_follows_selected_columns() {
         let store = MemoryStore::default();
         let source = format!(
             r#"
-assumption ontology.calibrated : PhysicalOntology
+assumption ontology.calibrated : ontology
 theory fiducial {{
   assume ontology.calibrated
   def amplitude = 0
@@ -908,7 +908,7 @@ measurement raw : demo.value as Dimensionless {{
   value clean_value
   noise gaussian(sigma = 1)
 }}
-assumption stat.hold: StatisticalModel "Hold the central ordinate fixed in the sensitivity test."
+assumption stat.hold: statistical "Hold the central ordinate fixed in the sensitivity test."
 def fixed_value = clean_value fixed from raw assuming stat.hold
 theory model {{
   predict demo.value = fixed_value
@@ -1860,7 +1860,7 @@ compare unlocated : located ~ model
 fn strict_arrays_carry_the_whole_expression_provenance() {
     let source = format!(
         r#"{SCALAR_OBSERVATION}
-assumption ontology.calibrated : PhysicalOntology
+assumption ontology.calibrated : ontology
 theory fiducial {{
   assume ontology.calibrated
   def amplitude = 1

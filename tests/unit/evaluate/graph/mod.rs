@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn value_and_lineage_cycles_are_reported() {
-        let base = "assumption stat.g : StatisticalModel\n";
+        let base = "assumption stat.g : statistical\n";
         one_cycle(
             &format!(
                 "{base}role demo.a : Dimensionless\nmeasurement a : demo.a as Dimensionless {{\n  value b + 1\n  noise gaussian(sigma = 1) assuming stat.g\n}}\nmeasurement b : demo.a as Dimensionless {{\n  value a - 1\n  noise gaussian(sigma = 1) assuming stat.g\n}}\n"
@@ -84,14 +84,14 @@ mod tests {
         );
         one_cycle(
             &format!(
-                "{base}role demo.a : Dimensionless\nprediction a : demo.a as Dimensionless {{\n  value 1\n  derived from b\n}}\nprediction b : demo.a as Dimensionless {{\n  value 2\n  derived from a\n}}\n"
+                "{base}role demo.a : Dimensionless\nbenchmark a : demo.a as Dimensionless {{\n  value 1\n  derived from b\n}}\nbenchmark b : demo.a as Dimensionless {{\n  value 2\n  derived from a\n}}\n"
             ),
             "b",
             &["observable `a` -> observable `b` -> observable `a`"],
         );
     }
 
-    const CROSSED: &str = "assumption stat.g : StatisticalModel
+    const CROSSED: &str = "assumption stat.g : statistical
 role demo.xa : Dimensionless
 measurement xa : demo.xa as Dimensionless {
   value 0
@@ -191,7 +191,7 @@ compare cmp_b : ob ~ ty.demo.ob
 
     #[test]
     fn scope_after_cycles_are_reported() {
-        let src = "assumption stat.g : StatisticalModel\nrole demo.a : Dimensionless\nmeasurement a : demo.a as Dimensionless {\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n}\ntheory t {\n  param m : Dimensionless\n  predict tb {\n    demo.a = m\n  }\n}\ncompare c1 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\ncompare c2 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\nscope s {\n  check c1 after c2\n  check c2 after c1\n}\n";
+        let src = "assumption stat.g : statistical\nrole demo.a : Dimensionless\nmeasurement a : demo.a as Dimensionless {\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n}\ntheory t {\n  param m : Dimensionless\n  predict tb {\n    demo.a = m\n  }\n}\ncompare c1 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\ncompare c2 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\nscope s {\n  check c1 after c2\n  check c2 after c1\n}\n";
         one_cycle(
             src,
             "c2",

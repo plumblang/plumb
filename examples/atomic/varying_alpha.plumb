@@ -5,7 +5,7 @@ import std.atomic
 audit log_varying_alpha against std.atomic.alpha_variation
 
 -- The coupling moves alpha by zeta per e-fold of cosmic expansion.
-assumption ontology.cand.light_scalar_alpha_coupling: PhysicalOntology
+assumption ontology.cand.light_scalar_alpha_coupling: ontology
     "Light scalar coupled to electromagnetism"
 
 theory log_varying_alpha {

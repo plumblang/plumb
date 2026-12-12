@@ -1,6 +1,6 @@
 import std.condensed.silicon_640g_bottles
 
-assumption calibration.srm640g_printed_digit: CalibrationAndInstrument
+assumption calibration.srm640g_printed_digit: calibration
     "A Table 1 lattice parameter is rounded to the nearest 0.00000001 nm, allowing a sub-digit perturbation when reconstructing the reported test."
 
 -- Table 1 prints 3460a to eight decimal places in nm. A +4.9e-9 nm shift

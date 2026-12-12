@@ -1,6 +1,6 @@
 -- expect: P0323 regime.late_universe#2
-assumption ontology.early_lcdm : PhysicalOntology
-assumption regime.late_universe : RegimeApproximation
+assumption ontology.early_lcdm : ontology
+assumption regime.late_universe : regime
 
 role cosmo.sound_horizon : Mpc
 role cosmo.theta_star : Dimensionless

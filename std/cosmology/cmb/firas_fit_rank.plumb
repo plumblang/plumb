@@ -3,7 +3,7 @@
 import std.core
 import std.cosmology.cmb.firas
 
-assumption stat.firas_local_fit_rank: StatisticalModel
+assumption stat.firas_local_fit_rank: statistical
     "The 43-channel input covariance is nonsingular and the zero-distortion fit is linearized in three free quantities at a nonzero foreground amplitude."
 
 -- x = wavenumber / (10 cm^-1). Remove fixed positive column normalizations;

@@ -1,7 +1,7 @@
 -- expect: P0207 gaussian_ldlt
 import std.cosmology.flrw
 
-assumption regime.flat_flrw_background : RegimeApproximation
+assumption regime.flat_flrw_background : regime
 
 theory flat_flrw_free_ruler {
   param H0  : km/s/Mpc

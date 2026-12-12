@@ -2,12 +2,12 @@
 import std.atomic
 
 -- The nucleus has charge +e and infinite mass.
-assumption ontology.dirac_coulomb_point_nucleus: PhysicalOntology
+assumption ontology.dirac_coulomb_point_nucleus: ontology
     "One electron in a point Coulomb field"
 
-assumption regime.physical_level: RegimeApproximation "1 <= k <= n with k = j + 1/2."
+assumption regime.physical_level: regime "1 <= k <= n with k = j + 1/2."
 
-assumption stat.gaussian_rf_line: StatisticalModel
+assumption stat.gaussian_rf_line: statistical
 
 -- Physical levels (n, k): 1S_1/2, 2S_1/2 = 2P_1/2, 2P_3/2, 3D_5/2.
 table levels(n, k)

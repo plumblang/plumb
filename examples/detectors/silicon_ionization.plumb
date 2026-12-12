@@ -9,7 +9,7 @@ import std.detectors.silicon_ionization
 
 -- Macfarlane et al. separate the exciton edge from the indirect gap by about 0.01 eV.
 -- The sensitivity endpoint is twice that binding-energy estimate.
-assumption regime.si_optical_gap_envelope: RegimeApproximation
+assumption regime.si_optical_gap_envelope: regime
     "At 123 K bracket the indirect exciton edge by the adjacent 112 K and 170 K optical rows, transfer the bulk optical gap to the CCD, and allow zero to 0.02 eV of exciton binding."
 
 def macfarlane_si_edge(temperature: K): eV =

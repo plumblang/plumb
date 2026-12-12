@@ -27,7 +27,7 @@ fn drifted(limit: &str) -> Report {
         "role fixed: Dimensionless
 role near: Dimensionless
 role far: Dimensionless
-assumption calibration.synthetic_drift: CalibrationAndInstrument \"Synthetic zero-point drift.\"
+assumption calibration.synthetic_drift: calibration \"Synthetic zero-point drift.\"
 bounded drift: abs(delta) <= {limit} assuming calibration.synthetic_drift
 measurement a: near = 0 +- 1 {{
   shared drift along 1

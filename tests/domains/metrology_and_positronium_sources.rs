@@ -81,7 +81,7 @@ compare held_in_xrcd_against_revised_definition: iac_2017_xrcd_planck ~ historic
   expect blocked circular_calibration
   by gaussian_ldlt
 
-prediction planck_candidate_using_fujii_revision: planck_metrology.historical_planck_constant {
+benchmark planck_candidate_using_fujii_revision: planck_metrology.historical_planck_constant {
   value 6.6260702e-34 J*s
   derived from benchmark.fujii_2018_xrcd_revision
 }

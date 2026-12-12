@@ -16,7 +16,7 @@ roles atomic {
   alpha_drift: 1/yr "Present-day fractional alpha drift in the laboratory"
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- Recoil gives alpha^2 = (2 * R_inf / c) * (m_atom / m_e) * (h / m_atom).
   calibration.recoil_alpha_inputs "Adjusted Rydberg constant and atomic masses"
   -- The fitted transitions use calculated sensitivity coefficients q.
@@ -26,12 +26,12 @@ assumptions CalibrationAndInstrument {
       "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   -- Five-loop QED in alpha plus hadronic and weak terms.
   ontology.qed_electron_moment "Standard Model electron magnetic moment"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.alpha_gaussian "Gaussian standard uncertainty as published."
   -- Neglect common Rydberg and electron-mass inputs below 2e-9 on 1 / alpha.
   stat.alpha_recoil_independent "Independent caesium and rubidium recoils"
@@ -39,7 +39,7 @@ assumptions StatisticalModel {
       "Gaussian summary treating the statistical and systematic standard uncertainties as independent, following the quadrature combination in Murphy et al. (2022), Fig. 11."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   -- Extrapolate to z = 0 with dz / dt = -(1 + z) * H.
   regime.alpha_log_slope_today "Unscreened logarithmic alpha evolution today"
   regime.he0515_terrestrial_isotopes

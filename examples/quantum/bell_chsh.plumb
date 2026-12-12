@@ -2,17 +2,17 @@
 import std.quantum
 
 -- P(a, b | x, y, lambda) = P(a | x, lambda) * P(b | y, lambda).
-assumption ontology.local_realism: PhysicalOntology "Bell factorization at fixed hidden state"
+assumption ontology.local_realism: ontology "Bell factorization at fixed hidden state"
 
 -- P(lambda | x, y) = P(lambda).
-assumption regime.measurement_independence: RegimeApproximation
+assumption regime.measurement_independence: regime
     "Settings independent of hidden state"
 
 -- One normalized state and dichotomic observables on each wing.
-assumption ontology.hilbert_space_born_rule: PhysicalOntology
+assumption ontology.hilbert_space_born_rule: ontology
     "Born expectations of commuting wing observables"
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.memory_aware_null "Hensen et al. 2015 predeclared null test allowing memory across trials."
   stat.gaussian_chsh
   stat.fair_sampling "Detected coincidences are a fair sample of all emitted pairs."

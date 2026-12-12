@@ -27,7 +27,7 @@ compare changed_cooling_law_needs_refit: hansen_2007_ngc6397_age ~ ngc6397_membe
   by exclusion_contour
 
 -- Appendix A illustrates the truncation with rounded durations from the same fit.
-prediction hansen_2007_truncation_reconstruction: ngc6397.cluster_age {
+benchmark hansen_2007_truncation_reconstruction: ngc6397.cluster_age {
   value 0.5 Gyr + 11 Gyr
   derived from ngc6397_acs_go10424
   assuming regime.ngc6397_coeval_member,
@@ -41,7 +41,7 @@ compare fitted_durations_cannot_validate_age: hansen_2007_ngc6397_age ~ hansen_2
 
 -- Hansen et al. §4.4, Eq. (8), elapsed time from cluster birth to today.
 -- Each birth redshift below is a hypothesis for NGC 6397.
-assumption regime.ngc6397_flrw_clock: RegimeApproximation
+assumption regime.ngc6397_flrw_clock: regime
     "The cluster follows cosmic proper time in a spatially flat dust and cosmological-constant background over its life."
 
 -- For flat dust + Lambda, t(a) = 2 asinh(x)/(3 H0 sqrt(1 - Omega_m)),

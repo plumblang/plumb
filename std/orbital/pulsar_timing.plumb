@@ -14,7 +14,7 @@ roles pulsar {
       "Gravitational-radiation contribution divided by the declared GR damping prediction."
 }
 
-assumption regime.binary_pulsar_secular_decay: RegimeApproximation
+assumption regime.binary_pulsar_secular_decay: regime
     "Leading-order secular Doppler drift and additive period derivatives; other intrinsic and apparent effects are negligible."
 
 -- The fitted delays use the same time convention and the Doppler factor is

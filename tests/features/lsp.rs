@@ -602,7 +602,7 @@ fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
         "import lib.lengths (distance as length)\n",
         "import std.core (c as light_speed)\n",
         "role travel.distance: km \"Travelled distance.\"\n",
-        "assumption math.simple: MathematicalPremise \"Simple premise.\"\n",
+        "assumption math.simple: mathematical \"Simple premise.\"\n",
         "def local: km = length\n",
         "def speed: m/s = light_speed\n",
         "claim identity: local == local\n",
@@ -700,7 +700,7 @@ fn definition_follows_composed_theory_declarations() {
     let mut client = Client::start(root.path());
     client.initialize(root.path());
     let source = concat!(
-        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumption model.calibrated : calibration\n",
         "assumptions review = model.calibrated\n",
         "role demo.signal : Dimensionless\n",
         "mixin gain {\n",
@@ -775,7 +775,7 @@ fn definition_resolves_withheld_assumptions_and_transitive_mixin_members() {
     let mut client = Client::start(root.path());
     client.initialize(root.path());
     let source = concat!(
-        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumption model.calibrated : calibration\n",
         "assumptions review = model.calibrated\n",
         "role demo.signal : Dimensionless\n",
         "mixin inner {\n",
@@ -820,7 +820,7 @@ fn definition_distinguishes_mixin_grants_from_local_members() {
     let mut client = Client::start(root.path());
     client.initialize(root.path());
     let source = concat!(
-        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumption model.calibrated : calibration\n",
         "assumptions review = model.calibrated\n",
         "role demo.signal : Dimensionless\n",
         "mixin device {\n",
@@ -1094,7 +1094,7 @@ fn document_symbols_are_hierarchical_and_formatting_is_safe() {
     client.initialize(root.path());
     let source = concat!(
         "roles lab {\n  distance: m \"Distance.\"\n}\n",
-        "assumptions MathematicalPremise {\n  math.simple \"Simple premise.\"\n}\n",
+        "assumptions mathematical {\n  math.simple \"Simple premise.\"\n}\n",
         "theory T {\n  param x: m\n  def twice: m = 2 * x\n",
         "  predict distances {\n    lab.distance = twice\n  }\n}\n",
         "claim test: 1+1==2\n  by exact_rational\n",
@@ -1115,7 +1115,7 @@ fn document_symbols_are_hierarchical_and_formatting_is_safe() {
     };
     assert_eq!(
         names(&result["result"]),
-        ["lab", "MathematicalPremise", "T", "test", "referee"]
+        ["lab", "mathematical", "T", "test", "referee"]
     );
     assert_eq!(names(&outline[0]["children"]), ["lab.distance"]);
     assert_eq!(names(&outline[1]["children"]), ["math.simple"]);

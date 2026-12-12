@@ -62,7 +62,7 @@ def drift_demo_half_width = 0.02 mag
 
 role sn.drift_demo_residual: mag
 
-assumption stat.sn_drift_demo_noise: StatisticalModel
+assumption stat.sn_drift_demo_noise: statistical
     "Illustrative Gaussian measurement noise in a magnitude residual."
 
 inference high_z_residual: sn.drift_demo_residual {
@@ -75,7 +75,7 @@ inference high_z_residual: sn.drift_demo_residual {
       * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
 }
 
-prediction equal_high_z_response: sn.drift_demo_residual {
+benchmark equal_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0 mag
   shared sn_luminosity_drift along drift_demo_half_width
@@ -83,7 +83,7 @@ prediction equal_high_z_response: sn.drift_demo_residual {
       * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
 }
 
-prediction reversed_high_z_response: sn.drift_demo_residual {
+benchmark reversed_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0 mag
   shared sn_luminosity_drift along drift_demo_half_width
@@ -91,7 +91,7 @@ prediction reversed_high_z_response: sn.drift_demo_residual {
       * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
 }
 
-prediction shifted_high_z_response: sn.drift_demo_residual {
+benchmark shifted_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0.08 mag
   shared sn_luminosity_drift along drift_demo_half_width

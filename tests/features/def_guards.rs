@@ -558,7 +558,7 @@ compare tight: sample ~ bound(0) accept excess <= 1 by gaussian_bound
 #[test]
 fn inline_cells_propagate_ontology_ledger_and_data_lineage() {
     let source = r#"
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 role demo.y: Dimensionless
 inference source_limit: demo.y = 1 +- 0.1 { assuming ontology.hidden }
 table source_cells(v)
@@ -1022,7 +1022,7 @@ compare point: sample ~ candidate accept chi2 <= 1 by gaussian_ldlt
 fn quantified_inline_tables_carry_ontology_ledger_and_dataset_lineage() {
     let source = r#"
 role demo.y: Dimensionless
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 inference source_limit: demo.y = 1 +- 0.1 { assuming ontology.hidden }
 table cells(v)
   | row => if 1 == 1 then 1 else source_limit
@@ -1090,7 +1090,7 @@ fn a_claim_accept_threshold_carries_ontology_into_derived_measurements() {
     let raw = check(
         r#"
 role demo.y: Dimensionless
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 inference source_limit: demo.y = 1 +- 0.1 { assuming ontology.hidden }
 table thresholds(v)
   | row => source_limit
@@ -1328,7 +1328,7 @@ compare captured_outside: sample ~ captured at x = 2 accept chi2 <= 1 by gaussia
 fn chi2_in_a_claim_accept_is_a_user_definition() {
     let source = r#"
 role demo.y: Dimensionless
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 theory calibration {
   assume ontology.hidden
   def threshold = 1
@@ -1394,7 +1394,7 @@ compare joint_check: sample, relay ~ candidate accept chi2 <= 1 by consistency_g
 fn a_compare_accept_threshold_carries_ontology_into_derived_measurements() {
     let source = format!(
         r#"{OBSERVATION}
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 theory calibration {{
   assume ontology.hidden
   def threshold = 1
@@ -1431,7 +1431,7 @@ compare named_budget: sample ~ candidate accept chi2 <= budget by consistency_gr
 fn guarded_judge_bindings_carry_ontology_into_derived_measurements() {
     let source = format!(
         r#"{OBSERVATION}
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 theory calibration {{
   assume ontology.hidden
   def minimum = 0
@@ -1475,7 +1475,7 @@ fn a_comparison_statistic_does_not_read_a_global_definition_of_the_same_name() {
     let report = check(&format!(
         r#"{OBSERVATION}
 def chi2 = sample
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 theory calibration {{
   assume ontology.hidden
   def threshold = 1
@@ -1511,7 +1511,7 @@ compare local_stat: sample ~ candidate accept (let p_value = 1 in p_value) > 0.0
     let without = check(&source);
     let with = check(&format!(
         r#"{source}
-assumption ontology.hidden: PhysicalOntology
+assumption ontology.hidden: ontology
 theory calibration {{
   assume ontology.hidden
   def threshold = 1
@@ -1536,7 +1536,7 @@ def excess = calibration.threshold
 fn profiled_budgets_shadow_statistics_and_propagate_definition_guards() {
     let report = check(
         r#"
-assumption stat.g: StatisticalModel
+assumption stat.g: statistical
 bounded free_shift: abs(delta) <= inf
 role demo.y: Dimensionless
 measurement shifted: demo.y as Dimensionless {

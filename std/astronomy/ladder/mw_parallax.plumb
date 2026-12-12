@@ -15,20 +15,20 @@ roles astro {
       "HST photometry and Gaia astrometry shared by Milky Way Cepheid calibrations."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.riess21_wesenheit
       "HST/WFC3 Wesenheit index with the published count-rate nonlinearity correction."
   calibration.riess21_r19_slopes
       "Fixed Riess et al. (2019) period and metallicity slopes, with Table 1 [Fe/H] used for [O/H]."
 }
 
-assumption stat.riess21_parallax_scatter: StatisticalModel
+assumption stat.riess21_parallax_scatter: statistical
     "Independent astrometric and photometric errors and 0.06 mag intrinsic Wesenheit scatter per star."
 
-assumption stat.riess21_offset_prior: StatisticalModel
+assumption stat.riess21_offset_prior: statistical
     "Riess et al. (2021) nominal 10 microarcsecond prior on the residual after L20b; no red giant prior."
 
-assumption regime.riess21_reference_weights: RegimeApproximation
+assumption regime.riess21_reference_weights: regime
     "First-order magnitude-to-parallax uncertainty propagation frozen at M_H,1^W = -5.93 mag."
 
 -- Table 1 has 67 numeric Gaia rows. Seven printed rows lack usable parallaxes.

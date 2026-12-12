@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use tempfile::{TempDir, tempdir};
 
 const OBSERVATIONS: &str = r#"
-assumption regime.first : RegimeApproximation
-assumption regime.second : RegimeApproximation
+assumption regime.first : regime
+assumption regime.second : regime
 role probe.summary
 role probe.middle
 role probe.direct
@@ -622,7 +622,7 @@ scope frozen {{
 #[test]
 fn parity_checks_the_cuts_with_one_shared_gaussian_nuisance() {
     let library = r#"
-assumption regime.first : RegimeApproximation
+assumption regime.first : regime
 role probe.summary
 role probe.direct
 role probe.anchor

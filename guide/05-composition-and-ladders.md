@@ -20,9 +20,9 @@ Plumb can chain up to six rules from the roles a theory predicts to the role a c
 
 <!-- plumb:check -->
 ```plumb
-assumption stat.g: StatisticalModel
-assumption ontology.recomb: PhysicalOntology "Standard recombination history."
-assumption regime.background: RegimeApproximation "Flat background expansion."
+assumption stat.g: statistical
+assumption ontology.recomb: ontology "Standard recombination history."
+assumption regime.background: regime "Flat background expansion."
 
 role particle.delta_neff: Dimensionless
 role early.drag_horizon: Mpc
@@ -72,8 +72,8 @@ A prediction of the theory always outranks a rule; two rules that both reach the
 
 <!-- plumb:check -->
 ```plumb
-assumption stat.g: StatisticalModel
-assumption regime.standard: RegimeApproximation "The standard response."
+assumption stat.g: statistical
+assumption regime.standard: regime "The standard response."
 
 role demo.signal: Dimensionless
 
@@ -123,8 +123,8 @@ This toy distance-modulus check uses a shared calibration bundle and a reusable 
 
 <!-- plumb:check -->
 ```plumb
-assumption calibration.zero_point: CalibrationAndInstrument
-assumption regime.compressed: RegimeApproximation
+assumption calibration.zero_point: calibration
+assumption regime.compressed: regime
 assumptions compressed_fit = calibration.zero_point, regime.compressed
 
 role survey.modulus: mag
@@ -176,7 +176,7 @@ Imports resolve from the workspace root: the folder holding `plumb.lock`, or the
 -- action.plumb
 def rvm_e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
 
-assumption math.cand.rvm_expansion_positive: MathematicalPremise "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
+assumption math.cand.rvm_expansion_positive: mathematical "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
   states forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
 ```
 
@@ -190,7 +190,7 @@ claim rvm_expansion_positive discharges math.cand.rvm_expansion_positive
 
 `plumb axioms audit.plumb` then lists the premise under `discharged`, with the claim and checker that proved it, and the receipt's `axiom_summary` counts it as discharged. Declaring a premise and its proof in different files changes nothing else. Plumb schedules the proof before every check that uses the premise. If the proof fails or is unresolved, the premise stays an open premise and `plumb goals` suggests the checkers that could discharge it.
 
-A claim without its own proposition proves the one premise it discharges, read in the premise's module. A claim with a proposition must state the same proposition as each premise it discharges (`P0207`). Each premise has exactly one discharging claim (`P0121`), and only a `MathematicalPremise` or `NumericalApproximation` can be discharged. A `by lean` claim discharges in the same way. A premise declared in the standard library can only be discharged inside the standard library (`P0207`). Under audit, a candidate's claim can discharge only the candidate's own premises (`P0342`). A discharged candidate premise is proved, but it does not gain authority over the scope's conditioning. Only the scope's `allow` list gives a candidate premise that authority.
+A claim without its own proposition proves the one premise it discharges, read in the premise's module. A claim with a proposition must state the same proposition as each premise it discharges (`P0207`). Each premise has exactly one discharging claim (`P0121`), and only a `mathematical` or `numerical` premise can be discharged. A `by lean` claim discharges in the same way. A premise declared in the standard library can only be discharged inside the standard library (`P0207`). Under audit, a candidate's claim can discharge only the candidate's own premises (`P0342`). A discharged candidate premise is proved, but it does not gain authority over the scope's conditioning. Only the scope's `allow` list gives a candidate premise that authority.
 
 Data products stack across files in the same way. A `fit` in one module can `pin` a coordinate emitted by a `fit` in an imported module. The downstream `valid` range must lie inside the upstream one (`blocked domain_violation` otherwise). A `rule` in one module grants its premises to any comparison that applies it. Under audit, the candidate side of the tower may declare only theories, mixins, definitions, predictions, claims and assumptions. Rules, fits and observations come from the scope's modules (`P0342`), so a candidate cannot build its own bridge or data reduction.
 
@@ -212,14 +212,14 @@ against, the comparison is `blocked circular_calibration`. In this example,
 
 <!-- plumb:check -->
 ```plumb
-assumption stat.cal_gaussian: StatisticalModel
+assumption stat.cal_gaussian: statistical
 
 role cal.flux: mag
 
 measurement cal_anchor: cal.flux = 12 +- 0.05 mag
   assuming stat.cal_gaussian
 
-prediction cal_self_model: cal.flux {
+benchmark cal_self_model: cal.flux {
   value 12 mag
   derived from cal_anchor
 }
@@ -259,7 +259,7 @@ name the centre and state which input you hold fixed.
 role lab.reading: Dimensionless
 def calibration_centre = 4
 measurement calibration_run: lab.reading = calibration_centre +- 1
-assumption stat.nominal: StatisticalModel
+assumption stat.nominal: statistical
     "Condition on the calibration centre for this sensitivity test."
 def nominal = calibration_centre fixed from calibration_run assuming stat.nominal
 measurement holdout: lab.reading = 5 +- 1
@@ -350,7 +350,7 @@ values of $x + y$. Plumb reports `conflict_core = "obs_x,obs_y,obs_sum"`.
 
 <!-- plumb:check -->
 ```plumb
-assumption stat.g: StatisticalModel
+assumption stat.g: statistical
 
 role demo.x: Dimensionless
 role demo.y: Dimensionless

@@ -20,41 +20,41 @@ theory thawing_with_slope extends thawing_quintessence {
 -- Synthetic readings made for this example, each from its own benchmark. None is a measurement.
 -- Within one sigma, the Omega_phi reading allows lam in [0.74958, 0.75060] on the surrogate and
 -- lam in [0.74857, 0.75161] with the certified error.
-prediction projection_mock_fraction: quintessence.dark_energy_fraction {
+benchmark projection_mock_fraction: quintessence.dark_energy_fraction {
   value 0.64647
   noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_projection_fraction
 }
 
 -- The same reading taken from the surrogate itself, so it carries the same certified error.
-prediction projection_surrogate_fraction: quintessence.dark_energy_fraction {
+benchmark projection_surrogate_fraction: quintessence.dark_energy_fraction {
   value 0.64647
   noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_projection_surrogate_fraction
   shared quintessence_surrogate_omega along 1
 }
 
-prediction slope_on_surrogate: quintessence.potential_slope {
+benchmark slope_on_surrogate: quintessence.potential_slope {
   value 0.75
   noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_slope_on_surrogate
 }
 
 -- lam >= 0.7511 misses the surrogate window by 0.0005 and lies 0.0005 inside the certified one.
-prediction slope_within_error: quintessence.potential_slope {
+benchmark slope_within_error: quintessence.potential_slope {
   value 0.7516
   noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_slope_within_error
 }
 
 -- lam >= 0.7521 lies 0.0005 beyond the certified window.
-prediction slope_beyond_error: quintessence.potential_slope {
+benchmark slope_beyond_error: quintessence.potential_slope {
   value 0.7526
   noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_slope_beyond_error
 }
 
-prediction projection_mock_matter: quintessence.matter_fraction {
+benchmark projection_mock_matter: quintessence.matter_fraction {
   value 0.35353
   noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_projection_matter

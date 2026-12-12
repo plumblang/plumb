@@ -19,22 +19,22 @@ roles wl {
   des_y6_wtheta "DES Y6 dimensionless angular lens clustering."
 }
 
-assumption regime.des_y3_3x2pt_cuts: RegimeApproximation
+assumption regime.des_y3_3x2pt_cuts: regime
     "Use bin-averaged correlations with Abbott et al. fiducial scale cuts and the four retained MagLim lens bins. Use full tidal alignment and tidal torquing (TATT) and the fiducial bias and magnification models."
 
-assumption calibration.des_y3_3x2pt: CalibrationAndInstrument
+assumption calibration.des_y3_3x2pt: calibration
     "Use metacalibration residual m_i multiplying each source shear by (1+m_i), source n_i(z-Delta z_i), the lens shift/stretch calibration, and the published small-scale shear-ratio calibration when using the cosmology constraints."
 
-assumption regime.des_y6_3x2pt_cuts: RegimeApproximation
+assumption regime.des_y6_3x2pt_cuts: regime
     "Use Y6 linear galaxy bias with 9 and 6 Mpc/h minimum projected separations for w and gamma_t, the fiducial xi pair cuts, and fiducial four-parameter TATT with b_TA fixed. NLA is a distinct robustness analysis."
 
-assumption calibration.des_y6_3x2pt: CalibrationAndInstrument
+assumption calibration.des_y6_3x2pt: calibration
     "Use the response-weighted source distribution n_gamma=(1+m_i)n_gamma,norm (Abbott et al. Eq. 2), and jointly propagate m_i and redshift-distribution modes for sources and redshift modes for lenses. Effective mean photo-z shifts Delta z_i alone do not reproduce these modes."
 
-assumption stat.des_3x2pt_tomographic_slice: StatisticalModel
+assumption stat.des_3x2pt_tomographic_slice: statistical
     "Gaussian quadratic with the exact released covariance submatrix, holding nuisance inputs fixed. Rows have 100 < theta < 180 arcmin and the bin pairs recorded in the tables. Covariance uses the FITS COVMAT HDU order xip, xim, gammat, wtheta. This slice omits the other pairs and the likelihood's analytic marginalizations."
 
-assumption stat.des_3x2pt_published_intervals: StatisticalModel
+assumption stat.des_3x2pt_published_intervals: statistical
     "DES 3×2pt fiducial flat Lambda CDM 68% marginalized intervals. The data slices do not reconstruct these posteriors, and their marginal endpoints do not specify a joint confidence region."
 
 artifact des_y3_3x2pt_axes: Axes

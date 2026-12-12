@@ -10,7 +10,7 @@ roles multimessenger {
   gw_speed_offset "Fractional group-speed difference (v_GW - v_EM) / v_EM."
 }
 
-assumption regime.nearby_multimessenger_propagation: RegimeApproximation
+assumption regime.nearby_multimessenger_propagation: regime
     "Common low-redshift path, v_EM = c, small speed offset and negligible differential dispersion and Shapiro delay."
 
 -- Abbott et al. (2017), ApJL 848 L13, doi:10.3847/2041-8213/aa920c, Sec. 4.1.
@@ -26,10 +26,10 @@ rule photon_gw_arrival_lag: (
   valid when gw_speed_offset > -1
   = photon_minus_gw_emission + propagation_distance / c * gw_speed_offset
 
-assumption calibration.gw170817_geocentric_timing: CalibrationAndInstrument
+assumption calibration.gw170817_geocentric_timing: calibration
     "Fermi GBM fitted photon onset and LIGO–Virgo merger time, referred to the geocenter."
 
-assumption stat.gw170817_lag_gaussian: StatisticalModel
+assumption stat.gw170817_lag_gaussian: statistical
     "Approximate the reported 68% timing interval by a scalar Gaussian."
 
 -- Abbott et al. (2017), ApJL 848 L13, Secs. 2.1 and 2.2. Fermi's fitted onset is shifted

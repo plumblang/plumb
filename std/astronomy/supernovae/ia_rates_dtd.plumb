@@ -14,13 +14,13 @@ roles sn {
 
 -- Frohmaier et al. (2019), MNRAS 486, 2308, doi:10.1093/mnras/stz807.
 -- arXiv:1903.08580v1, PDF SHA-256 08330dbbfa85786963d199b24dbbd7e551764e5bc1385c64829c2aab02ac9382.
-assumption calibration.ptf_normal_ia_efficiency: CalibrationAndInstrument
+assumption calibration.ptf_normal_ia_efficiency: calibration
     "Use Frohmaier et al. §§3–4: normal-Ia SALT2 and brightness cuts from Table 1, PTF detection and cadence, and individual inverse recovery weights in the 2010–2012 survey regions."
 
-assumption regime.ptf_ia_volume_average: RegimeApproximation
+assumption regime.ptf_ia_volume_average: regime
     "Represent the source-frame, volume-time averaged PTF normal-Ia rate at z_eff = 0.073. The PTF normal-Ia cut excludes underluminous peculiar subtypes."
 
-assumption stat.ptf_ia_combined_envelope: StatisticalModel
+assumption stat.ptf_ia_combined_envelope: statistical
     "Frohmaier §5.1 reports the 68.3% SALT2 Monte Carlo band (+0.33/-0.19) and the fixed-SALT2 weighted count error (±0.29) separately, in units of 10^-5 yr^-1 Mpc^-3 h70^3. Add the endpoint displacements to form a conservative envelope around 2.43 without imposing independence. The interval's nominal level labels the component scale; combined coverage has not been calibrated."
 
 release ptf_ia_2019_events:
@@ -90,19 +90,19 @@ artifact maoz_graur_dtd_table: Table[Dimensionless, Dimensionless, Dimensionless
   axes maoz_graur_dtd_axes
   rows 16
 
-assumption calibration.maoz_graur_rate_selection: CalibrationAndInstrument
+assumption calibration.maoz_graur_rate_selection: calibration
     "Compare to source-frame rates corrected with the individual source survey's selection efficiency, classification, control time and volume. A detected count or a differently selected SN population needs its own response."
 
-assumption ontology.maoz_graur_kroupa_formed_mass: PhysicalOntology
+assumption ontology.maoz_graur_kroupa_formed_mass: ontology
     "Use the Kroupa (2001) IMF for both the Madau–Fragos star-formation history and the DTD per unit initially formed stellar mass, before stellar mass loss."
 
-assumption regime.maoz_graur_power_law: RegimeApproximation
+assumption regime.maoz_graur_power_law: regime
     "Use a single field-population DTD with a hard 40 Myr minimum delay, normalized over an explicitly specified finite horizon."
 
-assumption stat.maoz_graur_slope_marginal: StatisticalModel
+assumption stat.maoz_graur_slope_marginal: statistical
     "Use the asymmetric Table 3 volumetric-rate fit errors for the slope as a single published interval."
 
-assumption stat.maoz_graur_yield_marginal: StatisticalModel
+assumption stat.maoz_graur_yield_marginal: statistical
     "Approximate the one Table 3 volumetric-rate yield coordinate by a Gaussian with the quoted error."
 
 inference maoz_graur_volume_fit: cosmo.posterior_lineage {
@@ -158,7 +158,7 @@ def madau_fragos_sfr(z): Msun/yr/Mpc^3 =
 
 -- Explicit flat matter–Lambda time/redshift map for the forward model.
 -- The start time is supplied by the candidate to specify the modeled SFH range.
-assumption regime.ia_flat_lcdm_clock: RegimeApproximation
+assumption regime.ia_flat_lcdm_clock: regime
     "Map formation age to redshift with a flat matter–Lambda clock, neglecting radiation, over the candidate's stated star-formation interval."
 
 def ia_scale_factor_power(age: Gyr, hubble: km/s/Mpc, matter_fraction): Dimensionless =
@@ -211,7 +211,7 @@ roles sn {
 -- Dilday et al. (2010), ApJ 713, 1026, arXiv:1001.4995, Table 5, [0.075, 0.125] bin.
 def dilday_z010_redshift = 0.1
 
-assumption stat.dilday_z010_count_interval: StatisticalModel
+assumption stat.dilday_z010_count_interval: statistical
     "Use the asymmetric count-statistical interval in the Dilday z=0.1 row of Maoz–Graur Table 1, conditional on the nominal survey reduction. Take the bin centre as representative and use the fiducial flat matter fraction 0.3 and H0=70 km/s/Mpc volume. Tabulated systematics are separate."
 
 def dilday_z010_rate = 0.259e-4 yr^-1/Mpc^3
@@ -224,7 +224,7 @@ def dilday_z010_sys_minus = 0.001e-4 yr^-1/Mpc^3
 
 def dilday_z010_sys_plus = 0.018e-4 yr^-1/Mpc^3
 
-assumption regime.dilday_z010_systematic_envelope: RegimeApproximation
+assumption regime.dilday_z010_systematic_envelope: regime
     "Treat the tabulated systematic displacements as an envelope separate from count noise. The symmetric box conservatively contains the reported asymmetric range from -0.001 to +0.018 in units of 10^-4 yr^-1 Mpc^-3."
 
 claim dilday_z010_unique_coordinate: sum(

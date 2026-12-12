@@ -22,21 +22,21 @@ roles neutrino {
 
 role cosmo.neutrino_mass_sum: eV "Sum of the three cosmological neutrino rest energies"
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.three_active_mass_eigenstates
       "Three-flavor unitary mixing with the same nonnegative mass eigenvalues for neutrinos and antineutrinos"
   ontology.desi_standard_neutrino_population
       "The laboratory eigenstates are the standard free-streaming thermal relics in the DESI Lambda CDM analysis, with N_eff = 3.044"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.neutrino_normal_spectrum "Normal mass ordering m1 < m2 < m3"
   regime.neutrino_inverted_spectrum "Inverted mass ordering m3 < m1 < m2"
   regime.desi_degenerate_mass_spectrum
       "Three equal masses in the DESI baseline cosmological inference"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.desi_nufit6_gaussian_splittings
       "Gaussian compression of individual NuFIT 6.0 IC24 with SK-atm splittings as in DESI Eqs. (4) and (5)"
   stat.desi_ordered_mass_posterior
@@ -202,7 +202,7 @@ inference desi_dr2_neutrino_baseline_cmb: cosmo.posterior_lineage {
       benchmark.act_dr6_baseline_lensing
 }
 
-assumption math.desi_neutrino_limit_resolution: MathematicalPremise
+assumption math.desi_neutrino_limit_resolution: mathematical
     "Treat the printed DESI upper quantiles as rounded to the nearest last digit for a deterministic guard band"
 
 -- DESI arXiv:2503.14744v3 Sec. IV C Eqs. (25) and (27), ordered mass posteriors.

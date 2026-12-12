@@ -18,7 +18,7 @@ claim copper_rod_contraction_at_80k: -154 um
   by exact_rational
 
 -- Certificate p. 1 gives 16.64 ppm/K at 293 K. Here it is kept constant on cooling.
-assumption regime.constant_warm_expansivity: RegimeApproximation
+assumption regime.constant_warm_expansivity: regime
     "The 293 K reference-normalized expansivity is held constant on cooling."
 
 theory constant_warm_expansion {

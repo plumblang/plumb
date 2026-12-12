@@ -7,7 +7,7 @@ roles helium_lambda {
   second_sound_speed: m/s
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.lipa_flight_heat_capacity_fit
       "Lipa et al. (2003) Eq. (9), saturated-vapor-pressure calorimetry. Separate singular amplitudes, common background, correction exponent fixed to 0.529. Reduced temperature is the distance from the flight sample's own lambda point divided by that transition temperature."
   regime.goldner_second_sound_fit
@@ -22,14 +22,14 @@ assumptions RegimeApproximation {
       "Use the finite-size-scaling exponent of the improved clock model on the simple cubic lattice. Each site has eight equally spaced planar spin directions and a zero state (Hasenbusch 2019, Sec. II)."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.helium_bulk_xy
       "Bulk neutral helium-4 near its lambda point is in the three-dimensional XY universality class."
   ontology.helium_landau_mean_field
       "An analytic quartic Landau free energy with regular gradient stiffness gives a heat-capacity jump and stiffness proportional to the squared order parameter."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.lipa_flight_nk
       "Shuttle STS-52 heat pulses and high-resolution magnetic thermometers use the flight cell's transition reference; calibration and window variations are described in Secs. IV–VI."
   calibration.goldner_pulse_thermometry
@@ -38,7 +38,7 @@ assumptions CalibrationAndInstrument {
       "Donnelly and Barenghi Table 4.1 lists the measured resonance velocities on ITS-90. Use the compilation's common 2.1768 K transition origin as stated, and normalize velocities to the lowest-temperature datum in the window."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.helium_reported_fit_widths
       "Use the reported exponent widths as Gaussian one-standard-deviation summaries. Treat the flight calorimetry and ground pulse-fit errors as independent at this summary level. The full fit covariance, cross-calibration and acoustic thermodynamic-input systematics are unavailable."
   stat.lipa_nominal_fit_statistical
@@ -133,7 +133,7 @@ inference hasenbusch_clock_nu: helium_lambda.correlation_nu = 0.67169 +- 0.00007
   conditioned on hasenbusch_2019_scaling_fit requires regime.hasenbusch_clock_scaling
 }
 
-prediction hasenbusch_clock_alpha: helium_lambda.heat_capacity_alpha {
+benchmark hasenbusch_clock_alpha: helium_lambda.heat_capacity_alpha {
   value helium_hyperscaling_alpha(hasenbusch_clock_nu)
   derived from hasenbusch_clock_nu
   assuming ontology.helium_bulk_xy, regime.helium_single_length

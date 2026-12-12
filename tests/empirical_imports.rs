@@ -7,8 +7,8 @@ use std::fs;
 
 const CALIBRATION: &str = r#"
 role lab.signal: Dimensionless
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Published calibration."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Published calibration."
 def reading = 4
 def spare = 4
 def scale = 10

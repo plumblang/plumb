@@ -10,19 +10,19 @@ roles weak {
   vector_inner_radiative_correction "Universal inner radiative correction Delta_R^V"
 }
 
-assumption ontology.superallowed_cvc: PhysicalOntology
+assumption ontology.superallowed_cvc: ontology
     "Conserved vector current and pure Fermi superallowed beta transitions with no scalar Fierz term"
 
-assumption regime.hardy_towner_2020_nuclear_corrections: RegimeApproximation
+assumption regime.hardy_towner_2020_nuclear_corrections: regime
     "Hardy–Towner 2020 transition-dependent delta_R', delta_NS, and delta_C prescriptions in the 15-transition average"
 
-assumption regime.hardy_towner_2020_inner_correction: RegimeApproximation
+assumption regime.hardy_towner_2020_inner_correction: regime
     "Hardy–Towner 2020 Eq. (10) weighted average of the dispersive and Bjorken-sum-rule inner corrections"
 
-assumption regime.semileptonic_muon_fermi_normalization: RegimeApproximation
+assumption regime.semileptonic_muon_fermi_normalization: regime
     "Standard muon-decay Fermi coupling also normalizes the semileptonic weak current, at the quoted central K and G_F"
 
-assumption stat.hardy_towner_2020_gaussian: StatisticalModel
+assumption stat.hardy_towner_2020_gaussian: statistical
     "Gaussian compression of Hardy–Towner's reported combined one-standard-deviation uncertainties"
 
 -- Eq. (1) and Sec. V A. G_F is the MuLan value.
@@ -80,7 +80,7 @@ inference v_ud_superallowed: ckm.v_ud {
       regime.semileptonic_muon_fermi_normalization
 }
 
-assumption regime.neutron_beta_integrated_phase_space: RegimeApproximation
+assumption regime.neutron_beta_integrated_phase_space: regime
     "Use central continuum phase-space and outer QED factors and the effective asymmetry coupling for the beta rate up to the roughly four-ppm bound-state branch"
 
 -- Czarnecki, Marciano & Sirlin, PRD 100 (2019) 073008, doi:10.1103/PhysRevD.100.073008,

@@ -3,7 +3,7 @@ import std.core (N_A)
 import std.materials.thermal_response
 import std.materials.thermoelasticity
 
-assumption regime.copper_ambient_reference_state: RegimeApproximation
+assumption regime.copper_ambient_reference_state: regime
     "Treat annealed SRM 736, the reference calorimetry, the ultrasonic single crystal and the X-ray sample as high-purity bulk copper at the same nominal pressure and temperature. Neglect differences between specimens and historical temperature scales."
 
 def ambient_temperature: K = 300 K

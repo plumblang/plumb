@@ -99,7 +99,7 @@ compare released_quadratic_z250_z300: zfourge_total_smf_z250_z300 ~ zfourge_fixe
   by gaussian_ldlt
 
 -- The HOD template used the observed mass function in its calibration.
-prediction fitted_hod: Vector[zfourge_z050_z075_axes, Mpc^-3] {
+benchmark fitted_hod: Vector[zfourge_z050_z075_axes, Mpc^-3] {
   value zfourge_z050_z075_table["hod_per_ln"]
   derived from zfourge_catalogue
   assuming ontology.zfourge_volume,

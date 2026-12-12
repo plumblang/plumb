@@ -7,20 +7,20 @@ roles orbital {
 role pulsar.intrinsic_pbdot
     "Secular orbital period derivative after removing apparent accelerations, in s/s."
 
-assumption calibration.b1913_timing_fit: CalibrationAndInstrument
+assumption calibration.b1913_timing_fit: calibration
     "Use the Weisberg & Huang Table 2 orbital fit to barycentric pulse arrival times with the Damour–Deruelle delays and the fitted spin and timing-noise terms."
 
-assumptions PhysicalOntology {
+assumptions ontology {
   -- Use rounded central masses from periastron advance and Einstein delay
   -- (Weisberg & Huang 2016, Eqs. 16–17).
   ontology.b1913_gr_masses "Fixed pulsar component masses inferred under GR"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.b1913_timing "Gaussian timing uncertainty on the Table 2 apparent orbital period derivative."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   -- Sensitivity scenario centered on the correction in Weisberg & Huang (2016), Eq. 15.
   regime.b1913_galactic_box "One-uncertainty box on kinematic correction"
 }

@@ -37,7 +37,7 @@ compare nist_kibble_vs_silicon: nist_2017_kibble_planck ~ iac_2017_xrcd_planck
 -- CGPM Resolution 1 (2018), doi:10.59161/CGPM2018RES1E, uses the special adjustment
 -- to choose the defining value. CODATA 2018 takes this value as exact in the revised SI.
 -- This proposed reverse reconstruction only re-expresses the chosen value.
-prediction historical_candidate_from_si_definition: planck_metrology.historical_planck_constant {
+benchmark historical_candidate_from_si_definition: planck_metrology.historical_planck_constant {
   value planck_from_electrical_coefficients(K_J, R_K)
   derived from codata_2017_special_h, benchmark.cgpm_2018_revised_si_resolution
 }

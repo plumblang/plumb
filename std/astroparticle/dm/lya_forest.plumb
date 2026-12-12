@@ -25,31 +25,31 @@ roles forest_wdm {
       "The published lower endpoint divided by the model's equivalent thermal relic rest energy."
 }
 
-assumption regime.irsic_2024_igm_history: RegimeApproximation
+assumption regime.irsic_2024_igm_history: regime
     "Use the default temperature and cumulative-heat envelope of the hydrodynamical simulations over redshifts 4.2, 4.6 and 5.0."
 
-assumption regime.irsic_2024_homogeneous_reionization: RegimeApproximation
+assumption regime.irsic_2024_homogeneous_reionization: regime
     "Use the spatially homogeneous ultraviolet background of the default analysis and its range of end redshifts. The patchy correction is a different Table II fit."
 
-assumption calibration.irsic_2024_flux_emulator: CalibrationAndInstrument
+assumption calibration.irsic_2024_flux_emulator: calibration
     "Use the default HIRES/UVES selection and 1D flux-power grid through 0.2 s/km, with linear interpolation, the fiducial mass-resolution correction and the paper's cosmological priors."
 
-assumption stat.irsic_2024_thermal_endpoint: StatisticalModel
+assumption stat.irsic_2024_thermal_endpoint: statistical
     "Use the Table II default marginal lower 95% endpoint in the published Bayesian thermal-relic fit. This endpoint supplies neither a Gaussian error nor a likelihood for combinations."
 
-assumption regime.irsic_thermal_flux_response: RegimeApproximation
+assumption regime.irsic_thermal_flux_response: regime
     "Use the response of the calibrated pure thermal-relic flux template at the candidate's equivalent mass."
 
-assumption regime.viel_thermal_transfer: RegimeApproximation
+assumption regime.viel_thermal_transfer: regime
     "Evaluate Viel et al.'s pure-thermal transfer with nu=1.12 at the Iršič simulation reference h=0.678, Omega_m=0.308, Omega_b=0.0482, taking the relic to supply Omega_m - Omega_b. Fix these values so the half-mode re-expresses the calibrated mass endpoint in the reference template. It is not a transfer calculation for a varied cosmology, and its formal half-mode can lie outside Viel's fitted k range."
 
-assumption regime.irsic_calibrated_half_mode_transfer: RegimeApproximation
+assumption regime.irsic_calibrated_half_mode_transfer: regime
     "An external hydrodynamical flux calibration must establish that the supplied nonthermal or mixed model has the same flux response as the thermal template at matched half-mode, over the default redshifts, wavenumbers and thermal histories. Matching one linear-power scale alone is insufficient."
 
-assumption ontology.thermal_fermion_dark_matter: PhysicalOntology
+assumption ontology.thermal_fermion_dark_matter: ontology
     "One species with two populated spin states and a zero-chemical-potential Fermi-Dirac distribution decouples while relativistic, is nonrelativistic today and supplies all of the nonbaryonic dark matter apart from the standard neutrinos."
 
-assumption regime.thermal_relic_cmb_cold_proxy: RegimeApproximation
+assumption regime.thermal_relic_cmb_cold_proxy: regime
     "Use the Planck base-Lambda-CDM physical density as an abundance benchmark only when the warm relic is effectively cold on CMB scales and its early radiation is negligible at Planck precision. Keep the forest transfer at its reference cosmology. The forest endpoint uses Planck priors and the two reductions do not give a joint likelihood."
 
 def irsic_thermal_lower_endpoint = 5.72 keV

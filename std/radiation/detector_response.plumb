@@ -1,10 +1,10 @@
 -- Bissaldi et al., Experimental Astronomy 24 (2009), 47–88, Tables 1 and 5.
 -- https://doi.org/10.1007/s10686-008-9135-4; author manuscript https://arxiv.org/abs/0812.2908
 -- Numerical peak-fit results only. FM 04 NaI(Tl), MPE on-axis laboratory measurements.
-assumption calibration.gbm_fm04_mpe: CalibrationAndInstrument
+assumption calibration.gbm_fm04_mpe: calibration
     "FM 04 pulse-height widths in the MPE ground calibration at normal incidence."
 
-assumption stat.gbm_width_bands: StatisticalModel
+assumption stat.gbm_width_bands: statistical
     "Use each published FWHM plus or minus its quoted fit margin as a comparison band."
 
 -- Section 4.1.1 includes scatter over background and fit-window choices in the margins.
@@ -38,7 +38,7 @@ def fm04_width_squared(energy: MeV, low_width, high_width): Dimensionless =
     else
         1 / 0
 
-assumption regime.gbm_channel_width_law: RegimeApproximation
+assumption regime.gbm_channel_width_law: regime
     "On the calibrated energy interval, squared pulse-height width per unit line energy is affine in energy."
 
 -- Taking C = 0 gives a counting-only channel-space scaling W_ch² proportional to E.

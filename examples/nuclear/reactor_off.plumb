@@ -25,7 +25,7 @@ compare missing_residual_signal_subtraction: double_chooz_dcii_background ~ back
   expect blocked incompatible_conditioning from regime.double_chooz_dcii_residual_point
   by gaussian_ldlt
 
-assumption stat.double_chooz_dcii_poisson_count: StatisticalModel
+assumption stat.double_chooz_dcii_poisson_count: statistical
     "At fixed DCII live time, the inclusive selected count is Poisson with mean equal to the total candidate rate times live time."
 
 table double_chooz_dcii_poisson_terms(order, factorial)

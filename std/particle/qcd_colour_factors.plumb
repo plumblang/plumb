@@ -5,7 +5,7 @@ roles qcd {
   tr_over_cf "Quark trace normalization divided by its quadratic Casimir T_R / C_F"
 }
 
-assumption ontology.su_fundamental_colour: PhysicalOntology
+assumption ontology.su_fundamental_colour: ontology
     "SU(N) colour with integer N >= 2 and quarks in the defining representation"
 
 -- Haber, SciPost Phys. Lect. Notes 21 (2021), arXiv:1912.13302v2, Eqs. (3), (5), (45).
@@ -22,13 +22,13 @@ rule su_trace_to_quark_casimir: (qcd.su_colour_dimension) -> qcd.tr_over_cf
   valid when mod(su_colour_dimension, 1) == 0
   = su_colour_dimension / (su_colour_dimension^2 - 1)
 
-assumption regime.opal_2001_colour_templates: RegimeApproximation
+assumption regime.opal_2001_colour_templates: regime
     "OPAL's five-flavour perturbative templates and detector and hadronisation corrections apply to the tested colour factors"
 
-assumption regime.opal_2001_systematic_box: RegimeApproximation
+assumption regime.opal_2001_systematic_box: regime
     "Combined shifts in C_A / C_F and T_R / C_F stay within the adopted sensitivity box"
 
-assumption stat.opal_2001_colour_gaussian: StatisticalModel
+assumption stat.opal_2001_colour_gaussian: statistical
     "Gaussian approximation to the statistical colour-factor summary with the reported correlation"
 
 artifact opal_2001_colour_axes: Axes

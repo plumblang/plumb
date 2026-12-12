@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 const REFEREE: &str = r#"
-assumption stat.instrument: StatisticalModel
+assumption stat.instrument: statistical
 role signal
 measurement datum: signal = 0 +- 1
 theory model { param x in [-10,10] predict signal = x }
@@ -183,7 +183,7 @@ scope frozen { check probe }
 fn a_named_contour_tests_the_supplied_point() {
     let source = r#"
 role signal
-assumption stat.published: StatisticalModel
+assumption stat.published: statistical
 inference endpt: signal {
   noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
 }

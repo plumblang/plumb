@@ -1,5 +1,5 @@
 -- expect: P0207 regime.unstated#2
-assumption regime.unstated : RegimeApproximation "Linear response suffices."
+assumption regime.unstated : regime "Linear response suffices."
 
 claim one : 1 == 1
   discharges regime.unstated

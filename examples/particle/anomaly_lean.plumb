@@ -6,7 +6,7 @@ claim grav_u1 discharges math.hypercharge_sum
   assuming math.sm_three_weyl_families
   by lean "particle/proofs/grav_u1.lean"
 
-assumption math.hypercharge_sum: MathematicalPremise
+assumption math.hypercharge_sum: mathematical
     "Multiplicity-weighted hypercharges sum to zero"
   states sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
 

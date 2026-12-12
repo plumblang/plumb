@@ -122,9 +122,9 @@ each assumption into exactly one of five groups:
 | Group | Contains | How it changes |
 | --- | --- | --- |
 | **Discharged** | Premises proved by a passing claim. Shows the claim, its checker, and for Lean the theorem and the axioms it uses. | Grows as you prove more. |
-| **Postulates** | Unproved `PhysicalOntology`, the physical claims that define the theory. | Can only be tested against data, never proved away. |
-| **Empirical floor** | Unproved `CalibrationAndInstrument` and `StatisticalModel` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
-| **Open premises** | Unproved `RegimeApproximation`, `NumericalApproximation` and `MathematicalPremise` premises. | Shrinks as you replace approximations with proved results. |
+| **Postulates** | Unproved `ontology` premises that define the theory. | Can only be tested against data, never proved away. |
+| **Empirical floor** | Unproved `calibration` and `statistical` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
+| **Open premises** | Unproved `regime`, `numerical` and `mathematical` premises. | Shrinks as you replace approximations with proved results. |
 | **Tested domain** | The parameter ranges a verdict is quantified over: each `compare ... at <param> in [lo, hi]` box and each theory parameter box a search uses when `at` leaves the parameter unbound (ids `<compare>::box.<param>`), each exact `at <param> = <value>` point of a conflict (`<compare>::fixed.<param>`), and each theory `where` constraint (`<theory>::where.<n>`). | Widen or narrow them by changing the box, point or constraint. They are not proof obligations. |
 
 Add `--theory <name>` or `--scope <name>` to inspect an audit, with the same
@@ -375,7 +375,7 @@ reading the findings:
 | `missing_prediction` | The theory supplies no prediction for an observed role. The goal names the `role`, its `expected_unit`, the observation's `coordinate_axes` and the `theory`. | `add_prediction`: add `predict <role> = ...` to the theory. |
 | `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_premises` lists every one, including premises an extending theory withdrew. | `grant_premises`: grant the premises through a reviewed prediction or rule. `promote_observation`: test against the deeper observations named in `promotion_targets` instead (through their `supersedes` routes), together when a replacement budget runs them together. When the dropped premises are also required at the next tier, `promotion_targets` names the deepest tier the `supersedes` routes reach and the summary lists the promotion chain. When the scope refused that route, or two tiers compete for the next step, the summary says why and each competing observation gets its own path. |
 | `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a comparison whose data artifact is unpinned or absent, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
-| `unproved_assumption` | One goal per open premise that `plumb axioms` reports: an undischarged `MathematicalPremise`, `RegimeApproximation` or `NumericalApproximation`. | `discharge_assumption` with the checkers that could prove it, for a declared `MathematicalPremise` or `NumericalApproximation` that a claim in your module may discharge; `needs_statement` is `true` when the premise has no `states <proposition>` yet, which it needs first. It closes when a passing claim discharges it. Other goals have no next step: standard library premises are discharged only inside the standard library, an audit candidate cannot discharge referee premises, and a `RegimeApproximation` closes only when you restate it as a proved premise or derive it. |
+| `unproved_assumption` | One goal per open premise that `plumb axioms` reports: an undischarged `mathematical`, `regime` or `numerical` premise. | `discharge_assumption` with the checkers that could prove it, for a declared `mathematical` or `numerical` premise that a claim in your module may discharge; `needs_statement` is `true` when the premise has no `states <proposition>` yet, which it needs first. It closes when a passing claim discharges it. Other goals have no next step: standard library premises are discharged only inside the standard library, an audit candidate cannot discharge referee premises, and a `regime` premise closes only when you restate it as a proved premise or derive it. |
 
 Missing data is never reported as a missing prediction: the first three kinds
 separate gaps in the published data from gaps in the candidate theory.
@@ -439,7 +439,7 @@ A candidate that drops an observation's conditioning premise is never excused fr
 
 <!-- plumb:check -->
 ```plumb
-assumption ontology.lcdm_early : PhysicalOntology
+assumption ontology.lcdm_early : ontology
 role cosmo.rd : Dimensionless
 role cosmo.theta : Dimensionless
 

@@ -20,7 +20,7 @@ When adding or updating a module in `std/`:
 
 1. **`.plumb` all the way up:** Author all constants, assumptions, shared nuisances/bounds, measurements, theories, and bridges in `.plumb`. External files under `std/data/` are strictly raw numeric JSON (`Axes`, `Table`, `Matrix`) with quoted decimal/rational strings.
 2. **Pin exact provenance:** Cite the exact paper/data release, table/equation number, units, reference frame, axis order, conditioning assumptions, and dataset license/redistribution terms.
-3. **Keep `PhysicalOntology` off raw `measurement`s:** Model-dependent summaries (like CMB posteriors or template-compressed BAO) must be declared as `inference ... conditioned on ... requires ...`. Never hide dark matter, dark energy, or fiducial templates inside a `measurement`.
+3. **Keep `ontology` off raw `measurement`s:** Model-dependent summaries (like CMB posteriors or template-compressed BAO) must be declared as `inference ... conditioned on ... requires ...`. Never hide dark matter, dark energy, or fiducial templates inside a `measurement`.
 4. **Separate deterministic bounds from statistical covariance:** Put worst-case systematic limits in `bounded`, never inside `gaussian(...)`. Share cross-rung calibration errors by canonical symbol so they pool coherently and cancel cleanly in differences.
 5. **Re-lock and register embedded parity:**
    - Run `cargo run --locked --bin plumb -- lock std` to regenerate `std/lock.json` (in `0.x`, overwriting lockfiles freely is expected — nothing is frozen yet).

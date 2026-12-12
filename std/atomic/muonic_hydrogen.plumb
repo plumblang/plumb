@@ -7,10 +7,10 @@ roles muonic_h {
   hyperfine: eV "2S1/2 triplet minus singlet energy."
 }
 
-assumption ontology.crema_2013_levels: PhysicalOntology
+assumption ontology.crema_2013_levels: ontology
     "Muonic hydrogen fine structure, hyperfine structure and 2P mixing of Eq. (4)."
 
-assumption ontology.crema_2013_structure: PhysicalOntology
+assumption ontology.crema_2013_structure: ontology
     "Bound-state QED and the 2013 dispersive proton two-photon exchange correction."
 
 -- Eqs. (2)–(3), water-line calibration. Singlet: 1.00 GHz statistical, 0.30 GHz
@@ -102,7 +102,7 @@ inference crema_2013_radius: proton.charge_radius = crema_radius_centre +- crema
 -- Pachucki et al., Rev. Mod. Phys. 96, 015001 (2024), Table I, muonic H column.
 -- Revised point-nucleus QED 206.0344(3) meV, slope −5.2259 meV/fm², and residual
 -- nuclear structure 0.0289(25) meV, including higher-order exchange contributions.
-assumption ontology.pachucki_2024_muonic_levels: PhysicalOntology
+assumption ontology.pachucki_2024_muonic_levels: ontology
     "2024 Lamb-shift corrections for point and extended protons."
 
 def pachucki_radius_squared(lamb: eV) = (206.0344 + 0.0289 - lamb / millielectronvolt) / 5.2259
@@ -131,7 +131,7 @@ def crema_zemach_centre = 1.082 * femtometre
 def crema_zemach_from_hfs(hfs: eV): m =
     (22.9763 + 0.008 - hfs / millielectronvolt) / 0.1621 * femtometre
 
-assumption ontology.crema_hfs_structure: PhysicalOntology
+assumption ontology.crema_hfs_structure: ontology
     "2013 Zemach and spin-dependent polarizability terms in the muonic 2S hyperfine splitting."
 
 -- Rectangular acceptance in the original frequencies maps to two intersecting

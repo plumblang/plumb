@@ -21,31 +21,31 @@ release icecube_ehe_12p6_year_release:
 release auger_18_year_neutrino_selection:
     "Auger neutrino null selection adopted by Adriani et al. Appendix B, 18-year exposure."
 
-assumption calibration.uhe_selected_counts: CalibrationAndInstrument
+assumption calibration.uhe_selected_counts: calibration
     "Use the KM3NeT bright-track, IceCube-EHE 12.6-year, and Auger 18-year selections of the published UHE-window comparison."
 
-assumption calibration.km3_bright_track_area: CalibrationAndInstrument
+assumption calibration.km3_bright_track_area: calibration
     "Use the KM3NeT bright-track sky-averaged all-flavour response for 335 live days. The tabulated response averages neutrinos and antineutrinos and sums flavours."
 
-assumption calibration.icecube_before_icetop_veto: CalibrationAndInstrument
+assumption calibration.icecube_before_icetop_veto: calibration
     "Use the 4605 days of IceCube livetime and the sky-averaged all-flavour Fig. 7 response before the IceTop veto. The tabulated response averages neutrinos and antineutrinos and sums flavours."
 
-assumption regime.uhe_diffuse_e_minus_two: RegimeApproximation
+assumption regime.uhe_diffuse_e_minus_two: regime
     "Use a steady isotropic diffuse E^-2 spectrum on the chosen true-energy integration interval, with equal per-flavour flux and equal neutrino and antineutrino components."
 
-assumption regime.uhe_fixed_window_assignment: RegimeApproximation
+assumption regime.uhe_fixed_window_assignment: regime
     "Use the published assignment of selected counts to the window whose rounded endpoints are 72 PeV and 2.6 EeV. These endpoints come from the E^-2-conditioned parent-energy posterior. Hold them fixed across all three responses and the conditional label diagnostic."
 
-assumption regime.uhe_linear_area_samples: RegimeApproximation
+assumption regime.uhe_linear_area_samples: regime
     "Interpolate linearly in energy between the released effective-area nodes within the chosen integration window."
 
-assumption regime.km3_parent_energy_model: RegimeApproximation
+assumption regime.km3_parent_energy_model: regime
     "Use the KM3NeT muon-response simulation and the E^-2 spectral weight in the paper to infer the parent neutrino energy."
 
-assumption stat.uhe_conditioned_total_count: StatisticalModel
+assumption stat.uhe_conditioned_total_count: statistical
     "Model the distinct detectors' selected counts as independent Poisson streams given one common flux normalization and fixed response, neglect background, and condition on one total event."
 
-assumption stat.uhe_rounded_joint_mean_sensitivity: StatisticalModel
+assumption stat.uhe_rounded_joint_mean_sensitivity: statistical
     "For a display-precision sensitivity test, allow each published expected-count centre to vary by half of its last printed decimal place."
 
 def uhe_km3_count = 1

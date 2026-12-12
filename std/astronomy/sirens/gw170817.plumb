@@ -8,31 +8,31 @@ roles siren {
   h0_bin_count "Number of released posterior draws in an H0 bin."
 }
 
-assumption regime.gw170817_low_z: RegimeApproximation
+assumption regime.gw170817_low_z: regime
     "At the redshift of NGC 4993, model group recession as H0 times the GW luminosity distance plus the group's peculiar velocity."
 
-assumption calibration.gw170817_group_flow: CalibrationAndInstrument
+assumption calibration.gw170817_group_flow: calibration
     "Use the Crook et al. ESO-508 group recession in the CMB frame and the Springob et al. 6dF flow estimate near NGC 4993. The authors use a conservative 150 km/s scale informed by their Carrick et al. cross-check."
 
-assumption stat.gw170817_velocity_likelihood: StatisticalModel
+assumption stat.gw170817_velocity_likelihood: statistical
     "The group recession and local flow estimate have separate Gaussian likelihoods conditional on H0, distance and the true peculiar velocity."
 
-assumption calibration.gw170817_counterpart_sky: CalibrationAndInstrument
+assumption calibration.gw170817_counterpart_sky: calibration
     "Fix the strain source sky position to the optical counterpart of GW170817 in NGC 4993 and use the published LIGO–Virgo marginalization over detector calibration and binary parameters."
 
-assumption ontology.gw170817_gr_waveform: PhysicalOntology
+assumption ontology.gw170817_gr_waveform: ontology
     "Evaluate the inspiral waveform in general relativity."
 
-assumption stat.gw170817_strain_distance_priors: StatisticalModel
+assumption stat.gw170817_strain_distance_priors: statistical
     "For the fixed-sky strain-only distance marginal, use a uniform-in-volume source prior proportional to squared luminosity distance and uniform cosine of inclination (Abbott et al., 2017, Methods)."
 
-assumption stat.gw170817_distance_interval: StatisticalModel
+assumption stat.gw170817_distance_interval: statistical
     "Minimum-width 68.3% credible interval in the fixed-sky strain-only distance marginal, with endpoints rounded as published."
 
-assumption stat.gw170817_posterior_priors: StatisticalModel
+assumption stat.gw170817_posterior_priors: statistical
     "Abbott et al. Eq. (7) uses p(d) proportional to d squared, uniform cos(iota), p(H0) proportional to 1/H0 and uniform peculiar velocity between -1000 and 1000 km/s. At fixed distance, GW-dominated selection is H0-independent."
 
-assumption stat.gw170817_hubble_prior_replacement: StatisticalModel
+assumption stat.gw170817_hubble_prior_replacement: statistical
     "Replace the log-flat H0 prior by the historical Gaussian Planck or SHoES constraint in Eq. (13), retaining all other conditioning and selection."
 
 -- Eqs. (5)–(6). The flow model error scale enters the paper's likelihood once.

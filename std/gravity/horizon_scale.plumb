@@ -9,21 +9,21 @@ roles sgra {
       "Fractional shift in the shadow diameter relative to Schwarzschild at the same angular gravitational radius."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.schwarzschild_distant_shadow
       "Null geodesics of the Schwarzschild exterior at a distant observer. The critical impact parameter for photon capture sets the apparent shadow radius."
   ontology.sgra_relativistic_stellar_orbits
       "The published stellar-dynamics anchors use relativistic orbits around a central mass. Use the same GM as the mass parameter of the shadow geometry."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.sgra_eht_ring_morphology
       "Use the EHT Paper IV debiased geometric and image-domain ring-size summaries for the April 2017 1.3 mm visibilities."
   calibration.sgra_eht_fiducial_shadow
       "Keep the EHT Paper VI April 7 eht-imaging response calibration and the Kerr GRMHD emission-to-shadow calibration. The simulation library varies spin, inclination, accretion and plasma prescriptions. Applying this reduction to a candidate requires that calibration to remain applicable."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.sgra_ring_credible_68
       "Paper IV Sec. 8.2.1 combines geometric and image-domain size summaries, averaging the measurement samples. Use the authors' symmetrized 68% credible interval."
   stat.sgra_shadow_credible_68

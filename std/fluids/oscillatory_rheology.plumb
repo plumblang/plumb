@@ -12,16 +12,16 @@ import std.materials.polymer_rheology (
 role rheology.oscillatory_viscosity_magnitude: Pa*s
     "Magnitude of the linear complex shear viscosity at the stated angular frequency and temperature."
 
-assumption calibration.nist_srm2490_oscillatory_shear: CalibrationAndInstrument
+assumption calibration.nist_srm2490_oscillatory_shear: calibration
     "Anton Paar Physica MCR 501 with CP 50-1 geometry, 51 micrometre truncation and Peltier temperature control. The 2011 certificate labels the oscillatory values informational and supplies no associated uncertainty."
 
-assumption regime.srm2490_matched_rates: RegimeApproximation
+assumption regime.srm2490_matched_rates: regime
     "Cox and Merz (1958), doi:10.1002/pol.1958.1202811812. Test the empirical equality of steady viscosity and the magnitude of complex viscosity for the same formulation at 298.15 K, pairing numerically equal shear rates in inverse seconds and angular frequencies in radians per second."
 
-assumption regime.srm2490_linear_oscillation: RegimeApproximation
+assumption regime.srm2490_linear_oscillation: regime
     "For linear oscillatory shear, G* equals i times angular frequency times complex viscosity. Treat the tabulated G' and G'' as the components of G* at each stated frequency."
 
-assumption calibration.srm2490_decimal_printing: CalibrationAndInstrument
+assumption calibration.srm2490_decimal_printing: calibration
     "To test consistency of the printed columns with a common value, enclose each number by one half of its printed last decimal place. These widths describe decimal rounding alone."
 
 def srm2490_informational_eta_value_1: Pa*s = 76.94 Pa*s
@@ -109,7 +109,7 @@ measurement srm2490_informational_eta_100: rheology.oscillatory_viscosity_magnit
   derived from benchmark.nist_srm2490_anton_paar_oscillatory_shear
 }
 
-prediction srm2490_cox_merz_eta_100: rheology.oscillatory_viscosity_magnitude {
+benchmark srm2490_cox_merz_eta_100: rheology.oscillatory_viscosity_magnitude {
   value srm2490_viscosity_at_100_per_second
   assuming regime.srm2490_matched_rates, calibration.nist_srm2490_steady_shear
   derived from srm2490_viscosity_at_100_per_second

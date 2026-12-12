@@ -1,7 +1,7 @@
 -- Einstein (1905), Ann. Phys. 17, 549–560, §§3–4, doi:10.1002/andp.19053220806.
 import std.core (k_B)
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.equilibrium_brownian_response
       "A passive tracer at positive, uniform bath temperature obeys local, overdamped linear response."
   regime.bulk_stokes_drag

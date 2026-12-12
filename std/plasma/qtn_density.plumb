@@ -17,13 +17,13 @@ roles psp_qtn {
 release psp_rfs_lfr_qtn_2018_v01:
     "FIELDS RFS LFR QTN encounter 1 v01, both antennas, November 1–14, 2018."
 
-assumption calibration.psp_qtn_peak_density: CalibrationAndInstrument
+assumption calibration.psp_qtn_peak_density: calibration
     "Use RFS LFR QTN density with quality flag 5, where both dipoles agree after outlier exclusion. The release's lower and upper densities describe finite frequency resolution."
 
-assumption regime.psp_qtn_spc_overlap: RegimeApproximation
+assumption regime.psp_qtn_spc_overlap: regime
     "Pair each retained QTN epoch to a distinct nearest good SPC epoch in the same existing half-open window, at most one second apart. Compare record-mean summaries or rowwise density brackets without assigning them a joint sampling probability."
 
-assumption regime.psp_quasineutral_proton_alpha: RegimeApproximation
+assumption regime.psp_quasineutral_proton_alpha: regime
     "The ions consist entirely of protons and fully ionized helium; the plasma is quasineutral. Approximate the alpha mass as four proton masses and omit the electron mass."
 
 artifact psp_qtn_pair_axes: Axes

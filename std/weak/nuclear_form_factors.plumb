@@ -16,17 +16,17 @@ roles ew {
 
 convention femtometre: m = 1e-15 m "Exact SI length conversion"
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.prex_ii_asymmetry
       "PREX-II helicity, polarimetry, background and elastic acceptance corrections"
   calibration.crex_asymmetry
       "CREX helicity, polarimetry, background and elastic acceptance corrections"
 }
 
-assumption stat.nuclear_pves_gaussian: StatisticalModel
+assumption stat.nuclear_pves_gaussian: statistical
     "Treat the quoted experimental uncertainties as scalar Gaussian standard deviations at the published corrections"
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.prex_ii_weak_form_factor
       "PREX-II distorted-wave calculation averaged over the acceptance, with the adopted charge density and radiatively corrected weak charge"
   regime.crex_weak_form_factor

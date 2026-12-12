@@ -35,7 +35,7 @@ plumb check main.plumb
 Save this as `demo.plumb`.
 
 ```plumb
-assumption stat.gaussian_demo: StatisticalModel "Independent Gaussian error."
+assumption stat.gaussian_demo: statistical "Independent Gaussian error."
 role demo.speed: km/s "Carrier speed."
 
 measurement reading: demo.speed = 300 +- 10 km/s assuming stat.gaussian_demo

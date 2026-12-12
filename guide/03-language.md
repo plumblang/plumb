@@ -122,42 +122,42 @@ To convert Planck lengths to metres, derive the length from $\sqrt{\hbar G/c^3}$
 
 ### `assumption` — Typed Epistemic Premises
 
-Each assumption has one of six kinds.
+Give every assumption a name and one of six lowercase kinds. The kind after the colon determines what the premise can justify. A name such as `regime.linear` does not supply a kind or grant the premise.
 
-- `PhysicalOntology` — postulates physical entities or couplings (forbidden on raw `measurement`!)
-- `RegimeApproximation` — validity regime (flat FLRW, weak field, low redshift, etc.)
-- `NumericalApproximation` — numerical error bound (quadrature, surrogate, truncated series, etc.)
-- `CalibrationAndInstrument` — telescope/detector/anchor calibration model
-- `StatisticalModel` — likelihood or error distribution assumption
-- `MathematicalPremise` — mathematical regularity or remainder premise
+- `ontology` — postulates physical entities or couplings (forbidden on raw `measurement`!)
+- `regime` — validity regime (flat FLRW, weak field, low redshift, etc.)
+- `numerical` — numerical error bound (quadrature, surrogate, truncated series, etc.)
+- `calibration` — telescope/detector/anchor calibration model
+- `statistical` — likelihood or error distribution assumption
+- `mathematical` — mathematical regularity or remainder premise
 
 ```plumb
-assumption ontology.cold_dark_matter   : PhysicalOntology "Pressureless cold dark matter."
-assumption regime.low_z_cosmography    : RegimeApproximation
-assumption numeric.distance_quadrature : NumericalApproximation "Gauss-Legendre error stays below 1e-6."
-assumption calibration.hst_wfc3        : CalibrationAndInstrument
-assumption stat.gaussian_errors        : StatisticalModel
-assumption math.smooth_integrand       : MathematicalPremise
+assumption ontology.cold_dark_matter   : ontology "Pressureless cold dark matter."
+assumption regime.low_z_cosmography    : regime
+assumption numeric.distance_quadrature : numerical "Gauss-Legendre error stays below 1e-6."
+assumption calibration.hst_wfc3        : calibration
+assumption stat.gaussian_errors        : statistical
+assumption math.smooth_integrand       : mathematical
 
 -- Optional: state the proposition a verified claim (Lean or built-in) proves:
-assumption math.hypercharge_sum : MathematicalPremise "Multiplicity-weighted hypercharges sum to zero."
+assumption math.hypercharge_sum : mathematical "Multiplicity-weighted hypercharges sum to zero."
   states sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
 
 -- A claim that discharges one stated premise proves its proposition:
 claim grav_u1 discharges math.hypercharge_sum
   by lean "particle/proofs/grav_u1.lean"
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.gaussian_clock "Gaussian laboratory clock uncertainty"
   stat.independent_clocks "Independent laboratory clock readings"
 }
 ```
 
-Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
+Use `assumptions <kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
 
-A `MathematicalPremise` or `NumericalApproximation` can state the proposition it assumes with `states <proposition>`. A passing claim of the same proposition discharges it: write `discharges <premise>` on the claim, in the premise's module or in a module that imports it (see [Build a derivation tower across files](05-composition-and-ladders.md#build-a-derivation-tower-across-files)). A claim that discharges one premise can leave out its proposition, `claim <name> discharges <premise>`, and then proves exactly what the premise states. Write `claim <name>: <proposition> discharges <premise>, ...` to discharge several premises with one proof or to keep the proposition next to the proof. The `discharges` clause can stand anywhere among the claim's other clauses before `by`. Each premise has one discharging claim. Until the claim passes, the premise stays an open assumption.
+A `mathematical` or `numerical` premise can state the proposition it assumes with `states <proposition>`. A passing claim of the same proposition discharges it: write `discharges <premise>` on the claim, in the premise's module or in a module that imports it (see [Build a derivation tower across files](05-composition-and-ladders.md#build-a-derivation-tower-across-files)). A claim that discharges one premise can leave out its proposition, `claim <name> discharges <premise>`, and then proves exactly what the premise states. Write `claim <name>: <proposition> discharges <premise>, ...` to discharge several premises with one proof or to keep the proposition next to the proof. The `discharges` clause can stand anywhere among the claim's other clauses before `by`. Each premise has one discharging claim. Until the claim passes, the premise stays an open assumption.
 
-Use `NumericalApproximation` for the error of a numerical method and `RegimeApproximation` for the physical limit a calculation assumes. Both behave the same in checks and audits. `plumb axioms` lists them separately from postulates and the empirical floor so you can see which approximations remain to be proved (see [What a result rests on](06-verdicts-and-receipts.md#what-a-result-rests-on-plumb-axioms)).
+Use `numerical` for the error of a numerical method and `regime` for the physical limit a calculation assumes. Only the numerical bound can be discharged directly. `plumb axioms` groups both kinds under open premises until they are resolved (see [What a result rests on](06-verdicts-and-receipts.md#what-a-result-rests-on-plumb-axioms)).
 
 ### `artifact` — External Raw Data Files
 
@@ -439,16 +439,38 @@ bounded ceph_metal_sys : abs(delta) <= 0.020 mag
   assuming calibration.synthetic_metallicity_shift
 ```
 
-### `measurement`, `inference`, and `prediction`
+### `measurement`, `inference`, and `benchmark`
 
 All three declare observables with shape `<role>`, `<role> as <unit>`, or `Vector[<axes_artifact>, <unit>]`:
 
 - `<role>` takes its unit from the declared role. `<role> as <unit>` states the unit, which may be any unit of the role's dimension (a `Mpc` role recorded in `kpc`); another dimension is `P0301`.
 - `Vector[<axes_artifact>, <unit>]` has one row per item of the axis manifest, and every row names its own declared role.
 
-- **`measurement`**: Raw empirical data. **Cannot** carry `PhysicalOntology` assumptions (`P0322`).
-- **`inference`**: Model-conditioned or derived summary. **May** carry `PhysicalOntology` via `conditioned on ... requires ...`.
-- **`prediction`**: Benchmark or synthetic prediction. **Must** declare `derived from ...` (`P0321`).
+- Use **`measurement`** for empirical data. It cannot carry `ontology` assumptions (`P0322`).
+- Use **`inference`** for a model-conditioned or derived summary. Declare any required `ontology` assumptions with `conditioned on ... requires ...`.
+- Use **`benchmark`** for a reference value or synthetic prediction. Name its inputs with `derived from ...` (`P0321`).
+
+A `benchmark` declares an observable. Inside a theory, `predict` maps the theory to a role. Both can supply the model side of a comparison. In the example below, `benchmark.table` is an opaque source tag. Only the word at the start of the declaration introduces the benchmark.
+
+<!-- plumb:check -->
+```plumb
+role lab.ratio
+assumption stat.lab: statistical "Gaussian reading error."
+measurement reading: lab.ratio = 2 +- 0.1 assuming stat.lab
+benchmark reference: lab.ratio {
+  value 2
+  derived from benchmark.table
+}
+theory fixed { predict lab.ratio = 2 }
+compare against_reference: reading ~ reference
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+compare against_theory: reading ~ fixed
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+```
 
 Write a scalar Gaussian reading as `value +- sigma Unit` so one unit applies to both numbers. Append `assuming` to name the statistical premise. Omit the unit for a dimensionless quantity. Add a braced block after the reading when you need extra clauses such as `conditioned on`, `derived from`, or `bounded`.
 
@@ -481,7 +503,7 @@ Key stage notes:
   - `select model coordinate curve["rest_energy"] == wimp.rest_energy` selects the tabulated row at the compared theory's predicted rest energy.
   - `select truncate observed <pred>` — non-ignorable outcome selection (e.g., `select truncate observed x < 24.5 mag`, where `x` is the implicit variable denoting the current observed value at that stage, or a table column like `my_table["m_B"] < 24.5 mag`).
 - **Stage order:** `transform`, `bounded`, and `select` are applied in declared order (for example, placing `transform x => x - 0.012 mag` before vs after `select truncate observed x < 24.5 mag` changes which rows survive, and a `transform` after a `bounded` stage scales that systematic!). `noise` and `shared` Gaussian nuisances commute in the pooled covariance.
-- `supersedes <observation> when not <assumptions>` marks a deeper-tier `measurement` or `inference` that replaces a compressed summary when an audited candidate does not satisfy one of the listed assumptions. Each listed assumption must appear in the summary's `conditioned on ... requires` clause, and neither side may be a `prediction` (`P0323`). On a scope block, `when <routed observations> accept chi2 <= <number>` sets the cut for the complete replacement group. For tier routing under audit, see [Verdicts & Receipts](06-verdicts-and-receipts.md).
+- `supersedes <observation> when not <assumptions>` marks a deeper-tier `measurement` or `inference` that replaces a compressed summary when an audited candidate does not satisfy one of the listed assumptions. Each listed assumption must appear in the summary's `conditioned on ... requires` clause, and neither side may be a `benchmark` (`P0323`). On a scope block, `when <routed observations> accept chi2 <= <number>` sets the cut for the complete replacement group. For tier routing under audit, see [Verdicts & Receipts](06-verdicts-and-receipts.md).
 - `derived from benchmark.common` names an opaque data source. Reusing the same tag across observations blocks an independence assumption. Reusing it across a model and its observation blocks circular calibration.
 - Use `CSV layout table` with a header and one axis. The optional `labels "id"` and `objects "object_id"` pins check row identities against the manifest. Use comma (default) or space as the delimiter. Fields may be double-quoted. Inside quotes, delimiters are literal and `""` represents one quote. Each record occupies one line. `layout matrix` reads numeric rows, and `layout count_prefixed` reads the dimension followed by its square in entries. Declare matrix axes in order. A square CSV covariance can name its common axis once. Nonzero decimal covariance entries must fit the normal binary64 range.
 - A `FITS` artifact reads a finite binary32 or binary64 primary image, a fixed-width `BINTABLE`, or a losslessly tiled image. Use `hdu 2` for the first extension or `hdu "EXTNAME"` to select by extension name. The default is the primary image if populated, or the sole extension if the primary is empty. A binary table has one axis, scalar numeric columns (`B`, `I`, `J`, `K`, `E`, or `D`) and fixed-width ASCII columns. Use `labels` and `objects` to verify identities. To fold over a FITS or CSV table, declare one unit per numeric data column in header order, omitting columns pinned as labels or objects, as in `FITS[mag, Dimensionless]`. Use `axes A` for an image vector and `axes A, A` for a square covariance. Tiled images support `NOCOMPRESS`, `GZIP_1`, `GZIP_2`, and integer `RICE_1`. FITS image axes follow row-major data order.
@@ -656,7 +678,7 @@ In a frozen audit, changing a trusted ancestor's dependencies or relaxing a prem
 
 <!-- plumb:check -->
 ```plumb
-assumption regime.fixed_offset : RegimeApproximation
+assumption regime.fixed_offset : regime
 role instrument.distance : m
 
 theory fixed_offset {
@@ -921,7 +943,7 @@ Frozen scope policies:
 - `alpha <p>` sets a decimal upper-tail probability strictly between zero and one. A block with `accept chi2 <= alpha` uses the χ² critical value for its selected Gaussian rows. Each row contributes one degree of freedom at a candidate point. This calibrates the block's acceptance region. The audit still searches the declared parameter box for a common point. Write a numeric cut to set a fixed budget.
 - `accept q_dmap <= <number>` adds a cut on the difference between the overall minimum χ² and the sum of the minima of the scope's blocks. Declare at least two observation check blocks in that scope. The cut requires certified bounds for a complete, independent partition and is unresolved if the bounds straddle the threshold or the partition cannot be certified.
 - `share witness with <scope>` also audits the linked scope against the same theory. Use a qualified path for an imported scope. A comma-separated list links several scopes. Links can be followed transitively and must be acyclic. Every linked scope keeps its own checks and conditioning policies. The audit also checks their budgets at one common parameter assignment.
-- `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` or `NumericalApproximation` that a passing library claim discharges is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
+- `allow <assumptions>` authorizes the listed library premises when a candidate theory or one of its `predict` mappings asserts them under audit. Conditioned audit blocks automatically admit a `mathematical` or `numerical` library premise discharged by a passing library claim.
 
 In a linked audit, the primary scope's `baseline` and `allow` declarations determine the reported complexity and `price`, and each scope applies its own `limit`s using its own baseline, authorized assumptions, and observation checks.
 Plumb checks for accommodation and unused parameters against each linked scope's own baseline, so a parameter inherited from the primary baseline can still count as added against a companion baseline.

@@ -12,16 +12,16 @@ roles solar_neutrino {
   sno_es_flux: cm^-2/s "Electron-equivalent boron-8 flux from SNO's elastic-scattering channel."
 }
 
-assumption ontology.sno_weak_response: PhysicalOntology
+assumption ontology.sno_weak_response: ontology
     "Standard weak neutrino-deuteron and neutrino-electron responses. CC responds to electron neutrinos, NC equally to all active neutrinos, and ES has reduced muon and tau sensitivity."
 
-assumption regime.sno_boron8_undistorted: RegimeApproximation
+assumption regime.sno_boron8_undistorted: regime
     "The arriving boron-8 flavor spectra use the common undistorted Ortiz et al. shape (SNO ref. 38), with time-averaged flux normalizations and the fixed hep contribution of 9.3e3 cm^-2/s."
 
-assumption calibration.sno_salt_signal_extraction: CalibrationAndInstrument
+assumption calibration.sno_salt_signal_extraction: calibration
     "SNO Phase II salt calibration, fiducial and energy selection, and its correlated signal and background extraction apply at the nominal calibration."
 
-assumption stat.sno_salt_gaussian: StatisticalModel
+assumption stat.sno_salt_gaussian: statistical
     "Joint Gaussian approximation to the published shape-constrained SNO salt fit, using statistical covariance only."
 
 -- §XI gives the ES muon/tau to electron response ratio for the stated spectral convention.

@@ -59,7 +59,7 @@ artifact peebles_bounds: Table[Dimensionless, Dimensionless, Dimensionless, Dime
   axes peebles_pieces
   rows 6
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.hydrogen_three_level_atom
       "Hydrogen recombines as the Peebles effective three-level atom with the fudged case-B coefficient; helium is omitted from the ionization dynamics."
   regime.matter_radiation_temperature "The matter temperature equals the radiation temperature."
@@ -222,7 +222,7 @@ def neutral_piece5(n, wb) =
             * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
     )
 
-assumption numeric.peebles_surrogate: NumericalApproximation
+assumption numeric.peebles_surrogate: numerical
     "The surrogate bounds the Peebles history initialized at Saha equilibrium at z = 3000. Near the initial epoch the surrogate is the Saha curve itself."
   states forall wb in [wb_lo, wb_hi],
       ode n in [n_saha, n_end(5)] {
@@ -286,7 +286,7 @@ def z_star_lo = 1079.3
 
 def z_star_hi = 1091.3
 
-assumption math.peebles_visibility_redshift_bracket: MathematicalPremise
+assumption math.peebles_visibility_redshift_bracket: mathematical
     "The conformal visibility sample times are inside the stated redshift bracket."
   states z_star_lo < redshift(n_after_peak) < redshift(n_before_peak) < z_star_hi
 
@@ -295,7 +295,7 @@ claim visibility_redshift_bracket discharges math.peebles_visibility_redshift_br
   by interval_enclosure
 
 -- Opposite endpoint signs put a maximum of the conformal-time visibility inside this interval.
-assumption math.peebles_visibility_rising: MathematicalPremise
+assumption math.peebles_visibility_rising: mathematical
     "The derivative of the conformal visibility is positive at the early endpoint."
   states forall wb in [wb_lo, wb_hi],
       forall dx in [-ionization_error, ionization_error],
@@ -311,7 +311,7 @@ claim visibility_rising discharges math.peebles_visibility_rising
   expect conditional_result
   by interval_enclosure
 
-assumption math.peebles_visibility_falling: MathematicalPremise
+assumption math.peebles_visibility_falling: mathematical
     "The derivative of the conformal visibility is negative at the late endpoint."
   states forall wb in [wb_lo, wb_hi],
       forall dx in [-ionization_error, ionization_error],
@@ -351,7 +351,7 @@ def distance_mid = 13870
 
 def distance_radius = 25
 
-assumption numeric.peebles_sound_horizon: NumericalApproximation
+assumption numeric.peebles_sound_horizon: numerical
     "The sound horizon at the bracketed visibility maximum lies between 143 and 146.5 Mpc."
   states forall z in [z_star_lo, z_star_hi],
       forall wb in [wb_lo, wb_hi],
@@ -364,7 +364,7 @@ claim sound_horizon_enclosure discharges numeric.peebles_sound_horizon
   expect conditional_result
   by certified_quadrature
 
-assumption numeric.peebles_transverse_distance: NumericalApproximation
+assumption numeric.peebles_transverse_distance: numerical
     "The transverse comoving distance at the bracketed visibility maximum lies between 13845 and 13895 Mpc."
   states forall z in [z_star_lo, z_star_hi],
       abs(transverse_distance(z) - distance_mid * 1 Mpc) < distance_radius * 1 Mpc

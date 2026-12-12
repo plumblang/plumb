@@ -52,13 +52,13 @@ roles cmb {
       "Windowed Planck PR4 lensing-potential power in dimensionless PP units"
 }
 
-assumption calibration.planck_pr4_lensing_response: CalibrationAndInstrument
+assumption calibration.planck_pr4_lensing_response: calibration
     "Use the released binning and linear N^(1) lensing response about the release fiducial spectrum."
 
-assumption regime.planck_pr4_lensing_cmbmarged: RegimeApproximation
+assumption regime.planck_pr4_lensing_cmbmarged: regime
     "The released Gaussian marginalization over primary TT, TE and EE applies. This likelihood tests the lensing spectrum without separately testing the primary spectra or their reconstruction response."
 
-assumption stat.planck_pr4_lensing_cmbmarged: StatisticalModel
+assumption stat.planck_pr4_lensing_cmbmarged: statistical
     "Use the released nine-band Gaussian covariance including the propagated primary CMB uncertainty."
 
 artifact planck_pr4_lensing_axes: Axes

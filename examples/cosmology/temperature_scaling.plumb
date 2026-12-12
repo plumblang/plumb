@@ -5,10 +5,10 @@ import std.thermo (calibration.fixsen2009_monopole_combination, regime.blackbody
 -- Klimenko et al., Astronomy Letters 46 (2020), doi:10.1134/S1063773720110031, arXiv:2106.00119v1, §6 and Table 2.
 -- The absorber-frame fit uses a uniform cloud, CMB pumping, collisions with H, H2 and He,
 -- and gas-density constraints from C I at a fixed kinetic temperature of 100 K.
-assumption regime.j1705_co_excitation: RegimeApproximation
+assumption regime.j1705_co_excitation: regime
     "Klimenko et al. CO excitation model and C I gas constraints for J1705+3543."
 
-assumption stat.j1705_co_reported_interval: StatisticalModel
+assumption stat.j1705_co_reported_interval: statistical
     "Use the published asymmetric endpoints as an interval membership criterion."
 
 -- Adopt the tabulated absorber redshift as the cosmological redshift for this check.

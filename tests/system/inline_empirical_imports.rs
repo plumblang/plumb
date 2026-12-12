@@ -8,8 +8,8 @@ role lab.signal: Dimensionless
 artifact calibration_axis: Axes from "cal.json"
 artifact samples: Table[Dimensionless,Dimensionless] from "samples.json" axes calibration_axis
 artifact mirror: Table[Dimensionless,Dimensionless] from "copy.json" axes calibration_axis
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Reported uncertainty."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Reported uncertainty."
 def reading = sum(r in samples, r["v"])
 inference anchor: lab.signal = reading +- 10 {
   assuming stat.fit
@@ -132,8 +132,8 @@ role lab.signal: Dimensionless
 table cells(v)
   | first => 1
   | second => 3
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Reported uncertainty."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Reported uncertainty."
 def relay(x) = (x + x) / 2
 inference anchor: lab.signal = relay(sum(r in cells, r["v"])) +- 10 {
   assuming stat.fit
@@ -180,7 +180,7 @@ fn either_published_endpoint_can_own_or_repeat_an_inline_statistic() {
             let entry = format!(
                 r#"
 import sensor (lab.signal, samples, mirror)
-assumption stat.local: StatisticalModel "Local uncertainty."
+assumption stat.local: statistical "Local uncertainty."
 inference datum: lab.signal {{ {value} assuming stat.local }}
 theory trial {{ predict lab.signal = 4 }}
 compare result: datum ~ trial {method}

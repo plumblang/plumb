@@ -39,7 +39,7 @@ claim triplet_radiative_recoil_scale: 8.09 MHz < positronium_radiative_recoil_1s
   expect conditional_result
   by exact_rational
 
-assumption regime.positronium_remove_leading_annihilation: RegimeApproximation
+assumption regime.positronium_remove_leading_annihilation: regime
     "Remove the leading real energy shift from virtual one-photon annihilation and refit the common frequency scale at fixed α to Fee et al. Hold all other dimensionless QED coefficients fixed. Assume the assigned lines and experimental corrections, including Stark, Zeeman and interference corrections, remain applicable."
 
 -- At fixed α the energies scale linearly with cR∞. Freeing that scale allows
@@ -57,13 +57,13 @@ claim no_annihilation_microwave_is_positive: no_annihilation_microwave_reference
   expect conditional_result
   by exact_rational
 
-prediction optical_refit_at_fee: positronium.triplet_1s2s {
+benchmark optical_refit_at_fee: positronium.triplet_1s2s {
   value fee_1993_positronium_triplet
   assuming regime.positronium_remove_leading_annihilation
   derived from fee_1993_positronium_triplet
 }
 
-prediction microwave_after_fee_refit: positronium.triplet_2s2p2 {
+benchmark microwave_after_fee_refit: positronium.triplet_2s2p2 {
   value fee_1993_positronium_triplet
       * (no_annihilation_microwave_reference / no_annihilation_optical_reference)
   assuming ontology.positronium_equal_masses,

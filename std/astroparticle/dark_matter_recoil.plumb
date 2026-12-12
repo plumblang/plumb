@@ -6,19 +6,19 @@ roles wimp {
   si_nucleon_cross_section_at_36_gev: cm^2 "The same per-nucleon cross section at 36 GeV/c^2."
 }
 
-assumption ontology.wimp_elastic_isoscalar_contact: PhysicalOntology
+assumption ontology.wimp_elastic_isoscalar_contact: ontology
     "Elastic spin-independent contact scattering with equal proton and neutron amplitudes and a single WIMP mass."
 
-assumption regime.wimp_baxter_standard_halo: RegimeApproximation
+assumption regime.wimp_baxter_standard_halo: regime
     "Use the source Standard Halo Model as in Baxter et al. Table 1: isotropic truncated Maxwell-Boltzmann distribution, 0.3 GeV/(c^2 cm^3) local mass density, 238 km/s local standard of rest and 544 km/s Galactic escape speed, with the published laboratory velocity prescription."
 
-assumption regime.lz_si_nuclear_response: RegimeApproximation
+assumption regime.lz_si_nuclear_response: regime
     "Use LZ's published coherent xenon nuclear-recoil template and its momentum-dependent nuclear response (WS2022 signal model, Lewin and Smith)."
 
-assumption regime.xenonnt_sr0_si_nuclear_response: RegimeApproximation
+assumption regime.xenonnt_sr0_si_nuclear_response: regime
     "Use the XENONnT SR0 coherent A^2 Helm form factor response of Eq. (1) in arXiv:2406.13638."
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.lz_ws2022_nr
       "Use the WS2022 NEST nuclear-recoil response constrained by neutron calibrations and the published S1c/log10(S2c) acceptance."
   calibration.lz_ws2024_nr
@@ -27,7 +27,7 @@ assumptions CalibrationAndInstrument {
       "Use the SR0 AmBe-calibrated scintillation and charge response and the near-/far-wire efficiencies in corrected S1/S2. The energy range with at least 10% total efficiency is 3.3–60.5 keVnr."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.lz_ws2022_si_power_constraint
       "Use the published 90% confidence upper endpoint of the WS2022 unbinned profile-likelihood analysis with the 16% power constraint."
   stat.lz_ws2022_ws2024_si_power_constraint

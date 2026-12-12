@@ -14,7 +14,7 @@ roles skytree {
   sr_pair_lineage "Shared clock-pair calibration across both comparison epochs."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.skytree_local_survey
       "Use the March–April 2019 laser survey, spirit-levelling ties and atom-sample offsets. The continuously ranged segments were corrected for local air temperature, pressure and humidity."
   calibration.skytree_endpoint_gravity
@@ -23,14 +23,14 @@ assumptions CalibrationAndInstrument {
       "Use the published corrected differential beats of the same 87Sr clock pair. Clock spectroscopy uses synchronous interrogation and Doppler-noise-cancelled optical fibre."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.skytree_clock_gaussian_summary
       "Use each published corrected beat and its combined standard uncertainty as a scalar Gaussian summary. Cross-epoch dependence from reuse of the clocks and their calibrations is unspecified."
   stat.skytree_survey_gaussian_summary
       "Use the reported height and mean-gravity standard uncertainties as independent scalar Gaussians. Propagate them to the potential to first order and take the geodetic and differential-clock errors to be independent."
 }
 
-assumption regime.skytree_terrestrial_weak_field: RegimeApproximation
+assumption regime.skytree_terrestrial_weak_field: regime
     "At leading weak-field order, clocks at rest in the rotating terrestrial frame compare the effective geopotential, which includes centrifugal effects. Approximate the gravity integral by the endpoint trapezoid along the near-vertical path."
 
 -- Table 1 and Methods. Gravities are in m/s², including the local centrifugal contribution.
@@ -81,7 +81,7 @@ inference skytree_survey_potential: skytree.potential_step {
   assuming regime.skytree_terrestrial_weak_field
 }
 
-prediction skytree_survey_redshift: skytree.sr_fractional_beat {
+benchmark skytree_survey_redshift: skytree.sr_fractional_beat {
   value weak_field_clock_redshift(skytree_survey_potential, 0)
   assuming regime.skytree_terrestrial_weak_field
   derived from skytree_survey_potential

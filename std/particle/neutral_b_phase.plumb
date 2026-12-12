@@ -9,22 +9,22 @@ roles bs {
 
 -- LHCb arXiv:1906.08356 §1 defines phi_s = -arg(eta_k (q/p)(Abar_k/A_k)).
 -- CMS arXiv:2007.02434v2 §2 uses the same weak-phase sign.
-assumption regime.bs_common_polarization: RegimeApproximation
+assumption regime.bs_common_polarization: regime
     "Compare the common phi_s and |lambda| from the P- and S-wave fits, with their respective angular bases and K+ K- mass windows."
 
-assumption regime.bs_positive_width_difference: RegimeApproximation
+assumption regime.bs_positive_width_difference: regime
     "Compare the light-minus-heavy width difference on the positive DeltaGamma_s branch."
 
-assumption stat.lhcb_bs_total_gaussian: StatisticalModel
+assumption stat.lhcb_bs_total_gaussian: statistical
     "Approximate the LHCb Run 2 fit by a Gaussian using the total covariance prescription of the LHCb combination."
 
-assumption stat.cms_bs_total_gaussian: StatisticalModel
+assumption stat.cms_bs_total_gaussian: statistical
     "Approximate the CMS 13 TeV fit by a Gaussian with covariance equal to the sum of the published statistical and systematic covariance components."
 
-assumption stat.cms_bs_stat_gaussian: StatisticalModel
+assumption stat.cms_bs_stat_gaussian: statistical
     "Use only the published statistical covariance of the CMS 13 TeV fit. This score omits the separately quoted systematic uncertainties."
 
-assumption stat.cms_bs_combined_gaussian: StatisticalModel
+assumption stat.cms_bs_combined_gaussian: statistical
     "Approximate the CMS 8+13 TeV BLUE phase summary by a Gaussian with its published total uncertainty."
 
 -- Rows give (phi_s/rad, DeltaGamma_s/(1/ps), |lambda|, (Delta m_s/hbar)/(1/ps)).

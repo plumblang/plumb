@@ -13,7 +13,7 @@ role sn.dovekie_des_modulus(z: cosmo.redshift): mag
 
 role sn.dovekie_legacy_modulus(z: cosmo.redshift): mag
 
-assumption calibration.dovekie_split: CalibrationAndInstrument
+assumption calibration.dovekie_split: calibration
     "Model the residual from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 6 legacy and 16 DES bins. Evaluate the distance prediction at each representative redshift."
 
 artifact dovekie_split_axes: Axes

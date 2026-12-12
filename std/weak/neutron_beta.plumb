@@ -7,7 +7,7 @@ roles neutron {
   continuum_beta_mean_life: s "Inverse partial rate for neutron beta decay producing a free proton"
 }
 
-assumption ontology.neutron_beta_real_va: PhysicalOntology
+assumption ontology.neutron_beta_real_va: ontology
     "Real Standard Model vector and axial-vector neutron beta-decay couplings"
 
 -- Märkisch et al., PRL 122 (2019) 242501, doi:10.1103/PhysRevLett.122.242501, Eq. (3).
@@ -21,10 +21,10 @@ rule neutron_asymmetry_from_axial_vector_ratio: (
   requires ontology.neutron_beta_real_va
   = neutron_beta_asymmetry(axial_vector_ratio)
 
-assumption calibration.perkeo_iii_2019_asymmetry_fit: CalibrationAndInstrument
+assumption calibration.perkeo_iii_2019_asymmetry_fit: calibration
     "PERKEO III corrected electron spectra and one-parameter asymmetry fit"
 
-assumption stat.perkeo_iii_2019_gaussian: StatisticalModel
+assumption stat.perkeo_iii_2019_gaussian: statistical
     "Gaussian approximation using the reported total uncertainty"
 
 -- Eq. (4), Table I and Fig. 4. The fit uses four spectra in the 300–700 keV
@@ -46,15 +46,15 @@ inference perkeo_iii_2019_asymmetry: neutron.beta_asymmetry = -0.11985 +- 0.0002
       calibration.perkeo_iii_2019_asymmetry_fit
 }
 
-assumption calibration.yue_2013_proton_fluence: CalibrationAndInstrument
+assumption calibration.yue_2013_proton_fluence: calibration
     "NIST BL1 trapped-proton efficiency and revised neutron fluence calibration"
 
-assumption stat.yue_2013_beam_gaussian: StatisticalModel
+assumption stat.yue_2013_beam_gaussian: statistical
     "Gaussian approximation using the reported combined lifetime uncertainty"
 
 -- Bahcall, Phys. Rev. 124 (1961) 495, doi:10.1103/PhysRev.124.495, Eq. (17):
 -- neutron decay into neutral hydrogen contributes about 4.2 ppm of the continuum rate.
-assumption regime.neutron_continuum_beta_approximation: RegimeApproximation
+assumption regime.neutron_continuum_beta_approximation: regime
     "Neglect bound-state neutron beta decay in the lifetime prediction"
 
 rule neutron_continuum_from_inclusive_beta_lifetime: (

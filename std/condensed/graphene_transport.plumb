@@ -16,10 +16,10 @@ roles graphene_transport {
       "Electronic sheet thermal conductivity divided by DC sheet conductivity, absolute temperature and the Sommerfeld Lorenz number."
 }
 
-assumption calibration.graphene_noise_gain: CalibrationAndInstrument
+assumption calibration.graphene_noise_gain: calibration
     "Use the local Johnson-noise detector gain calibrated at the same temperature and gate bias, including the impedance mismatch."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.homogeneous_ohmic_sheet
       "Use a uniform rectangular sheet with the channel resistance separated from any series resistance outside the heated channel."
   regime.graphene_diffusive_contact_cooling

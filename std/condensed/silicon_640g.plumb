@@ -2,10 +2,10 @@
 -- https://doi.org/10.6028/NIST.SP.260-245 (U.S. government reference data).
 import std.condensed.cubic_diffraction
 
-assumption calibration.srm640g_pawley: CalibrationAndInstrument
+assumption calibration.srm640g_pawley: calibration
     "NIST fundamental-parameters Pawley refinements for SRM 640g silicon powder, corrected to 22.5 degrees Celsius."
 
-assumption stat.srm640g_pooled_preparations: StatisticalModel
+assumption stat.srm640g_pooled_preparations: statistical
     "NIST pools all 22 preparations after checking run order and bottle effects, and estimates the Type A standard uncertainty from the sample standard error."
 
 -- Table 1. Pair the preparations by bottle. The run columns retain the original acquisition order.

@@ -120,7 +120,7 @@ claim ugc6930_distance_sensitivity: 18.91 kpc
 -- Newtonian force from the released gas and stellar model columns at the last ring.
 -- Use 0.5 and 0.7 solar mass-to-light ratios for the disk and bulge, respectively, at 3.6 µm.
 -- Testing gravitational circular speed separately requires a tracer pressure-support model.
-assumption ontology.sparc_newtonian_baryon_model: PhysicalOntology
+assumption ontology.sparc_newtonian_baryon_model: ontology
     "Use SPARC's Newtonian radial forces from the gas and stellar mass models at the release distance, with fixed 3.6 micron stellar mass-to-light ratios of 0.5 for the disk and 0.7 for the bulge."
 
 def ugc6930_outermost_baryonic_speed_squared =
@@ -145,7 +145,7 @@ claim ugc6930_baryonic_model_readback: (54.17 km/s)^2
   expect conditional_result
   by exact_rational
 
-prediction ugc6930_recomputed_catalogue_speed: kinematics.v_flat {
+benchmark ugc6930_recomputed_catalogue_speed: kinematics.v_flat {
   value ugc6930_flat_speed_certificate
   assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
   derived from ugc6930_exact_flat_speed, sparc_ugc6930_hi_input

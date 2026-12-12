@@ -199,7 +199,7 @@ compare projected_rhs: reading ~ difference accept chi2 <= 12 by gaussian_ldlt
 fn declared_cross_covariance_enters_the_observation_minus_model_contrast() {
     let source = r#"
 role d: m
-assumption paired: StatisticalModel "Fixed positive cross-covariance."
+assumption paired: statistical "Fixed positive cross-covariance."
 measurement a: d as km {value 0.002 km noise gaussian(sigma = 0.001 km)}
 measurement b: d as m {value 0 m noise gaussian(sigma = 1 m)}
 correlated pair: a, b cov 0.75 m^2 assuming paired

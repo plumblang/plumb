@@ -82,7 +82,7 @@ fn selective_import_preserves_cross_module_covariance_and_its_premise() {
 import other (b)
 role demo.a : Dimensionless
 measurement a : demo.a = 0 +- 1 {}
-assumption paired : StatisticalModel
+assumption paired : statistical
 def coefficient = -0.9
 correlated ab : a, b cov coefficient assuming paired
 "#;
@@ -334,7 +334,7 @@ compare result : obs ~ model accept chi2 <= 1 by gaussian_ldlt
 #[test]
 fn selective_import_preserves_audit_supersession() {
     let data = r#"
-assumption ontology.summary : PhysicalOntology
+assumption ontology.summary : ontology
 role demo.summary : Dimensionless
 inference summary : demo.summary = 0 +- 1 {
   conditioned on compression requires ontology.summary
@@ -415,7 +415,7 @@ fn selective_import_refuses_a_wrong_kind_local_premise() {
     let observation = "role demo.signal : Dimensionless\nmeasurement obs : demo.signal { value 1 noise gaussian(sigma = 1) assuming reviewed }";
     let entry = r#"
 import data (obs, demo.signal)
-assumption reviewed : StatisticalModel
+assumption reviewed : statistical
 theory model { predict demo.signal = 1 }
 theory shifted { predict demo.signal = 4 }
 compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
@@ -423,7 +423,7 @@ compare disagreement : obs ~ shifted accept chi2 <= 1 by gaussian_ldlt
 "#;
     let control = check_import(
         entry,
-        &format!("assumption reviewed : StatisticalModel\n{observation}"),
+        &format!("assumption reviewed : statistical\n{observation}"),
         &MemoryStore::default(),
     );
     assert!(control.diagnostics.is_empty(), "{:?}", control.diagnostics);
@@ -458,14 +458,14 @@ measurement obs : demo.signal = 1 +- 1 { assuming data.reviewed }
 "#;
     let entry = r#"
 import data (obs, demo.signal)
-assumption data.reviewed : StatisticalModel
+assumption data.reviewed : statistical
 theory model { predict demo.signal = 1 }
 compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
 "#;
     let store = MemoryStore::default();
     let pass = check_import(
         entry,
-        &format!("assumption reviewed : CalibrationAndInstrument\n{observation}"),
+        &format!("assumption reviewed : calibration\n{observation}"),
         &store,
     );
     assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
@@ -495,12 +495,12 @@ compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
 #[test]
 fn an_entry_dotted_premise_keeps_its_own_kind() {
     let data = r#"
-assumption reviewed : CalibrationAndInstrument
+assumption reviewed : calibration
 role demo.signal : Dimensionless
 measurement obs : demo.signal = 1 +- 1 { assuming reviewed }
 "#;
     let checks = r#"
-assumption data.reviewed : StatisticalModel
+assumption data.reviewed : statistical
 measurement mine : demo.signal = 1 +- 1 { assuming data.reviewed }
 theory model { predict demo.signal = 1 }
 compare library : obs ~ model accept chi2 <= 1 by gaussian_ldlt
@@ -527,12 +527,12 @@ fn a_library_dotted_premise_keeps_its_own_kind_when_another_module_is_loaded() {
 role demo.signal : Dimensionless
 measurement obs : demo.signal = 1 +- 1 { assuming other.reviewed }
 "#;
-    let local = format!("assumption other.reviewed : StatisticalModel\n{observation}");
+    let local = format!("assumption other.reviewed : statistical\n{observation}");
     let check = r#"
 theory model { predict demo.signal = 1 }
 compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
 "#;
-    let other = "assumption reviewed : CalibrationAndInstrument";
+    let other = "assumption reviewed : calibration";
     let run = |entry: &str, data: &str| {
         check_with_modules(
             &[SourceFile::new("entry.plumb", entry)],
@@ -578,7 +578,7 @@ fn an_entry_prelude_shadow_does_not_hide_a_library_builtin() {
     let data = "def f(x: Dimensionless) = abs(-3)";
     for import in ["import data", "import data (f)"] {
         let entry = format!(
-            "{import}\nassumption abs : StatisticalModel\nclaim agreement : f(0) == 3 by exact_rational"
+            "{import}\nassumption abs : statistical\nclaim agreement : f(0) == 3 by exact_rational"
         );
         let pass = check_import(&entry, data, &MemoryStore::default());
         assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
@@ -780,7 +780,7 @@ fn a_selected_inf_alias_is_a_finite_quantifier_endpoint() {
 
 #[test]
 fn a_library_premise_shadows_the_builtin_constant() {
-    let data = "assumption pi : StatisticalModel\ndef f(x: Dimensionless) = pi";
+    let data = "assumption pi : statistical\ndef f(x: Dimensionless) = pi";
     for import in ["import data", "import data (f)"] {
         let entry = format!("{import}\nclaim large : f(0) > 3 by interval_enclosure");
         let refused = check_import(&entry, data, &MemoryStore::default());
@@ -805,7 +805,7 @@ fn selective_import_refuses_a_non_callable_local_prelude_shadow() {
 
     let refused = check_import(
         entry,
-        &format!("assumption abs : StatisticalModel\n{definition}"),
+        &format!("assumption abs : statistical\n{definition}"),
         &store,
     );
     assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
@@ -900,7 +900,7 @@ artifact design : CSV layout matrix from "design.csv" axes parameters, rows_axis
 measurement local_sample : Vector[rows_axis, m] { value 4 m noise gaussian(sigma = 1 m) }
 fit cal : local_sample ~ linear(design) emit(t: demo.flux = q["p"]) by validated_gls
 measurement ref : demo.ref = -4 +- 1 m {}
-assumption paired : StatisticalModel
+assumption paired : statistical
 correlated covar : ref, cal.t cov 0.75 m^2 assuming paired
 "#;
     let check = r#"
@@ -1036,7 +1036,7 @@ fn selective_import_refuses_a_dotted_expression_with_a_local_scalar_head() {
 // -- declared roles ------------------------------------------------------------------------------
 
 const RANGE: &str = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.range : Mpc "A distance."
 
@@ -1127,7 +1127,7 @@ fn planck_length_uses_the_codata_g_uncertainty() {
 import std.core (hbar, G, G_codata2022, c)
 
 role metrology.planck_length: m
-assumption regime.planck_length_linearization: RegimeApproximation "First-order propagation of CODATA G uncertainty through the Planck length at its recommended central value."
+assumption regime.planck_length_linearization: regime "First-order propagation of CODATA G uncertainty through the Planck length at its recommended central value."
 
 -- CODATA 2022, doi:10.1103/RevModPhys.97.025002, Table XXXIII.
 -- Scale the square root to order unity for the interval calculation.
@@ -1185,7 +1185,7 @@ const FLUX_AXES: &str = r#"{
 }"#;
 
 const FLUX: &str = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.flux : mag
 
@@ -1220,7 +1220,7 @@ fn flux_case(src: &str, axes: &str) -> Case {
 
 #[test]
 fn all_rows_of_one_vector_supply_its_conditioning_premises() {
-    let source = FLUX.replace("role demo.flux", "assumption regime.first: RegimeApproximation\nassumption regime.second: RegimeApproximation\nassumption regime.third: RegimeApproximation\nrole demo.other: mag\nrole demo.flux")
+    let source = FLUX.replace("role demo.flux", "assumption regime.first: regime\nassumption regime.second: regime\nassumption regime.third: regime\nrole demo.other: mag\nrole demo.flux")
         .replace("measurement fluxes", "inference fluxes")
         .replace("  value flux_table", "  conditioned on projection requires regime.first, regime.second, regime.third\n  value flux_table")
         .replace("predict demo.flux(z) = k * z", "predict demo.flux(z) = k * z assuming regime.first\n predict demo.other(z) = k * z assuming regime.second, regime.third");
@@ -1415,7 +1415,7 @@ fn a_reduction_arm_takes_the_row_coordinate_and_reads_its_sibling() {
 // -- role-targeted bridges -------------------------------------------------------------------------
 
 const LEVELS: &str = r#"
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.level : Dimensionless
 
@@ -1579,10 +1579,10 @@ rule box_shape : (demo.input) -> demo.height, demo.width {
 // -- bridge-scoped grants --------------------------------------------------------------------------
 
 const GRANTS: &str = r#"
-assumption stat.g      : StatisticalModel
-assumption regime.near : RegimeApproximation "Valid close to the template."
-assumption regime.far  : RegimeApproximation "Valid far from the template."
-assumption calibration.near_bridge : CalibrationAndInstrument "Calibration the near bridge relies on."
+assumption stat.g      : statistical
+assumption regime.near : regime "Valid close to the template."
+assumption regime.far  : regime "Valid far from the template."
+assumption calibration.near_bridge : calibration "Calibration the near bridge relies on."
 
 role demo.near : Dimensionless
 role demo.far  : Dimensionless
@@ -1707,9 +1707,9 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
 // -- reviewed reductions ---------------------------------------------------------------------------
 
 const REDUCED: &str = r#"
-assumption stat.g            : StatisticalModel
-assumption ontology.recomb   : PhysicalOntology "Standard recombination history."
-assumption regime.background : RegimeApproximation "Flat background expansion."
+assumption stat.g            : statistical
+assumption ontology.recomb   : ontology "Standard recombination history."
+assumption regime.background : regime "Flat background expansion."
 
 role particle.delta_neff : Dimensionless
 role cosmo.drag          : Mpc
@@ -1919,7 +1919,7 @@ fn reduction_cycles_and_ill_typed_reductions_are_rejected_statically() {
 
 fn hop_chain(hops: usize) -> String {
     let mut src = String::from(
-        "assumption stat.g : StatisticalModel\n\ntheory seed {\n  param x : Dimensionless\n  predict hop.s0 = x\n}\n\nrole hop.s0 : Dimensionless\n\n",
+        "assumption stat.g : statistical\n\ntheory seed {\n  param x : Dimensionless\n  predict hop.s0 = x\n}\n\nrole hop.s0 : Dimensionless\n\n",
     );
     for k in 1..=hops {
         src.push_str(&format!(
@@ -1958,10 +1958,10 @@ fn composition_stops_after_six_reductions() {
 // -- theory inheritance and default boxes ----------------------------------------------------------
 
 const FAMILY: &str = r#"
-assumption stat.g             : StatisticalModel
-assumption regime.standard    : RegimeApproximation "The standard response."
-assumption regime.linear      : RegimeApproximation "Linear in the amplitude."
-assumption ontology.candidate : PhysicalOntology "A candidate component."
+assumption stat.g             : statistical
+assumption regime.standard    : regime "The standard response."
+assumption regime.linear      : regime "Linear in the amplitude."
+assumption ontology.candidate : ontology "A candidate component."
 
 role demo.signal : Dimensionless
 
@@ -2291,7 +2291,7 @@ fn conditioning_is_local_to_each_observations_producer_closure() {
     let source = r#"
 role test.a: Dimensionless
 role test.b: Dimensionless
-assumption regime.a_only: RegimeApproximation
+assumption regime.a_only: regime
 inference input_a: test.a = 1 +- 1 {
   conditioned on compression requires regime.a_only
 }
@@ -2722,7 +2722,7 @@ fn an_at_binding_cannot_replace_an_observation_guard_threshold() {
     let source = "role test.y
 role test.input
 convention ceiling: Dimensionless = -1
-assumption stat.local: StatisticalModel
+assumption stat.local: statistical
 inference datum: test.y = 0 +- 1 {
   conditioned on local_template requires stat.local valid when predicted <= ceiling
 }
@@ -2768,7 +2768,7 @@ fn a_guarded_integral_cannot_assume_units_for_a_nonzero_endpoint() {
 
 #[test]
 fn noise_none_requires_a_declared_premise_and_a_single_noise_stage() {
-    let source = "role x: Dimensionless\nassumption stat.fixed: StatisticalModel\nmeasurement member: x { value 1 noise none assuming stat.fixed }";
+    let source = "role x: Dimensionless\nassumption stat.fixed: statistical\nmeasurement member: x { value 1 noise none assuming stat.fixed }";
     case(source).check().assert_clean();
     for (stages, code) in [
         ("value 2", Code::DuplicateClause),
@@ -2792,7 +2792,7 @@ fn noise_none_requires_a_declared_premise_and_a_single_noise_stage() {
 #[test]
 fn unused_prediction_arms_do_not_calibrate_the_tested_role() {
     let src = r#"
-assumption calib.sibling: CalibrationAndInstrument
+assumption calib.sibling: calibration
 role demo.a
 role demo.b
 measurement datum: demo.a = 0 +- 1
@@ -2850,7 +2850,7 @@ compare check_box : m_b ~ candle
 #[test]
 fn shared_gaussian_nuisance_correlates_unlike_observables_via_dimensioned_along() {
     let source = r#"
-assumption calib.laser : CalibrationAndInstrument
+assumption calib.laser : calibration
 role demo.time : s
 role demo.mag : mag
 role demo.dist : Mpc
@@ -3275,12 +3275,12 @@ fn matrix_json_includes_use_lexical_imports() {
         module(
             "left",
             1,
-            "assumption left_prior : StatisticalModel\nnuisance shift : Dimensionless ~ gaussian(sigma = 1) assuming left_prior\nrole left_signal : Dimensionless\nmeasurement marker : left_signal = 0 +- 1 { shared shift along 1 }",
+            "assumption left_prior : statistical\nnuisance shift : Dimensionless ~ gaussian(sigma = 1) assuming left_prior\nrole left_signal : Dimensionless\nmeasurement marker : left_signal = 0 +- 1 { shared shift along 1 }",
         ),
         module(
             "right",
             2,
-            "assumption right_prior : StatisticalModel\nnuisance shift : Dimensionless ~ gaussian(sigma = 2) assuming right_prior",
+            "assumption right_prior : statistical\nnuisance shift : Dimensionless ~ gaussian(sigma = 2) assuming right_prior",
         ),
     ]);
     for (imports, expected) in [
@@ -3338,7 +3338,7 @@ fn inherited_theory_cannot_capture_imported_observations_or_nuisances() {
     let entry = dir.path().join("entry.plumb");
     for imported in [
         "role channel : Dimensionless\nmeasurement upper : channel = 9 +- 1",
-        "assumption prior : StatisticalModel\nnuisance upper : Dimensionless ~ gaussian(sigma = 1) assuming prior",
+        "assumption prior : statistical\nnuisance upper : Dimensionless ~ gaussian(sigma = 1) assuming prior",
     ] {
         for parent_in_other in [false, true] {
             let parent = "theory parent { def read = upper }";
@@ -3453,7 +3453,7 @@ fn matrix_json_includes_can_name_the_entry_modules_own_nuisance() {
         let calibration = module_dir.join("calibration.plumb");
         std::fs::write(
             &calibration,
-            r#"assumption prior : StatisticalModel
+            r#"assumption prior : statistical
 nuisance shift : Dimensionless ~ gaussian(sigma = 1) assuming prior
 role signal : Dimensionless
 artifact row_axes : Axes from "rows.json"
@@ -3658,7 +3658,7 @@ fn inherited_theory_member_keeps_its_module_fit() {
         "noise gaussian(sigma = 1) assuming fit_noise",
     );
     let declarations = format!(
-        "assumption fit_noise : StatisticalModel
+        "assumption fit_noise : statistical
 {calibration_source}
 theory parent {{ def read = cal }}
 theory child extends parent {{ def cal = 2 }}"

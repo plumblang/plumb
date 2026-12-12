@@ -33,7 +33,7 @@ claim cosmic_mean_at_half_redshift: 450.48 pc/cm^3
   expect conditional_result
   by interval_enclosure
 
-prediction external_h0_control: cosmo.hubble_constant {
+benchmark external_h0_control: cosmo.hubble_constant {
   value 70 km/s/Mpc
   noise gaussian(sigma = 1 km/s/Mpc)
   derived from benchmark.synthetic_frb_external_expansion

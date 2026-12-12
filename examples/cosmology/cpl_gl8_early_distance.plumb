@@ -52,7 +52,7 @@ def far_major = panel_major(early_panel_join, 1, far_radius)
 
 def far_minor = panel_minor(early_panel_join, 1, far_radius)
 
-assumption math.cpl_early_light_domain: MathematicalPremise
+assumption math.cpl_early_light_domain: mathematical
     "The historical range of light densities is contained in the early-distance enclosure."
   states forall n in [3.044, 3.046], light_min < flrw_light(n) < light_max
 
@@ -60,7 +60,7 @@ claim early_light_domain discharges math.cpl_early_light_domain
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_vacuum_domain: MathematicalPremise
+assumption math.cpl_early_vacuum_domain: mathematical
     "The historical range of vacuum densities is contained in the early-distance enclosure."
   states forall h in [0.6, 0.8],
       forall bc in [matter_min, matter_max],
@@ -74,7 +74,7 @@ claim early_vacuum_domain discharges math.cpl_early_vacuum_domain
 def early_epoch(b, bc) =
     391.672 * bc^-0.3530009 * b^0.93681 + 937.422 * bc^0.0192951 * b^-0.04285 + bc^-0.731631 + 1.14
 
-assumption math.cpl_early_panel_start: MathematicalPremise
+assumption math.cpl_early_panel_start: mathematical
     "The historical fitted start lies inside the interval used to cover the near panel."
   states forall b in [0.0214, 0.0234],
       forall bc in [matter_min, matter_max],
@@ -87,7 +87,7 @@ claim early_panel_start discharges math.cpl_early_panel_start
 -- On the upper near ellipse, Im(x^4) = 4 Re(x) Im(x) (Re(x)^2-Im(x)^2).
 -- The radicand is real only on the real axis or at Re(x) = Im(x).
 -- In the latter case its real part is at least one² - 4 mass² minor⁴.
-assumption math.cpl_early_near_branches: MathematicalPremise
+assumption math.cpl_early_near_branches: mathematical
     "On the near filled ellipse the logarithm and the principal massive-neutrino square root are analytic."
   states 0 < min(near_centre - near_major, flrw_one_rel^2 - 4 * mass^2 * near_minor^4)
 
@@ -97,7 +97,7 @@ claim early_near_branches discharges math.cpl_early_near_branches
 
 -- By Cauchy-Schwarz, Re(x) > |Im(x)| throughout the far ellipse.
 -- This excludes both cuts and gives Re(sqrt(mass² + one²/x⁴)) > 0.
-assumption math.cpl_early_far_branches: MathematicalPremise
+assumption math.cpl_early_far_branches: mathematical
     "The far filled ellipse lies in the cone Re(x) > |Im(x)|, so both real-positive branches extend to it."
   states far_major^2 + far_minor^2 < far_centre^2
 
@@ -111,7 +111,7 @@ def far_radiation_defect = 0.002
 
 def far_real_floor = far_centre - far_major
 
-assumption math.cpl_early_far_radiation: MathematicalPremise
+assumption math.cpl_early_far_radiation: mathematical
     "The light and massive-neutrino contributions on the far ellipse differ from the present rest-mass term by at most far_radiation_defect."
   states light_max / far_real_floor^2 + flrw_one_rel^2 / (mass * far_real_floor^4)
       < far_radiation_defect
@@ -160,7 +160,7 @@ table early_right_tiles(arc, lo, hi)
 -- At w0 = -0.5, wa = 0.5, Im(L) = 3 Re(x) Im(x). Its magnitude
 -- is below one on both ellipses, so the dark term has positive real
 -- part. On the far ellipse the perturbation bound leaves Re(base) > 0.
-assumption math.cpl_early_reference_phase: MathematicalPremise
+assumption math.cpl_early_reference_phase: mathematical
     "At the reference cosmology the dark exponential has positive real part on both ellipses."
   states max(3 * (near_centre + near_major) * near_minor, 3 * (far_centre + far_major) * far_minor)
       < 1
@@ -169,7 +169,7 @@ claim early_reference_phase discharges math.cpl_early_reference_phase
   expect conditional_result
   by exact_rational
 
-assumption math.cpl_early_far_reference_base: MathematicalPremise
+assumption math.cpl_early_far_reference_base: mathematical
     "The far-panel base has positive real part for the zero-free reference."
   states matter_min + mass > far_radiation_defect
 
@@ -192,7 +192,7 @@ def near_base_real_lower(arc, t) =
 
 -- Positivity of the real part on the contour extends inside by the
 -- maximum modulus principle applied to exp(-base).
-assumption math.cpl_early_near_reference_left: MathematicalPremise
+assumption math.cpl_early_near_reference_left: mathematical
     "The near-panel base has positive real part on the left arc."
   states forall r in early_left_tiles,
       forall t in [r["lo"], r["hi"]], near_base_real_lower(r["arc"], t) > 0
@@ -202,7 +202,7 @@ claim early_near_reference_left discharges math.cpl_early_near_reference_left
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_near_reference_upper_left: MathematicalPremise
+assumption math.cpl_early_near_reference_upper_left: mathematical
     "The near-panel base has positive real part on the upper-left arc."
   states forall r in early_upper_left_tiles,
       forall t in [r["lo"], r["hi"]], near_base_real_lower(r["arc"], t) > 0
@@ -212,7 +212,7 @@ claim early_near_reference_upper_left discharges math.cpl_early_near_reference_u
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_near_reference_right: MathematicalPremise
+assumption math.cpl_early_near_reference_right: mathematical
     "The near-panel base has positive real part on the right arc."
   states forall r in early_right_tiles,
       forall t in [r["lo"], r["hi"]], near_base_real_lower(r["arc"], t) > 0
@@ -275,7 +275,7 @@ def near_denominator_floor = (4 / near_modulus^2)^2
 
 def far_denominator_floor = (4 / far_modulus^2 + far_radiation_defect)^2
 
-assumption math.cpl_early_near_left_arc: MathematicalPremise
+assumption math.cpl_early_near_left_arc: mathematical
     "The early kernel stays below near_modulus on the left arc of the near ellipse."
   states forall r in early_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -288,7 +288,7 @@ claim early_near_left_arc discharges math.cpl_early_near_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_near_upper_left_arc: MathematicalPremise
+assumption math.cpl_early_near_upper_left_arc: mathematical
     "The early kernel stays below near_modulus on the upper left arc of the near ellipse."
   states forall r in early_upper_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -301,7 +301,7 @@ claim early_near_upper_left_arc discharges math.cpl_early_near_upper_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_near_right_arc: MathematicalPremise
+assumption math.cpl_early_near_right_arc: mathematical
     "The early kernel stays below near_modulus on the right arc of the near ellipse."
   states forall r in early_right_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -314,7 +314,7 @@ claim early_near_right_arc discharges math.cpl_early_near_right_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_far_left_arc: MathematicalPremise
+assumption math.cpl_early_far_left_arc: mathematical
     "The early kernel stays below far_modulus on the left arc of the far ellipse."
   states forall r in early_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -327,7 +327,7 @@ claim early_far_left_arc discharges math.cpl_early_far_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_far_upper_left_arc: MathematicalPremise
+assumption math.cpl_early_far_upper_left_arc: mathematical
     "The early kernel stays below far_modulus on the upper left arc of the far ellipse."
   states forall r in early_upper_left_tiles,
       forall t in [r["lo"], r["hi"]],
@@ -340,7 +340,7 @@ claim early_far_upper_left_arc discharges math.cpl_early_far_upper_left_arc
   expect conditional_result
   by interval_enclosure
 
-assumption math.cpl_early_far_right_arc: MathematicalPremise
+assumption math.cpl_early_far_right_arc: mathematical
     "The early kernel stays below far_modulus on the right arc of the far ellipse."
   states forall r in early_right_tiles,
       forall t in [r["lo"], r["hi"]],

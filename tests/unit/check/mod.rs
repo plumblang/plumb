@@ -35,9 +35,9 @@ mod tests {
 
     const LINEAGE: &str = "import std.statistics
 
-assumption stat.g          : StatisticalModel
-assumption calib.anchor    : CalibrationAndInstrument
-assumption ontology.unseen : PhysicalOntology
+assumption stat.g          : statistical
+assumption calib.anchor    : calibration
+assumption ontology.unseen : ontology
 
 role demo.a : Dimensionless
 measurement anchor : demo.a as Dimensionless {
@@ -234,7 +234,7 @@ compare downstream_check : downstream ~ level.demo.b
         let calib = SourceFile::with_id(
             FileId(1),
             "calib.plumb",
-            "assumption calib.tie : CalibrationAndInstrument\n\nnuisance zp : mag ~ gaussian(sigma = 0.3 mag)\n  assuming calib.tie\n\nbounded sys : abs(delta) <= 0.2 mag\n  assuming calib.tie\n",
+            "assumption calib.tie : calibration\n\nnuisance zp : mag ~ gaussian(sigma = 0.3 mag)\n  assuming calib.tie\n\nbounded sys : abs(delta) <= 0.2 mag\n  assuming calib.tie\n",
         );
         let entry = SourceFile::with_id(
             FileId(0),
@@ -243,7 +243,7 @@ compare downstream_check : downstream ~ level.demo.b
 import calib
 import calib (zp as local_zp, sys as local_sys)
 
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.m : mag
 measurement obs_a : demo.m as mag {
@@ -310,8 +310,8 @@ compare pair : obs_a ~ obs_b
 
     const UPSTREAM_LIB: &str = "import std.statistics
 
-assumption stat.u   : StatisticalModel
-assumption calib.up : CalibrationAndInstrument
+assumption stat.u   : statistical
+assumption calib.up : calibration
 
 role demo.u : Dimensionless
 measurement up_obs : demo.u as Dimensionless {
@@ -334,7 +334,7 @@ compare up_check : up_obs ~ up_level.demo.u
     const DOWNSTREAM: &str = "import std.statistics
 import lib.up
 
-assumption stat.d : StatisticalModel
+assumption stat.d : statistical
 
 role demo.d : Dimensionless
 measurement down_obs : demo.d as Dimensionless {
@@ -356,8 +356,8 @@ compare down_check : down_obs ~ down_level.demo.d
 
     const RUNGS: &str = "import std.statistics
 
-assumption stat.rung  : StatisticalModel
-assumption calib.rung : CalibrationAndInstrument
+assumption stat.rung  : statistical
+assumption calib.rung : calibration
 
 convention zero_point : Dimensionless = 2
 
@@ -437,7 +437,7 @@ compare agreement : cal_a ~ level.demo.cal
     const LIGHT: &str = "import std.statistics
 import std.cosmology.recombination
 
-assumption stat.g : StatisticalModel
+assumption stat.g : statistical
 
 role demo.c : m/s
 measurement speed : demo.c as m/s {
@@ -572,7 +572,7 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
     fn lineage_through_bridges_and_defs_reaches_upstream_obligations() {
         let relayed = LINEAGE.replace(
             "theory level {\n",
-            "role demo.r : Dimensionless\nprediction relayed : demo.r as Dimensionless {\n  value 0\n  derived from upstream_check\n}\n\ndef relay = 0 * relayed\n\ntheory level {\n",
+            "role demo.r : Dimensionless\nbenchmark relayed : demo.r as Dimensionless {\n  value 0\n  derived from upstream_check\n}\n\ndef relay = 0 * relayed\n\ntheory level {\n",
         );
         let through_bridge = relayed.replace(
             "  predict demo.b",
@@ -606,8 +606,8 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
     fn derived_from_inherits_upstream_conditioning() {
         let src = "import std.statistics
 
-assumption stat.g          : StatisticalModel
-assumption ontology.unseen : PhysicalOntology
+assumption stat.g          : statistical
+assumption ontology.unseen : ontology
 
 role demo.a : Dimensionless
 inference conditioned_fit : demo.a as Dimensionless {
@@ -709,8 +709,8 @@ compare relayed_check : relayed ~ level.demo.b
     fn imported_theory_aliases_keep_their_bridges() {
         let lib = "import std.statistics
 
-assumption stat.m    : StatisticalModel
-assumption calib.aux : CalibrationAndInstrument
+assumption stat.m    : statistical
+assumption calib.aux : calibration
 
 role demo.aux : Dimensionless
 measurement aux : demo.aux as Dimensionless {

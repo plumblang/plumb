@@ -16,16 +16,16 @@ roles galaxy {
 release donnan_2024_jwst:
     "Donnan et al. Table 2, PRIMER, JADES and NGDEEP photometric candidates and completeness simulations."
 
-assumption ontology.donnan_uv_volume: PhysicalOntology
+assumption ontology.donnan_uv_volume: ontology
     "Use the flat H0 = 70 km/s/Mpc, Omega_m = 0.3 reference volume and luminosity distance of Donnan et al."
 
-assumption calibration.donnan_photoz_sed: CalibrationAndInstrument
+assumption calibration.donnan_photoz_sed: calibration
     "Use the Donnan EAZY/PEGASE SED templates, detection cuts and UV-LF photo-z prior, retaining posterior-weighted assignments to the redshift and 1500 Å luminosity bins."
 
-assumption regime.donnan_effective_volume: RegimeApproximation
+assumption regime.donnan_effective_volume: regime
     "Use each depth region's injection-recovery completeness times its comoving volume and the at-least-50-percent-complete cut, with the published magnitude windows."
 
-assumption regime.donnan_uv_population: RegimeApproximation
+assumption regime.donnan_uv_population: regime
     "Use the emergent UV light of the selected candidates, including any unseparated AGN light. A stellar-mass or SFR interpretation needs its own stellar population, IMF, dust and AGN response."
 
 artifact donnan_uv_axes: Axes
@@ -63,19 +63,19 @@ inference donnan_2024_uv_z9_m2075: galaxy.donnan_uv_density_z9_m2075 {
 release labbe_2023_ceers:
     "Fiducial Labbé et al. CEERS photometric candidates, with cumulative masses used in Boylan-Kolchin Fig. 2."
 
-assumption calibration.labbe_photoz: CalibrationAndInstrument
+assumption calibration.labbe_photoz: calibration
     "Use the Labbé fiducial photometric-redshift solutions and double-break selection, accepting shell membership conditional on the photometric fits."
 
-assumption calibration.labbe_salpeter_sed: CalibrationAndInstrument
+assumption calibration.labbe_salpeter_sed: calibration
     "Use the fiducial Salpeter IMF stellar masses inferred from the photometric SEDs. Stellar populations, dust, star-formation history and line emission affect the resulting masses."
 
-assumption regime.labbe_no_agn: RegimeApproximation
+assumption regime.labbe_no_agn: regime
     "Use the fiducial stellar interpretation of the continuum without an AGN template. Important AGN or exotic-line contributions would require re-inferring the candidate masses and densities."
 
-assumption regime.labbe_effective_volume: RegimeApproximation
+assumption regime.labbe_effective_volume: regime
     "Apply the geometric volume of the 38 square arcminute CEERS shell, as used in Boylan-Kolchin Fig. 2, conditional on the Labbé selection. Incompleteness or contamination corrections require a new effective volume."
 
-assumption stat.labbe_cumulative_interval: StatisticalModel
+assumption stat.labbe_cumulative_interval: statistical
     "Use the nominal one-sigma Fig. 2 density range (mass estimation, Poisson counts and sample variance), conditional on the fiducial candidate interpretation and volume. It does not include a calibrated uncertainty for a different SED/AGN interpretation, and cumulative rows overlap."
 
 artifact labbe_cumulative_axes: Axes
@@ -114,10 +114,10 @@ inference labbe_2023_density_z9: galaxy.labbe_mass_density_z9 {
       regime.labbe_effective_volume
 }
 
-assumption ontology.halo_baryon_budget: PhysicalOntology
+assumption ontology.halo_baryon_budget: ontology
     "Each halo's stellar content is at most epsilon times its cosmic baryon allotment f_b Mhalo. Count distinct host mass once and apply the same efficiency cap and halo definition to the cumulative mass function."
 
-assumption regime.boylan_kolchin_reference_hmf: RegimeApproximation
+assumption regime.boylan_kolchin_reference_hmf: regime
     "Use the Boylan-Kolchin Fig. 2 Planck base Lambda-CDM, Sheth–Tormen halo mass function and CAMB transfer, evaluated at the candidate's redshift. This benchmark does not cover changes to the halo mass function, volume or redshift, or departures from the assumed halo baryon allotment."
 
 def halo_mass_for_stellar_threshold(stellar_threshold: Msun, baryon_fraction, efficiency): Msun =

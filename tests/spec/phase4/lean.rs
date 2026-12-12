@@ -538,7 +538,7 @@ claim via_lake : 1 == 0 by lean refute theorem Demo.refute from lake "formal" mo
 #[test]
 fn typed_premises_bind_propositions_and_discharge_graph_edges() {
     use plumb::syntax::diag::Code;
-    let source = r#"assumption math.p : MathematicalPremise "An arithmetic fact."
+    let source = r#"assumption math.p : mathematical "An arithmetic fact."
   states 1 == 1
 claim supply : 1 == 1 discharges math.p by exact_rational
 claim use_fact : 2 == 2
@@ -560,8 +560,7 @@ claim use_fact : 2 == 2
     conflict.assert_class("supply", "conflict");
     conflict.assert_blocked("use_fact", RefusalReason::BlockedByUpstream);
     check(&source.replace("states 1 == 1", "states 2 == 2")).assert_code(Code::MethodGoalMismatch);
-    check(&source.replace("MathematicalPremise", "PhysicalOntology"))
-        .assert_code(Code::MethodGoalMismatch);
+    check(&source.replace(": mathematical", ": ontology")).assert_code(Code::MethodGoalMismatch);
     check(&source.replace(
         "claim supply : 1 == 1 discharges math.p by",
         "claim supply : 1 == 1 discharges math.p assuming math.p by",
@@ -597,7 +596,7 @@ end Demo
     .unwrap();
     let source = r#"claim supply : 1 == 1 discharges math.p by lean theorem Demo.valid from lake "formal" module Demo
 claim impossible : 1 == 0 expect conflict by lean refute theorem Demo.disproof from lake "formal" module Demo
-assumption math.p : MathematicalPremise
+assumption math.p : mathematical
   states 1 == 1
 claim use_fact : 2 == 2 assuming math.p by exact_rational
 "#;

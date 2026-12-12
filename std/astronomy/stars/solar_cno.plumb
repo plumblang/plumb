@@ -10,23 +10,23 @@ roles solar {
   s114_at_zero "Astrophysical S factor at zero energy for 14N(p,gamma)15O, in keV barn."
 }
 
-assumption calibration.borexino_cno_mv_cid: CalibrationAndInstrument
+assumption calibration.borexino_cno_mv_cid: calibration
     "The Phase-III spectral fit with the full 2007–2021 CID constraints, and the published energy region, backgrounds, response and systematic treatment apply."
 
-assumption regime.borexino_cno_external_pulls: RegimeApproximation
+assumption regime.borexino_cno_external_pulls: regime
     "Use the standard flavor-conversion parameters and SSM inputs of the 2.74 +/- 0.04 counts/(day times 100 tonnes) solar pep prior, the high- and low-metallicity 7Be and pep timing-calibration templates, the 210Bi upper pull at 10.8 +/- 1.0, the SK boron-8 subtraction in CID, and the fixed high-metallicity boron-8 spectral component."
 
-assumption ontology.borexino_b16_cn_transfer: PhysicalOntology
+assumption ontology.borexino_b16_cn_transfer: ontology
     "Apply the B16-GS98 response to the solar core CNO production and diffusion to the photosphere, with standard active-neutrino MSW conversion and the adopted nitrogen-13 to oxygen-15 flux ratio."
 
-assumption regime.borexino_cn_nominal_other_inputs: RegimeApproximation
+assumption regime.borexino_cn_nominal_other_inputs: regime
     "Carbon and nitrogen scale together to first order. Vary the oxygen-15 and boron-8 fluxes and S114, with remaining nuclear, environmental and diffusion inputs at their B16-GS98 reference values."
 
-assumption stat.borexino_fig12_vector_readout: StatisticalModel
+assumption stat.borexino_fig12_vector_readout: statistical
     "Read the solid black profile with systematic uncertainties in Fig. 12 and linearly interpolate between adjacent digitized vertices. Use a fixed-rate deviance budget."
 
 -- Sec. 4.1 and Fig. 12 (gray band). This set is distinct from the CID-only posterior.
-assumption stat.borexino_cno_rate_profile_quantile: StatisticalModel
+assumption stat.borexino_cno_rate_profile_quantile: statistical
     "Use the reported 68% quantile of the final multivariate-plus-CID rate likelihood profile after convolution with systematics. Test closed endpoints at published precision in counts per day per 100 tonnes."
 
 -- Published summaries retain the asymmetric total errors separately. The rate interval is the

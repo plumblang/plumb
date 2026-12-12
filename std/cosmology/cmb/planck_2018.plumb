@@ -1,7 +1,7 @@
 import std.cosmology.recombination
 
 -- Planck 2018 VI, Sec. 7.4 and Table 2: baseline background and perturbations in GR.
-assumption ontology.planck_base_gravity: PhysicalOntology
+assumption ontology.planck_base_gravity: ontology
     "The expansion, perturbations and lensing used to extract the base-Lambda CDM marginals obey general relativity with constant Newtonian G."
 
 roles particle {
@@ -9,7 +9,7 @@ roles particle {
   delta_neff "Excess effective radiation at recombination"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   -- Planck TT,TE,EE+lowE+lensing+BAO assumes adiabatic free-streaming radiation
   -- and standard BBN consistency.
   regime.planck_free_neff

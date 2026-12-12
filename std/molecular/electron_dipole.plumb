@@ -9,24 +9,24 @@ roles molecular_edm {
   abs_scalar_coupling "Magnitude of the dimensionless scalar electron–nucleon coupling C_S."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.acme_2018_tho
       "Use the unblinded ACME II ThO reversal-channel estimate after the published instrument corrections."
   calibration.roussy_2023_hff
       "Use the unblinded JILA HfF⁺ reversal-channel estimate after the published cuts and instrument corrections."
 }
 
-assumption stat.molecular_edm_stat_only: StatisticalModel
+assumption stat.molecular_edm_stat_only: statistical
     "Use independent Gaussian statistical errors for the two experiments, conditional on the published central instrument corrections. Residual instrument systematics are outside this comparison."
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.molecular_edm_two_operator
       "A common electron EDM and a common isoscalar scalar-nucleon, pseudoscalar-electron interaction account for the modeled P- and T-odd shifts. Interpreting T violation as CP violation assumes CPT."
   ontology.molecular_edm_dipole_only
       "Set the scalar electron–nucleon coupling and other contributions to zero in interpreting the shift as the electron EDM."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.acme_2018_tho_response
       "Use the ACME II ThO H³Δ₁ effective electric field and scalar molecular matrix element at their published central values."
   regime.roussy_2023_hff_response
@@ -129,11 +129,11 @@ def acme_2018_tho_total_width: rad/s = 486e-6 rad/s
 
 def roussy_2023_hff_total_width: Hz = 23.82e-6 Hz
 
-assumption stat.roussy_2023_joint_gaussian_replay: StatisticalModel
+assumption stat.roussy_2023_joint_gaussian_replay: statistical
     "Approximate the two published aggregate-error summaries as independent Gaussians, with rounded total widths from the experimental reductions. Fold each one-dimensional marginal of the fixed-response fit at probability 0.9."
 
 -- These two published limits share a fit and the same two reversal channels.
-assumption stat.roussy_2023_joint_bounds: StatisticalModel
+assumption stat.roussy_2023_joint_bounds: statistical
     "Use the two absolute upper bounds as reported at 90% confidence by the joint ACME II and JILA fit, with the authors' uncertainty and confidence treatment."
 
 def roussy_2023_joint_dipole_edge: C*m = 21 * edm_scale

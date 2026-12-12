@@ -2,7 +2,7 @@
 -- Valassi and Chierici, Eur. Phys. J. C 74, 2717 (2014), Eqs. (15)-(17), doi:10.1140/epjc/s10052-014-2717-6.
 -- Express both estimates in one common unit and all covariance entries in that unit squared.
 -- Check variance_first > 0 and a positive covariance determinant before applying these formulas.
-assumption stat.blue_common_mean: StatisticalModel
+assumption stat.blue_common_mean: statistical
     "Two unbiased estimates of one scalar with a fixed joint covariance."
 
 def blue_covariance_determinant(variance_first, variance_second, covariance) =

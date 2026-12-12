@@ -1,14 +1,14 @@
 -- Test the same heat-conductance scale with electrons and microwave photons.
 import std.condensed.thermal_conductance_quantum
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.jezouin_2013_noise_thermometry
       "Use the authors' current-noise thermometry and independent amplifier calibrations. The fitted standard error omits calibration systematics."
   calibration.partanen_2016_island_thermometry
       "Use the published normal-metal island temperatures from tunnel-junction thermometry and their fitted differential response."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.jezouin_2013_channel_difference
       "At fixed island and base temperatures the parasitic heat flow is common to the channel settings. The fitted per-channel electronic heat flow is proportional to the squared-temperature difference."
   regime.partanen_2016_full_heat_balance
@@ -17,7 +17,7 @@ assumptions RegimeApproximation {
       "Invert the same A1 response using the simplified island heat balance at the two stated electron–phonon coupling values."
 }
 
-assumption stat.jezouin_2013_slope_sem: StatisticalModel
+assumption stat.jezouin_2013_slope_sem: statistical
     "For this comparison use a Gaussian approximation with the published standard error of the six channel-weighted slopes."
 
 -- Supplementary Table S1, the six α′_{n−4} slope summaries in units π² k_B²/(6h).

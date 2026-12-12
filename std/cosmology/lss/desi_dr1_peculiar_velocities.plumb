@@ -5,10 +5,10 @@
 import std.cosmology.flrw (cosmo.posterior_lineage)
 import std.cosmology.lss.growth (growth.f_sigma8, regime.velocity_index)
 
-assumption regime.desi_dr1_pv_templates: RegimeApproximation
+assumption regime.desi_dr1_pv_templates: regime
     "The DESI DR1 joint Fundamental Plane, Tully-Fisher and BGS growth response applies with the authors' bias, velocity, distance-zero-point and scale-cut treatments."
 
-assumption stat.desi_dr1_pv_consensus_gaussian: StatisticalModel
+assumption stat.desi_dr1_pv_consensus_gaussian: statistical
     "Use the published growth consensus and its Gaussian width. The authors combined the correlated estimators using fits to common AbacusSummit mocks. The released scalar has already incorporated the correlations among the three methods."
 
 inference desi_dr1_pv_sample: cosmo.posterior_lineage {

@@ -10,13 +10,13 @@ roles sto_echo {
   off_axis_slow_quasi_transverse: s "Off-axis slowest round-trip echo time."
 }
 
-assumption regime.sto_bulk_cubic_acoustics: RegimeApproximation
+assumption regime.sto_bulk_cubic_acoustics: regime
     "At 25 °C a common homogeneous, linearly elastic cubic stiffness tensor describes the bulk sound modes of both cuts of the boule."
 
-assumption calibration.wachtman_sto_echo: CalibrationAndInstrument
+assumption calibration.wachtman_sto_echo: calibration
     "Use the published mode assignments, thicknesses, direction cosines, and echo timing scale. The authors neglect thickness and density uncertainty and do not estimate orientation uncertainty."
 
-assumption stat.wachtman_sto_echo: StatisticalModel
+assumption stat.wachtman_sto_echo: statistical
     "Approximate the Table 1 transit-time errors by independent Gaussians with the reported standard deviations, conditional on the adopted geometry and timing calibration."
 
 -- Table 1, [110] column, in mode order t1, t2, t3, converted to seconds.
@@ -119,7 +119,7 @@ theory wachtman_cubic_echoes {
   predict sto_echo.off_axis_slow_quasi_transverse = wachtman_off_axis_echo(c11, c12, c44, 120 deg)
 }
 
-assumption stat.wachtman_110_fixed: StatisticalModel
+assumption stat.wachtman_110_fixed: statistical
     "Condition on the three measured [110] transit-time centres when predicting the other cut. Only the held-out echo error contributes to each score."
 
 def wachtman_110_nominal_t1 =
@@ -153,7 +153,7 @@ def wachtman_110_c44: Pa = wachtman_110_x2
 def wachtman_off_axis_echo_from_110(shift: deg): s =
     wachtman_off_axis_echo(wachtman_110_c11, wachtman_110_c12, wachtman_110_c44, shift)
 
-prediction wachtman_off_axis_longitudinal_from_110: sto_echo.off_axis_quasi_longitudinal {
+benchmark wachtman_off_axis_longitudinal_from_110: sto_echo.off_axis_quasi_longitudinal {
   value wachtman_off_axis_echo_from_110(0 deg)
   derived from wachtman_110_longitudinal,
       wachtman_110_transverse_001,
@@ -161,7 +161,7 @@ prediction wachtman_off_axis_longitudinal_from_110: sto_echo.off_axis_quasi_long
   assuming regime.sto_bulk_cubic_acoustics
 }
 
-prediction wachtman_off_axis_fast_transverse_from_110: sto_echo.off_axis_fast_quasi_transverse {
+benchmark wachtman_off_axis_fast_transverse_from_110: sto_echo.off_axis_fast_quasi_transverse {
   value wachtman_off_axis_echo_from_110(-120 deg)
   derived from wachtman_110_longitudinal,
       wachtman_110_transverse_001,
@@ -169,7 +169,7 @@ prediction wachtman_off_axis_fast_transverse_from_110: sto_echo.off_axis_fast_qu
   assuming regime.sto_bulk_cubic_acoustics
 }
 
-prediction wachtman_off_axis_slow_transverse_from_110: sto_echo.off_axis_slow_quasi_transverse {
+benchmark wachtman_off_axis_slow_transverse_from_110: sto_echo.off_axis_slow_quasi_transverse {
   value wachtman_off_axis_echo_from_110(120 deg)
   derived from wachtman_110_longitudinal,
       wachtman_110_transverse_001,

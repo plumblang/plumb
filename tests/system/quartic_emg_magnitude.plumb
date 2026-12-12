@@ -3,9 +3,9 @@ import std.astronomy.supernovae.pantheon_plus
 
 -- World Cup, Zenodo 21277319, EMG/CMB_BAO_SNe/EMG/25_12_10_18340070_emg_spa_lite_desi_pan_no_ole.bestfit.
 -- At optimizer A the late-distance approximation uses the published total Omega_m.
-assumption regime.cand.emg_distance: RegimeApproximation "Flat matter-plus-Lambda late distances at this cosmology."
+assumption regime.cand.emg_distance: regime "Flat matter-plus-Lambda late distances at this cosmology."
 
-assumption regime.cand.emg_stars: RegimeApproximation "The local candle calibration and standardized magnitudes carry over."
+assumption regime.cand.emg_stars: regime "The local candle calibration and standardized magnitudes carry over."
 
 theory quartic_optimizer_a {
   param M_B in [-19.6, -19.1] mag

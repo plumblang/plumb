@@ -48,10 +48,10 @@ artifact hamuy_pinto_i_band: Table[mag, mag]
 
 -- Bose & Kumar (2014), ApJ 782 98, doi:10.1088/0004-637X/782/2/98,
 -- Eq. (6): theta_BB = sqrt(f_dered / b_lambda) = xi * theta_ph.
-assumption regime.type_ii_epm: RegimeApproximation
+assumption regime.type_ii_epm: regime
     "Nearby spherical homologous ejecta with negligible initial radius. Use rest-frame phase and identify physical distance with radius divided by angular radius."
 
-assumption calibration.type_ii_epm_atmosphere: CalibrationAndInstrument
+assumption calibration.type_ii_epm_atmosphere: calibration
     "Use an epoch- and band-matched dilution factor, extinction-corrected continuum normalization and a calibrated line-to-photospheric velocity correction."
 
 rule type_ii_epm_distance: (
@@ -68,13 +68,13 @@ rule type_ii_epm_distance: (
   = epm_velocity * epm_phase * epm_dilution / epm_blackbody_angle
 
 -- de Jaeger et al. (2022), MNRAS 514 4620, doi:10.1093/mnras/stac1661, Eq. (1).
-assumption calibration.type_ii_scm_photometry: CalibrationAndInstrument
+assumption calibration.type_ii_scm_photometry: calibration
     "Use the 43-day i-band magnitude and colour with consistent Milky Way extinction, K and S corrections. The fitted colour term carries the empirical colour standardization."
 
-assumption calibration.type_ii_scm_velocity: CalibrationAndInstrument
+assumption calibration.type_ii_scm_velocity: calibration
     "Use H-beta absorption and the H-beta sample pivot at the same rest-frame epoch. The day-50 Fe-II catalogue requires a separate line and phase transfer."
 
-assumption calibration.type_ii_scm_zero_point: CalibrationAndInstrument
+assumption calibration.type_ii_scm_zero_point: calibration
     "Use a joint i-band zero point and colour/velocity calibration tied to the geometric, Cepheid and TRGB hosts. The Hubble-flow fit requires its stated velocity-flow and distance-redshift prescription."
 
 rule type_ii_scm_modulus: (

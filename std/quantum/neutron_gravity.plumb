@@ -12,13 +12,13 @@ roles neutron_gravity {
       "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 6."
 }
 
-assumption ontology.neutron_gravity_schrodinger: PhysicalOntology
+assumption ontology.neutron_gravity_schrodinger: ontology
     "A nonrelativistic neutron obeys the vertical Schrödinger equation in the potential m g z, with inertial and gravitational mass equal."
 
-assumption regime.neutron_gravity_single_mirror: RegimeApproximation
+assumption regime.neutron_gravity_single_mirror: regime
     "Use uniform local effective gravity and one horizontal reflecting plane with a Dirichlet boundary in the spectroscopy region. Neglect state-dependent surface and drive shifts in the nominal spectrum."
 
-assumption math.neutron_gravity_airy_spectrum: MathematicalPremise
+assumption math.neutron_gravity_airy_spectrum: mathematical
     "Decay at infinity selects Ai and the mirror boundary imposes Ai(−E/E₀)=0. Use the rounded Airy zeros from NIST DLMF Table 9.9.1."
 
 -- CODATA 2022 neutron rest mass. Relative standard uncertainty 5.1e-10 is negligible here.

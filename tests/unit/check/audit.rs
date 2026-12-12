@@ -13,8 +13,8 @@ mod tests {
 
     const CONTOUR_SCOPE: &str = r#"
 role demo.shift: Dimensionless
-assumption stat.published: StatisticalModel
-assumption regime.fit: RegimeApproximation
+assumption stat.published: statistical
+assumption regime.fit: regime
 inference contour: demo.shift {
   noise published_interval(lower = -1, upper = 1, level = 0.9) assuming stat.published
   conditioned on published_fit requires regime.fit
@@ -264,7 +264,7 @@ scope frozen {
         use plumb::evaluate::roles::{authority_scopes, has_authority};
 
         let library = r#"
-assumption calibration.p: RegimeApproximation
+assumption calibration.p: regime
 claim primary_only: 1 == 1 by exact_rational
 claim companion_only: 1 == 1 by exact_rational
 claim common: 1 == 1 by exact_rational
@@ -327,7 +327,7 @@ scope companion {
             r#"
 role test.a: Dimensionless
 role test.b: Dimensionless
-assumption regime.first: RegimeApproximation
+assumption regime.first: regime
 inference data_a: test.a = 1 +- 1 { conditioned on compression requires regime.first }
 measurement data_b: test.b = 1 +- 1
 theory base {
@@ -390,7 +390,7 @@ scope frozen {
     #[test]
     fn only_observations_the_referee_reaches_can_supersede() {
         let base = r#"
-assumption ontology.early : PhysicalOntology
+assumption ontology.early : ontology
 role cosmo.rd : Dimensionless
 role cosmo.theta : Dimensionless
 inference rd_summary : cosmo.rd = 147 +- 1 {
@@ -496,7 +496,7 @@ measurement sample: Vector[mask, Dimensionless] { value 0 noise gaussian(sigma =
 
     #[test]
     fn audit_requires_upstream_premises_for_the_resolved_reduction() {
-        let library = r#"assumption regime.unscreened : RegimeApproximation
+        let library = r#"assumption regime.unscreened : regime
 role native.omega : Dimensionless
 role measured.gamma : Dimensionless
 rule ppn : (native.omega) -> measured.gamma
@@ -744,7 +744,7 @@ scope laboratory {
             FileId(1),
             "lab.plumb",
             r#"
-assumption regime.compressed : RegimeApproximation
+assumption regime.compressed : regime
 role sample.summary : Dimensionless
 role sample.direct : Dimensionless
 inference summary : sample.summary = 1 +- 1 {
@@ -849,7 +849,7 @@ scope laboratory {
     #[test]
     fn backend_groups_require_complete_budgets_and_keep_named_cuts() {
         let library = r#"
-assumption regime.compressed : RegimeApproximation
+assumption regime.compressed : regime
 role sample.summary
 role sample.direct
 role sample.retained

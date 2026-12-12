@@ -143,7 +143,7 @@ measurement observed: Vector[samples, m] { value 0.5 m noise gaussian(sigma = 1 
 import observer (observed, demo.length, epoch.redshift as Z)
 role epoch.scale_factor
 artifact predicted: Axes from "axis.json" coordinates (z: Z)
-prediction reference: Vector[predicted, m] { value 0.5 m derived from benchmark.reference }
+benchmark reference: Vector[predicted, m] { value 0.5 m derived from benchmark.reference }
 compare point: observed ~ reference accept chi2 <= 1 by gaussian_ldlt
 compare bound: observed ~ reference accept chi2 <= 1 by bounded_gaussian
 "#;
@@ -402,7 +402,7 @@ fn scalar_fiducials_preserve_the_observations_fitted_location_through_children()
     let source = format!(
         r#"
 {DATA}{FIT}{MODEL}
-assumption regime.valid: RegimeApproximation
+assumption regime.valid: regime
 inference selected: demo.length {{
   value summary.near
   conditioned on baseline requires regime.valid valid when fiducial >= 0 m
@@ -480,7 +480,7 @@ role epoch.redshift
 role demo.length(z: epoch.redshift): m
 artifact first_rows: Axes from "a.json"
 artifact second_rows: Axes from "b.json"
-assumption regime.valid: RegimeApproximation
+assumption regime.valid: regime
 measurement other: Vector[first_rows, m] {{ value 0.5 m noise gaussian(sigma = 1 m) }}
 inference selected: Vector[second_rows, m] {{
   value 3 m
@@ -785,19 +785,19 @@ fn only_an_aligned_independent_prediction_can_break_a_fiducial_tie() {
     let source = format!(
         r#"
 {DATA}{MODEL}
-assumption regime.valid: RegimeApproximation
+assumption regime.valid: regime
 artifact shifted: Axes from "shifted.json"
 inference selected: Vector[samples, m] {{
   value readings["length"]
   noise gaussian(cov = cov)
   conditioned on baseline requires regime.valid valid when fiducial >= 2 m
 }}
-prediction template: Vector[samples, m] {{
+benchmark template: Vector[samples, m] {{
   value 3 m
   derived from benchmark.template
   conditioned on baseline requires regime.valid
 }}
-prediction other: Vector[shifted, m] {{
+benchmark other: Vector[shifted, m] {{
   value 0 m
   derived from benchmark.other
   conditioned on baseline requires regime.valid

@@ -1,10 +1,10 @@
 -- ALICE, Phys. Lett. B 869 (2025) 139855, doi:10.1016/j.physletb.2025.139855.
 -- Transcribed all nine bins from HEPData Table 1b, doi:10.17182/hepdata.165380.v1/t2.
 -- The deposited submission specifies CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-assumption calibration.alice_2025_elliptic_flow_selection: CalibrationAndInstrument
+assumption calibration.alice_2025_elliptic_flow_selection: calibration
     "ALICE V0 centrality percentiles of the corresponding inelastic cross section, with charged tracks at |eta| < 0.8 and 0.2 < pT < 3 GeV/c. The four-particle cumulant has no pseudorapidity gap."
 
-assumption calibration.alice_2025_flow_systematic_excursion: CalibrationAndInstrument
+assumption calibration.alice_2025_flow_systematic_excursion: calibration
     "For sensitivity, allow one reported systematic uncertainty in either direction in each bin. The half-width is the systematic estimate from the analysis variations in Sec. 3."
 
 -- Columns are centrality percentile edges, then dimensionless v2{4}, statistical and systematic errors

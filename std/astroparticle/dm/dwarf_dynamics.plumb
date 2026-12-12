@@ -21,25 +21,25 @@ roles ddo154 {
       "Model speed expressed in the catalogue's deprojected and pressure-corrected convention."
 }
 
-assumption calibration.ddo154_tilted_rings: CalibrationAndInstrument
+assumption calibration.ddo154_tilted_rings: calibration
     "Use the Oh et al. DDO 154 bulk 21 cm tilted-ring reduction, Table 1 distance 3.7 Mpc and reference inclination 68.2 degrees. Changes use a one-angle major-axis projection, with no refit of the velocity field."
 
-assumption calibration.ddo154_stellar_template: CalibrationAndInstrument
+assumption calibration.ddo154_stellar_template: calibration
     "Use the SPARC DDO154 gas and 3.6-micrometre unit-M/L disk templates as a conditional baryonic transfer, registered by angular radius. SPARC Table 1 adopts 4.04 Mpc and an inclination of 64 +/- 3 degrees. The LITTLE THINGS rings use Oh et al.'s 68.2 degrees. Retain the published SPARC baryonic profiles without an inclination refit."
 
-assumption regime.ddo154_pressure_support: RegimeApproximation
+assumption regime.ddo154_pressure_support: regime
     "Use the source Eq. (3) thin gas disk, constant scale height and radial pressure correction. Eq. (5) adds the signed V_c^2 - V_rot^2 once. The catalogue Data rows already include the reference correction."
 
-assumption regime.ddo154_feedback_profile: RegimeApproximation
+assumption regime.ddo154_feedback_profile: regime
     "Test a present-day static spherical halo with either a cusp or a core. Feedback can change the profile; the rotation curve alone supplies no causal feedback diagnostic."
 
-assumption ontology.ddo154_nfw_halo: PhysicalOntology
+assumption ontology.ddo154_nfw_halo: ontology
     "Use a spherical NFW halo with rho = rho_s/[x(1+x)^2] and x=r/r_s."
 
-assumption ontology.ddo154_iso_halo: PhysicalOntology
+assumption ontology.ddo154_iso_halo: ontology
     "Use a spherical pseudo-isothermal halo with rho = rho_0/(1+x^2) and x=r/r_c."
 
-assumption stat.ddo154_ring_marginal: StatisticalModel
+assumption stat.ddo154_ring_marginal: statistical
     "Use one published ring uncertainty as a Gaussian marginal. The release does not supply a covariance for scoring multiple rings jointly."
 
 def ddo154_reference_distance = 3.7 Mpc

@@ -108,7 +108,7 @@ measurement observed"#,
     let guard = plain
         .replace(
             "measurement observed",
-            "assumption regime.valid: RegimeApproximation\ninference observed",
+            "assumption regime.valid: regime\ninference observed",
         )
         .replace(
             "noise gaussian(sigma = 1 m)",
@@ -404,7 +404,7 @@ fn validity_operands_have_the_observation_dimension_including_in_row_expressions
         .replace("elapsed * (1 m / 1 s)", "t * (1 m / 1 s)")
         .replace(
             "measurement observed",
-            "assumption regime.valid: RegimeApproximation\ninference observed",
+            "assumption regime.valid: regime\ninference observed",
         )
         .replace(
             "noise gaussian(sigma = 1 m)",
@@ -416,7 +416,7 @@ fn validity_operands_have_the_observation_dimension_including_in_row_expressions
         let src = if operand == "fiducial" {
             source.replace(
                 "theory model",
-                r#"prediction reference: Vector[samples, m] {
+                r#"benchmark reference: Vector[samples, m] {
   value 500 mm derived from benchmark.clock conditioned on calibration requires regime.valid
 }
 theory model"#,

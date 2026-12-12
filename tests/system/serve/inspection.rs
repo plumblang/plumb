@@ -192,8 +192,8 @@ fn scope_discovery_named_cases_and_receipt_explanations_agree_with_the_checker()
 const REFEREE: &str = r#"
 role probe.speed: km/s
 role probe.ratio
-assumption regime.compression: RegimeApproximation "A template is needed for the compressed ratio."
-assumption stat.instrument: StatisticalModel "The stated errors are independent."
+assumption regime.compression: regime "A template is needed for the compressed ratio."
+assumption stat.instrument: statistical "The stated errors are independent."
 claim calibration: 2 == 2 by exact_rational
 measurement speed: probe.speed = 10 +- 1 km/s { derived from calibration assuming stat.instrument }
 inference ratio: probe.ratio = 1 +- 1 { conditioned on template requires regime.compression }
@@ -394,7 +394,7 @@ fn routed_observations_and_unretained_blockers_are_not_guessed_from_declared_rol
     let referee = r#"
 role shallow
 role deeper
-assumption regime.compression: RegimeApproximation
+assumption regime.compression: regime
 inference base: shallow = 1 +- 1 { conditioned on compressed requires regime.compression }
 claim earlier: 1 == 2 by exact_rational
 measurement deep: deeper = 5 +- 1 {

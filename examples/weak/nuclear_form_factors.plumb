@@ -28,7 +28,7 @@ claim crex_reported_form_factor_difference: crex_charge_minus_weak_form_factor =
   expect conditional_result
   by exact_rational
 
-assumption regime.nuclear_pves_single_angle_born: RegimeApproximation
+assumption regime.nuclear_pves_single_angle_born: regime
     "Illustrate the plane-wave approximation evaluated at the published central kinematics"
 
 def prex_ii_born_asymmetry =
@@ -100,7 +100,7 @@ roles neutron_star {
       "Circumferential radius of a nonrotating 1.4 solar mass neutron star"
 }
 
-assumption ontology.fsugold2: PhysicalOntology
+assumption ontology.fsugold2: ontology
     "Use the original FSUGold2 relativistic density functional and Zhao et al. crust prescription for a cold nonrotating star"
 
 -- Zhao et al., Characterizing the nuclear models informed by PREX and CREX,
@@ -131,7 +131,7 @@ compare fsugold2_calcium: crex_charge_minus_weak ~ original_fsugold2
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-assumption regime.gw170817_gw190425_radius_summary: RegimeApproximation
+assumption regime.gw170817_gw190425_radius_summary: regime
     "Adopt the low-spin shared-EOS radius posterior under the Hernandez Vivanco et al. piecewise-polytrope fit with its 1.97 solar mass minimum for the maximum mass"
 
 -- Hernandez Vivanco et al., MNRAS 499 (2020) 5972–5977,

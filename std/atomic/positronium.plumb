@@ -10,25 +10,25 @@ roles positronium {
 
 role atomic.rydberg_frequency: MHz "Infinite-mass Rydberg wavenumber multiplied by c."
 
-assumption ontology.positronium_equal_masses: PhysicalOntology
+assumption ontology.positronium_equal_masses: ontology
     "Electron and positron have equal masses and opposite charges."
 
-assumption calibration.positronium_2018_constants: CalibrationAndInstrument
+assumption calibration.positronium_2018_constants: calibration
     "Use the joint CODATA 2018 α and cR∞ reference from Tiesinga et al., doi:10.1103/RevModPhys.93.025010, Tables XXXI–XXXII and Adkins et al. (2022), DOI 10.1016/j.physrep.2022.05.002, Eq. (3). Hold α fixed and scale both intervals with the supplied cR∞. The electron mass enters through m_e c²/h = 2 cR∞/α², with no independent mass input or propagated adjustment covariance."
 
-assumption regime.positronium_qed_orders: RegimeApproximation
+assumption regime.positronium_qed_orders: regime
     "Use central bound-state QED through order mα⁶ plus mα⁷ ln²(1/α) from Adkins et al. Tables 1–2. The optical and microwave intervals share the omitted 2³S₁ level corrections. The reported 0.58 MHz and 0.08 MHz are truncation scales, with no joint uncertainty model supplied."
 
-assumption stat.positronium_experimental_gaussian: StatisticalModel
+assumption stat.positronium_experimental_gaussian: statistical
     "Use Gaussian marginals for the published experimental uncertainties. Treat the three experiments as independent conditional on their documented reference calibrations."
 
-assumption calibration.fee_1993_positronium: CalibrationAndInstrument
+assumption calibration.fee_1993_positronium: calibration
     "Fee et al., DOI 10.1103/PhysRevA.48.192. Continuous-wave two-photon spectroscopy with the ¹³⁰Te₂ frequency reference calibrated against hydrogen 1S–2S."
 
-assumption calibration.borges_2026_positronium: CalibrationAndInstrument
+assumption calibration.borges_2026_positronium: calibration
     "de Sousa Borges et al., DOI 10.1103/gq2l-9rh8, arXiv:2512.16018v1 Sec. IV E and Table III. Monte Carlo line fit with second-order Doppler and Stark shifts and a rubidium-referenced wavemeter."
 
-assumption calibration.newson_2026_positronium: CalibrationAndInstrument
+assumption calibration.newson_2026_positronium: calibration
     "Newson and Cassidy, DOI 10.1103/668h-zh4w, Sec. VI and Table I. Phase-variation Ramsey identification of the ν₂ line with field, motion and interference corrections."
 
 measurement fee_1993_positronium_triplet: positronium.triplet_1s2s = 1233607216.4 +- 3.2 MHz

@@ -1,7 +1,7 @@
 -- Compare two instruments' dynamic surface tensions for water at 25 °C and check the dispersion shape.
 import std.fluids.wave_dispersion
 
-assumption stat.independent_wave_tension_summaries: StatisticalModel
+assumption stat.independent_wave_tension_summaries: statistical
     "Treat the two laboratories' reported uncertainty scales as independent. Common dispersion-model errors and interlaboratory calibration offsets are outside this summary test."
 
 theory clean_water_surface_tension {

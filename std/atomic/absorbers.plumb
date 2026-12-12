@@ -5,16 +5,16 @@ role atomic.mu_ratio_pks1830
 release bagdonaite_2013_pks1830_methanol:
     "Bagdonaite et al., PRL 111, 231101 (2013), doi:10.1103/PhysRevLett.111.231101, arXiv:1311.3438v2. Table I methanol transitions and final multivariate fit."
 
-assumption calibration.methanol_rest_frequencies: CalibrationAndInstrument
+assumption calibration.methanol_rest_frequencies: calibration
     "Use the laboratory frequencies and methanol sensitivity coefficients in Table I. Equation (1) gives the fractional rest-frequency shift, and the apparent velocity shift has the opposite sign."
 
-assumption regime.pks1830_methanol_kinematics: RegimeApproximation
+assumption regime.pks1830_methanol_kinematics: regime
     "The lines trace a common gas velocity after the fitted excitation-energy and observing-epoch corrections, up to the adopted chromatic core-shift uncertainty."
 
-assumption stat.pks1830_regression: StatisticalModel
+assumption stat.pks1830_regression: statistical
     "Gaussian approximation to the reported statistical uncertainty on the signed regression coefficient."
 
-assumption regime.pks1830_core_shift_box: RegimeApproximation
+assumption regime.pks1830_core_shift_box: regime
     "In this scenario the absolute core-shift bias in Delta_mu/mu is at most 1e-7. The paper adopts that scale but provides no observational upper bound."
 
 -- The paper estimates the frequency-dependent core shift from a plausible 1 km/s offset.

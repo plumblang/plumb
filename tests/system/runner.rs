@@ -69,7 +69,7 @@ fn plumb_lock_round_trip_and_tamper_detection() {
         r#"
 import std.astronomy.galaxies.rotation
 
-assumption stat.gauss : StatisticalModel
+assumption stat.gauss : statistical
 
 artifact ax  : Axes  from "data/ngc3198.axes.json"  rows 9
 artifact tbl : Table from "data/ngc3198.table.json" axes ax rows 9
@@ -198,8 +198,8 @@ fn scope_after_propagates_blocked_by_upstream() {
     let src = r#"
 import std.statistics
 
-assumption ontology.cdm : PhysicalOntology
-assumption stat.gauss   : StatisticalModel
+assumption ontology.cdm : ontology
+assumption stat.gauss   : statistical
 
 role demo.a : Dimensionless
 role demo.b : Dimensionless

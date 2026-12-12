@@ -63,7 +63,7 @@ fn check(includes: &[&str], clause: &str, entry: &str) -> Report {
         r#"
 import calibration (outside_shift as source_alias)
 role signal: Dimensionless
-assumption stat.local_prior: StatisticalModel
+assumption stat.local_prior: statistical
 nuisance local_shift: Dimensionless ~ gaussian(sigma = 1) assuming stat.local_prior
 nuisance non_gaussian: Dimensionless ~ published_limit(level = 0.95)
 nuisance no_sigma: Dimensionless ~ gaussian()
@@ -78,7 +78,7 @@ measurement obs: Vector[ax, Dimensionless] {{
 "#
     );
     let calibration = r#"
-assumption stat.external_prior: StatisticalModel
+assumption stat.external_prior: statistical
 nuisance outside_shift: Dimensionless ~ gaussian(sigma = 2) assuming stat.external_prior
 "#;
     let modules = BTreeMap::from([

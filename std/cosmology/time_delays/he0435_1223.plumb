@@ -18,26 +18,26 @@ def he0435_log_location = 7.5793
 
 def he0435_log_width = 0.10312
 
-assumption ontology.he0435_lensing_gravity: PhysicalOntology
+assumption ontology.he0435_lensing_gravity: ontology
     "Use general relativity to relate mass, deflection, stellar motion and photon travel time."
 
-assumption regime.he0435_lens_profile: RegimeApproximation
+assumption regime.he0435_lens_profile: regime
     "Adopt Wong's equally weighted lens reconstructions with power-law or stellar-plus-NFW mass profiles, external shear and explicit perturbers including G1. The composite halo scale radius has a SLACS-based Gaussian prior of 14.3 ± 2.0 arcsec."
 
-assumption regime.he0435_stellar_kinematics: RegimeApproximation
+assumption regime.he0435_stellar_kinematics: regime
     "Use spherical Jeans dynamics, Hernquist light and Osipkov–Merritt anisotropy with radius uniform on [0.5, 5] effective radii for the Keck aperture dispersion of 222 ± 15 km/s."
 
-assumption regime.he0435_effective_distance: RegimeApproximation
+assumption regime.he0435_effective_distance: regime
     "Represent the multiplane delays by (1+z_d) D_d D_s / D_ds at the primary deflector. Wong varied H0 in a flat background with Omega_m=0.3 and w=-1. Applying this compression assumes that changes to the other distance ratios remain negligible."
 
 -- Rusu et al. (2017), doi:10.1093/mnras/stx285, and Wong Secs. 4.4, 4.6.
-assumption calibration.he0435_external_convergence: CalibrationAndInstrument
+assumption calibration.he0435_external_convergence: calibration
     "Use the Millennium sightlines matched to CFHTLenS-relative counts, inverse-separation-weighted counts and fitted shear. The counts exclude the inner 5 arcsec. The 16th, 50th and 84th percentiles of kappa_ext are -0.016, 0.003 and 0.034. The released distance already includes D_model / (1 - kappa_ext)."
 
-assumption stat.he0435_posterior_transfer: StatisticalModel
+assumption stat.he0435_posterior_transfer: statistical
     "Wong et al. vary H0 at fixed Omega_m = 0.3 and Omega_Lambda = 0.7 in their reference lens models. Use their marginalized distance density directly as the cosmology likelihood following Bonvin et al. Section 3, with the sampling and nuisance priors retained."
 
-assumption stat.he0435_shifted_lognormal: StatisticalModel
+assumption stat.he0435_shifted_lognormal: statistical
     "Use Wong's effective-distance posterior fit as a cosmological distance likelihood, as in Bonvin. Score its density per Mpc relative to its peak under the released priors."
 
 -- Wong Secs. 4.2, 4.8 use a uniform H0 model prior. Bonvin Sec. 4 uses

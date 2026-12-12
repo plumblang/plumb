@@ -1,10 +1,10 @@
 -- Phase and group indices for bulk fused silica.
 import std.core
 
-assumption regime.malitson_fused_silica: RegimeApproximation
+assumption regime.malitson_fused_silica: regime
     "Optical-quality bulk fused silica at 20 °C, using the Malitson fit over its measured standard-air wavelength span 213.856–3706.7 nm, excluding the 2400–3200 nm OH absorption band."
 
-assumption regime.standard_dry_air: RegimeApproximation
+assumption regime.standard_dry_air: regime
     "Ciddor standard dry air, 15 °C, 101325 Pa, and 450 ppm carbon dioxide, for vacuum wavelengths 300–1690 nm."
 
 -- Malitson (1965), JOSA 55, 1205–1209, doi:10.1364/JOSA.55.001205, Eq. (1).

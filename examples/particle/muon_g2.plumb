@@ -1,7 +1,7 @@
 -- Anomalous magnetic moment of the muon in units of 1e-11 (a_mu_e11 = a_mu * 10^11).
 import std.leptons
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.gaussian_precession
   stat.gaussian_theory
 }
@@ -13,7 +13,7 @@ measurement a_mu_exp: lepton.a_mu_e11 = 116592071.5 +- 14.5
 -- Both totals take alpha and the lepton masses from the same common inputs; every other component is
 -- versioned by the white paper that evaluated it.
 -- Theory Initiative 2020: dispersive e+e- leading-order HVP.
-prediction a_mu_sm_2020: lepton.a_mu_e11 = 116591810 +- 43 {
+benchmark a_mu_sm_2020: lepton.a_mu_e11 = 116591810 +- 43 {
   assuming stat.gaussian_theory
   derived from benchmark.alpha_and_lepton_masses,
       benchmark.qed_wp20,
@@ -23,7 +23,7 @@ prediction a_mu_sm_2020: lepton.a_mu_e11 = 116591810 +- 43 {
 }
 
 -- Theory Initiative 2025: lattice leading-order HVP (the 2025 update also revised hadronic light-by-light).
-prediction a_mu_sm_2025: lepton.a_mu_e11 = 116592033 +- 62 {
+benchmark a_mu_sm_2025: lepton.a_mu_e11 = 116592033 +- 62 {
   assuming stat.gaussian_theory
   derived from benchmark.alpha_and_lepton_masses,
       benchmark.qed_wp25,

@@ -2,7 +2,7 @@
 -- integrates every polynomial of degree at most 15 exactly. The 30-decimal values agree with
 -- Abramowitz and Stegun (1964), Table 25.4, n = 8. Over [a, b], f integrates as
 -- (b - a) / 2 * sum(r in gauss_legendre_8, r["weight"] * f((a + b) / 2 + (b - a) / 2 * r["node"])).
--- Use it inside a candidate when a NumericalApproximation premise bounds the rule's error.
+-- Use it inside a candidate when a numerical premise bounds the rule's error.
 table gauss_legendre_8(node, weight)
   | n1 => -0.960289856497536231683560868569, 0.10122853629037625915253135431
   | n2 => -0.796666477413626739591553936476, 0.222381034453374470544355994426
@@ -21,7 +21,7 @@ claim gauss_legendre_8_moments: sum(
     < 1e-28
   by exact_rational
 
-assumption math.gauss_legendre_8_measure: MathematicalPremise
+assumption math.gauss_legendre_8_measure: mathematical
     "gauss_legendre_8 is a symmetric positive measure of mass two on [-1, 1]."
   states abs(sum(r in gauss_legendre_8, r["weight"]) - 2)
       + sum(r in gauss_legendre_8, max(0, -r["weight"]) + max(0, abs(r["node"]) - 1))
@@ -35,10 +35,10 @@ assumption math.gauss_legendre_8_measure: MathematicalPremise
 claim gauss_legendre_8_measure discharges math.gauss_legendre_8_measure
   by exact_rational
 
-assumption math.bernstein_chebyshev_moments: MathematicalPremise
+assumption math.bernstein_chebyshev_moments: mathematical
     "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). The difference of two positive measures of mass at most one on [-1,1] has Chebyshev moments bounded by two. Symmetric measures cancel the odd moments. Include the low-degree moment defects of the rule."
 
-assumption math.bernstein_boundary_bound: MathematicalPremise
+assumption math.bernstein_boundary_bound: mathematical
     "NIST DLMF §§1.10(iv)–(v), https://dlmf.nist.gov/1.10. A continuous, path-connected family of analytic denominators on a filled ellipse has constant zero count if none vanishes on the contour. A zero-free member therefore establishes a holomorphic inverse square root for every member, with its modulus bounded by the maximum on the contour."
 
 -- Upper unit semicircle: arc = 0 uses the horizontal coordinate;

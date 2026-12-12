@@ -4,10 +4,10 @@ import std.core
 role geophysics.spherical_earth_mass: kg
     "Mass assigned to the spherical Earth model through the surface ocean."
 
-assumption regime.prem_spherical_earth: RegimeApproximation
+assumption regime.prem_spherical_earth: regime
     "Integrate the tabulated radial density as a spherical Earth through the surface ocean."
 
-assumption regime.chambat_spherical_reduction: RegimeApproximation
+assumption regime.chambat_spherical_reduction: regime
     "Use the atmosphere-free spherical-equivalent inertia reduced from geodesy and precession."
 
 convention prem_1981_radius: km = 6371 km
@@ -65,7 +65,7 @@ inference prem_mass_calibration: geophysics.spherical_earth_mass {
   derived from benchmark.prem_1981_sem_constraints
 }
 
-prediction prem_integrated_mass: geophysics.spherical_earth_mass {
+benchmark prem_integrated_mass: geophysics.spherical_earth_mass {
   value prem_1981_mass
   assuming regime.prem_spherical_earth
   derived from prem_mass_calibration

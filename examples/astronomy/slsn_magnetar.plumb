@@ -53,7 +53,7 @@ def reference_slope(t: d): mag/d = event_slope(t, 2 ms, 10000 km/s)
 -- brackets at 32.979 to 32.982 d for period = 2 ms. The reported peak and the
 -- magnitude 30 days later each move by at most 0.001 d times the largest
 -- slope within 0.001 d of the bracket, or of the bracket 30 days later.
-assumption math.slsn_reference_maximum: MathematicalPremise
+assumption math.slsn_reference_maximum: mathematical
     "The 400 nm magnitude slope of the 2 ms reference engine changes sign between 32.979 and 32.982 rest-frame days."
   states reference_slope(32.979 d) < 0 mag/d < reference_slope(32.982 d)
 
@@ -66,7 +66,7 @@ convention peak_phase_shift: mag = 1e-7 mag
 
 convention day30_phase_shift: mag = 5e-5 mag
 
-assumption numeric.slsn_reference_peak_shift: NumericalApproximation
+assumption numeric.slsn_reference_peak_shift: numerical
     "Within 0.001 d of the bracketed maximum the 2 ms reference magnitude moves by at most peak_phase_shift."
   states forall t in [32.978 d, 32.983 d], 0.001 d * abs(reference_slope(t)) <= peak_phase_shift
 
@@ -75,7 +75,7 @@ claim reference_peak_shift discharges numeric.slsn_reference_peak_shift
   expect conditional_result
   by interval_enclosure
 
-assumption numeric.slsn_reference_day30_shift: NumericalApproximation
+assumption numeric.slsn_reference_day30_shift: numerical
     "Within 0.001 d of 30 days after the bracketed maximum the 2 ms reference magnitude moves by at most day30_phase_shift."
   states forall t in [62.978 d, 62.983 d], 0.001 d * abs(reference_slope(t)) <= day30_phase_shift
 
@@ -99,14 +99,14 @@ bounded slsn_reference_day30_shift: abs(delta)
 -- Independent 25-digit adaptive quadrature and a root of the numerical
 -- magnitude derivative give a maximum at 32.9802 d, a peak of -22.0023 mag
 -- and a 30-day decline of 0.9446 mag for period = 2 ms.
-prediction peak_reference: slsn.peak_400 {
+benchmark peak_reference: slsn.peak_400 {
   value -22.0023 mag
   noise gaussian(sigma = 0.01 mag)
   shared slsn_reference_peak_shift along 1
   derived from benchmark.synthetic_slsn_magnetar_400_simpson
 }
 
-prediction decline_reference: slsn.decline_400 {
+benchmark decline_reference: slsn.decline_400 {
   value 0.9446 mag
   noise gaussian(sigma = 0.025 mag)
   shared slsn_reference_day30_shift along 1
@@ -126,7 +126,7 @@ compare decline_photometry: decline_reference ~ magnetar_event
   expect compared
   by bounded_gaussian
 
-assumption stat.inserra_fixed_population_scatter: StatisticalModel
+assumption stat.inserra_fixed_population_scatter: statistical
     "At fixed Table 3 regression coefficients, use the central 0.33 mag scatter for an illustrative single-event predictive check. The coefficient covariance and scatter uncertainty are not propagated."
 
 -- The residual is peak - (-22.62 mag + 0.72 * decline), so the phase shifts
@@ -162,7 +162,7 @@ theory energetic_ejecta_event extends magnetar_event {
 }
 
 -- Each engine carries its own phase shifts, bounded as for the reference engine.
-assumption math.slsn_energetic_maximum: MathematicalPremise
+assumption math.slsn_energetic_maximum: mathematical
     "The 400 nm magnitude slope of the 2 ms energetic-ejecta engine changes sign between 32.933 and 32.936 rest-frame days."
   states event_slope(32.933 d, 2 ms, energetic_speed)
       < 0 mag/d
@@ -173,7 +173,7 @@ claim energetic_maximum_bracket discharges math.slsn_energetic_maximum
   expect conditional_result
   by interval_enclosure
 
-assumption numeric.slsn_energetic_peak_shift: NumericalApproximation
+assumption numeric.slsn_energetic_peak_shift: numerical
     "Within 0.001 d of the bracketed maximum the 2 ms energetic-ejecta engine magnitude moves by at most peak_phase_shift."
   states forall t in [32.932 d, 32.937 d],
       0.001 d * abs(event_slope(t, 2 ms, energetic_speed)) <= peak_phase_shift
@@ -183,7 +183,7 @@ claim energetic_peak_shift discharges numeric.slsn_energetic_peak_shift
   expect conditional_result
   by interval_enclosure
 
-assumption numeric.slsn_energetic_day30_shift: NumericalApproximation
+assumption numeric.slsn_energetic_day30_shift: numerical
     "Within 0.001 d of 30 days after the bracketed maximum the 2 ms energetic-ejecta engine magnitude moves by at most day30_phase_shift."
   states forall t in [62.932 d, 62.937 d],
       0.001 d * abs(event_slope(t, 2 ms, energetic_speed)) <= day30_phase_shift
@@ -227,7 +227,7 @@ compare energetic_ejecta_on_inserra_line: energetic_population_residual ~ energe
   expect compared
   by bounded_gaussian
 
-assumption math.slsn_slow_spin_maximum: MathematicalPremise
+assumption math.slsn_slow_spin_maximum: mathematical
     "The 400 nm magnitude slope of the 5 ms engine changes sign between 34.757 and 34.760 rest-frame days."
   states event_slope(34.757 d, 5 ms, 10000 km/s) < 0 mag/d < event_slope(34.76 d, 5 ms, 10000 km/s)
 
@@ -236,7 +236,7 @@ claim slow_spin_maximum_bracket discharges math.slsn_slow_spin_maximum
   expect conditional_result
   by interval_enclosure
 
-assumption numeric.slsn_slow_spin_peak_shift: NumericalApproximation
+assumption numeric.slsn_slow_spin_peak_shift: numerical
     "Within 0.001 d of the bracketed maximum the 5 ms engine magnitude moves by at most peak_phase_shift."
   states forall t in [34.756 d, 34.761 d],
       0.001 d * abs(event_slope(t, 5 ms, 10000 km/s)) <= peak_phase_shift
@@ -246,7 +246,7 @@ claim slow_spin_peak_shift discharges numeric.slsn_slow_spin_peak_shift
   expect conditional_result
   by interval_enclosure
 
-assumption numeric.slsn_slow_spin_day30_shift: NumericalApproximation
+assumption numeric.slsn_slow_spin_day30_shift: numerical
     "Within 0.001 d of 30 days after the bracketed maximum the 5 ms engine magnitude moves by at most day30_phase_shift."
   states forall t in [64.756 d, 64.761 d],
       0.001 d * abs(event_slope(t, 5 ms, 10000 km/s)) <= day30_phase_shift
@@ -359,7 +359,7 @@ theory weak_field_phase_injected extends weak_field_event {
   predict slsn.peak_phase = 8 d
 }
 
-prediction faint_peak: slsn.peak_400 {
+benchmark faint_peak: slsn.peak_400 {
   value -20.5 mag
   noise gaussian(sigma = 0.3 mag)
   shared slsn_reference_peak_shift along 1

@@ -1,10 +1,10 @@
 -- Compare the Kamioka and Gran Sasso geoneutrino summaries in their own detector coordinates.
 import std.geophysics.geoneutrinos
 
-assumption regime.wipperfurth_litho1_reference: RegimeApproximation
+assumption regime.wipperfurth_litho1_reference: regime
     "Use the Wipperfurth et al. LITHO1.0 site predictions at their tabulated central values with their composition and oscillation model."
 
-assumption stat.geoneutrino_reported_intervals: StatisticalModel
+assumption stat.geoneutrino_reported_intervals: statistical
     "Check membership of fixed predictions in the published asymmetric marginal intervals at each site."
 
 -- Borexino Eq. (42) and Table XVII. Use effective exposure once.

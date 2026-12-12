@@ -6,17 +6,17 @@ roles charm {
       "Direct CP asymmetry of D0 to pi- pi+, with the D0 rate minus the anti-D0 rate in the numerator"
 }
 
-assumption regime.lhcb_charm_first_order_common_slope: RegimeApproximation
+assumption regime.lhcb_charm_first_order_common_slope: regime
     "Use first-order neutral-charm mixing and a common time-dependent CP asymmetry slope for KK and pi pi."
 
 -- LHCb Eqs. (5) and (6): these control channels subtract production and detector asymmetries.
-assumption regime.lhcb_charm_control_cp: RegimeApproximation
+assumption regime.lhcb_charm_control_cp: regime
     "Intrinsic charm CP asymmetries in the Cabibbo-favored calibration decays are negligible"
 
-assumption stat.lhcb_charm_cp_gaussian: StatisticalModel
+assumption stat.lhcb_charm_cp_gaussian: statistical
     "Gaussian approximation to the joint direct CP summary with the published total uncertainties and correlation."
 
-assumption regime.sm_charm_exact_uspin: RegimeApproximation
+assumption regime.sm_charm_exact_uspin: regime
     "Use Standard Model weak amplitudes in the exact U-spin limit at leading order in the CKM-suppressed amplitude ratio."
 
 -- Iguro et al., Phys. Rev. D 111 (2025) 035023, doi:10.1103/PhysRevD.111.035023, Eq. (5).

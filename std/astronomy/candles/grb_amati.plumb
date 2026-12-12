@@ -71,13 +71,13 @@ inference amati_a118_lineage: grb.sample_lineage {
       benchmark.grb_150403a
 }
 
-assumption calibration.platinum_grb_plane: CalibrationAndInstrument
+assumption calibration.platinum_grb_plane: calibration
     "Use Cao's rest-frame plateau duration and common spectral K correction for plateau and one-second prompt peak flux. Match the Platinum light-curve selection and use externally supplied plane slopes and intercept."
 
-assumption calibration.amati_grb_relation: CalibrationAndInstrument
+assumption calibration.amati_grb_relation: calibration
     "Use the A118 rest-frame peak energy and 1–10000 keV rest-frame bolometric correction, with the Amati slope and an intercept tied to a stated distance scale."
 
-assumption stat.grb_projected_log_noise: StatisticalModel
+assumption stat.grb_projected_log_noise: statistical
     "Project independent log-coordinate errors through the fitted slopes and include intrinsic scatter. Supply symmetric statistical errors explicitly when the raw table gives asymmetric limits. Treat any separately bounded calibration shifts outside the likelihood variance."
 
 def platinum_log_area(z, luminosity_distance: Mpc, beta_x) =

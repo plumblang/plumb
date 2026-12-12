@@ -1,4 +1,4 @@
 -- expect: P0101 stray_expression
-assumption stat.gaussian_noise : StatisticalModel
+assumption stat.gaussian_noise : statistical
 
 stray_expression == 0

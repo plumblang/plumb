@@ -8,7 +8,7 @@ roles lepton {
   input_lineage "Shared input lineage for lepton anomaly evaluations."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   -- Use the published one-standard-deviation experimental and SM uncertainties.
   stat.g2_marginal "Independent Gaussian inputs within each residual"
   stat.wp20_dispersive_hvp "WP20 dispersive leading-order hadronic vacuum polarization"
@@ -32,13 +32,13 @@ inference dispersive_pion_inputs: lepton.input_lineage {
 
 -- Aoyama et al., Phys. Rep. 887 (2020) 1, Table 1, total SM; Aliberti et al.,
 -- arXiv:2505.21476, Eq. (9.4). The two totals reuse inputs, including QED.
-prediction a_mu_wp20: lepton.a_mu = 0.0011659181 +- 4.3e-10 {
+benchmark a_mu_wp20: lepton.a_mu = 0.0011659181 +- 4.3e-10 {
   assuming stat.g2_marginal
   derived from common_alpha_lepton_masses, dispersive_pion_inputs, benchmark.wp20_total
   conditioned on wp20 requires stat.wp20_dispersive_hvp
 }
 
-prediction a_mu_wp25: lepton.a_mu = 0.00116592033 +- 6.2e-10 {
+benchmark a_mu_wp25: lepton.a_mu = 0.00116592033 +- 6.2e-10 {
   assuming stat.g2_marginal
   derived from common_alpha_lepton_masses, dispersive_pion_inputs, benchmark.wp25_total
   conditioned on wp25 requires stat.wp25_lattice_hvp

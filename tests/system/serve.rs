@@ -539,7 +539,7 @@ fn serve_never_carries_upstream_results_between_importers() {
     fs::create_dir_all(&root).unwrap();
     fs::write(
         root.join("up.plumb"),
-        "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
+        "assumption math.p: mathematical \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: mathematical \"One plus one is two.\"\n  states 1 + 1 == 2\n",
     )
     .unwrap();
     fs::write(

@@ -4,19 +4,19 @@ import std.leptons (m_mu_energy)
 
 role kaon.ke2_kmu2 "Ratio of electron to muon leptonic kaon widths including inner bremsstrahlung"
 
-assumption ontology.kaon_universal_va: PhysicalOntology
+assumption ontology.kaon_universal_va: ontology
     "Universal left-handed charged current in charged kaon decay"
 
-assumption regime.kaon_two_body: RegimeApproximation
+assumption regime.kaon_two_body: regime
     "On-shell charged kaon and negligible neutrino masses"
 
-assumption regime.kaon_chiral_ib: RegimeApproximation
+assumption regime.kaon_chiral_ib: regime
     "Adopt the published chiral and resummed electromagnetic central corrections for the inner-bremsstrahlung width"
 
-assumption regime.na62_rk_signal: RegimeApproximation
+assumption regime.na62_rk_signal: regime
     "NA62 inner-bremsstrahlung signal and structure-dependent radiative background treatment apply"
 
-assumption stat.na62_rk_combination: StatisticalModel
+assumption stat.na62_rk_combination: statistical
     "Gaussian approximation to the total uncertainty of the NA62 40-subsample combination"
 
 -- PDG 2024, Review of the charged kaon mass, Eq. (1). Fixed mass inputs in the benchmark.

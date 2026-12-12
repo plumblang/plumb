@@ -5,14 +5,14 @@
 -- Source PDF SHA-256 aaab4154be3ca1aa5ba5fc2594edfacb564d48b0e465553f06413a30f4fcdb15.
 import std.astronomy.supernovae.shoes_2022
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.edd_rizzi
       "Anand et al. EDD ACS F814W tip, dereddened F606W-F814W color and NGC 4258 maser calibration"
   calibration.anand_pantheon "Anand et al. Table 2 Pantheon standardized B magnitudes"
   calibration.anand_csp "Anand et al. Table 2 CSP standardized B magnitudes"
 }
 
-assumption stat.anand_host_block: StatisticalModel
+assumption stat.anand_host_block: statistical
     "Sensitivity model with independent SN residuals, independent tip, color and extinction errors within each host, and one shared NGC 4258 calibration"
 
 -- Equations 2 and 4: both moduli use the same Rizzi color calibration.
@@ -172,7 +172,7 @@ inference anand_n5643_modulus: astro.n5643_modulus = 30.42 +- 0.07 mag {
 -- The §5 CSP linkage marginal holds the common NGC 4258 scale fixed. Table 3
 -- lists the tip and maser uncertainties separately. The inferred centre uses
 -- all 16 SNe, eight of which also occur in the R22 calibrator sample.
-assumption calibration.edd_fixed_anchor: CalibrationAndInstrument
+assumption calibration.edd_fixed_anchor: calibration
     "Condition on the adopted NGC 4258 tip and geometric distance for the SN-TRGB linkage"
 
 role astro.anand_csp_mean_absolute: mag

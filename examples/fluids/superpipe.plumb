@@ -53,7 +53,7 @@ compare princeton_likelihood_without_covariance: superpipe_princeton_friction ~ 
   by consistency_graph
 
 -- A calibration prediction made from the same published rows cannot independently test them.
-prediction princeton_reused_calibration: Vector[superpipe_princeton_axes, Dimensionless] {
+benchmark princeton_reused_calibration: Vector[superpipe_princeton_axes, Dimensionless] {
   value superpipe_princeton_table["darcy"]
   derived from superpipe_princeton_friction
 }

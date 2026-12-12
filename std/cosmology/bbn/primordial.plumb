@@ -12,7 +12,7 @@ roles bbn {
       "Comoving drag horizon relative to the Delta N_eff = 0 reference at fixed Planck drag inputs."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   -- Map the late-time excess to before e+e- annihilation. Neglect time-varying heating
   -- and electron-neutrino spectral distortions.
   regime.bbn_equivalent_radiation "Constant equivalent radiation at weak freezeout"
@@ -24,14 +24,14 @@ assumptions RegimeApproximation {
       "Treat all neutrinos as relativistic through drag and vary their radiation density at fixed baryon and cold-dark-matter densities, photon temperature, h and drag scale factor."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- Uses the Aver et al. H II-region emissivity analysis.
   calibration.primordial_helium_fit "Nebular helium extrapolation to zero metallicity"
   -- Cooke et al. fit seven damped Lyman-alpha systems.
   calibration.primordial_deuterium_fit "Metal-poor absorber deuterium profiles"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.abundance_marginal "Gaussian primordial abundance uncertainty"
 }
 

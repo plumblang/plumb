@@ -7,18 +7,18 @@ import std.gravity.screened_fifth_force (
     regime.lee_unscreened_yukawa
 )
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.static_spherical_vacuum "Static, spherically symmetric vacuum exterior of a mass M > 0."
   regime.static_observer "Proper acceleration of a hovering observer"
   regime.point_force_holding "Ideal static holding acceleration equals the point-force magnitude."
   regime.ppn_expandable
 }
 
-assumption ontology.universal_metric_coupling: PhysicalOntology
+assumption ontology.universal_metric_coupling: ontology
 
-assumption calibration.cassini_doppler: CalibrationAndInstrument
+assumption calibration.cassini_doppler: calibration
 
-assumption stat.gaussian_ppn: StatisticalModel
+assumption stat.gaussian_ppn: statistical
 
 -- The fractional excess (1 - x)^(-1/2) - 1 is increasing, so its maximum on (0, delta] is attained at x = delta < 1.
 condition static_support_recovery(T: Theory, delta) =

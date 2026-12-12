@@ -3,13 +3,13 @@
 role water.saturated_liquid_enthalpy_rise_25_to_30: J/kg
     "Specific enthalpy rise of saturated liquid water from 25 to 30 °C on the experiment's International Temperature Scale."
 
-assumption calibration.osborne_1939_calorimeter: CalibrationAndInstrument
+assumption calibration.osborne_1939_calorimeter: calibration
     "Use the authors' thermometer scale, calibrated masses and energy corrections, and their adopted international-to-absolute joule conversion. The reconstruction retains their printed central values."
 
-assumption regime.osborne_1939_water_saturation: RegimeApproximation
+assumption regime.osborne_1939_water_saturation: regime
     "Air-free liquid water along its liquid-vapor saturation curve. The 25 to 30 °C reduction uses the authors' saturated liquid volumes and vapor-pressure derivatives."
 
-assumption regime.osborne_1939_water_atmospheric: RegimeApproximation
+assumption regime.osborne_1939_water_atmospheric: regime
     "The paper's pressure reduction to 101325 Pa and finite-interval reduction to the 27.5 °C midpoint apply."
 
 -- Tables 3 (p. 231) and 4 (p. 235), 20 large- and 11 small-charge runs in printed date order.

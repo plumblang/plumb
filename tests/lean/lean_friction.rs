@@ -350,7 +350,7 @@ fn a_lean_proof_discharges_a_premise_stated_in_an_imported_module() {
     }
     fs::write(
         ws.root.join("action.plumb"),
-        "assumption math.unit : MathematicalPremise \"One is one.\"\n  states 1 == 1\n",
+        "assumption math.unit : mathematical \"One is one.\"\n  states 1 == 1\n",
     )
     .unwrap();
     fs::write(ws.root.join("proof.lean"), "by decide +kernel").unwrap();

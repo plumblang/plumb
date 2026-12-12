@@ -6,14 +6,14 @@ roles higgs {
       "Observed CMS diphoton profile likelihood ratio statistic in the effective-coupling plane"
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.higgs_effective_loops_only
       "Only the effective Hgg and diphoton couplings vary. The remaining SM production and partial decay rates are fixed."
   ontology.higgs_no_exotic_width
       "The Higgs total width sums over SM final states with their modified partial widths."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.higgs_narrow_on_shell
       "One narrow spin-zero Higgs resonance with factorizable on-shell production and decay"
   regime.cms_diphoton_template_response
@@ -22,10 +22,10 @@ assumptions RegimeApproximation {
       "Use the rounded SM gluon and diphoton branching fractions in CMS EPJC 79 (2019) 421 Table 6 for the rate illustration."
 }
 
-assumption stat.cms_diphoton_profile_likelihood: StatisticalModel
+assumption stat.cms_diphoton_profile_likelihood: statistical
     "Profile the CMS diphoton likelihood at fixed effective couplings, using the published two-parameter confidence region."
 
-assumption stat.cms_diphoton_tabulated_ordinate: StatisticalModel
+assumption stat.cms_diphoton_tabulated_ordinate: statistical
     "Use each released profile likelihood ordinate at its tabulated precision as a fixed lookup value in the CMS confidence-set test."
 
 -- CMS, Eur. Phys. J. C 79 (2019) 421, doi:10.1140/epjc/s10052-019-6909-y, Eqs. (5)–(6).

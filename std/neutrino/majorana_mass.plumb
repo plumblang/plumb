@@ -25,10 +25,10 @@ roles double_beta {
       "Magnitude of the germanium-76 neutrinoless double-beta decay nuclear matrix element"
 }
 
-assumption ontology.light_majorana_exchange: PhysicalOntology
+assumption ontology.light_majorana_exchange: ontology
     "Three light Majorana eigenstates dominate the neutrinoless double-beta decay amplitude through the standard weak current."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.kamland_zen_0nu_template
       "The hypothesis yields the published xenon-136 ground-state 0νββ signal template."
   regime.gerda_0nu_template
@@ -41,14 +41,14 @@ assumptions RegimeApproximation {
       "Use the Fang et al. QRPA isotope pair with unquenched g_A and Argonne V18 short-range correlations."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.kamland_zen_profile
       "Published frequentist 90% lower half-life limit from the profile-likelihood analysis."
   stat.gerda_profile
       "Published frequentist 90% lower half-life limit from a profile-likelihood test statistic calibrated by Monte Carlo."
 }
 
-assumption math.double_beta_half_life_resolution: MathematicalPremise
+assumption math.double_beta_half_life_resolution: mathematical
     "Allow half the last digit of each printed lower half-life limit and require the prediction to fall strictly outside the corresponding inverse-half-life band."
 
 -- Normalize both sides in units of 10^-26 per Julian year to resolve the

@@ -4,14 +4,14 @@ import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 role age.globular_cluster: Gyr
 
-assumption calibration.cluster_clock: CalibrationAndInstrument
+assumption calibration.cluster_clock: calibration
     "Valcin stellar evolution and CMD ages trace elapsed proper time"
 
 def age_kernel(x, om) = 2 * x^2 / sqrt(om + (1 - om) * x^6)
 
 def flat_age(h: km/s/Mpc, om): Gyr = integral(x in range(0, 1), age_kernel(x, om)) / h
 
-assumption regime.flat_matter_lambda_age: RegimeApproximation
+assumption regime.flat_matter_lambda_age: regime
     "Use the cosmic proper time in a spatially flat matter-plus-Lambda background with radiation neglected."
 
 -- Integrate the same age kernel up to a = 1/(1+z), using the asinh primitive.
@@ -43,7 +43,7 @@ inference valcin_2021_gc_age: age.globular_cluster = 13.32 +- 0.1 Gyr {
   conditioned on stellar_age requires calibration.cluster_clock
 }
 
-assumption stat.valcin_2026_intrinsic_dispersion: StatisticalModel
+assumption stat.valcin_2026_intrinsic_dispersion: statistical
     "The 0.25 Gyr Gaussian width follows Valcin et al. (2026), Eq. (3.3), using the intrinsic dispersion of the oldest age-mixture component as the uncertainty scale."
 
 -- arXiv:2603.04872 v1, Eq. (3.3), old metal-poor component, before formation delay.

@@ -81,7 +81,7 @@ compare superallowed_double_counted: v_ud_superallowed,
 
 -- Seng et al., PRL 121 (2018) 241804, doi:10.1103/PhysRevLett.121.241804.
 -- This is a central-value swap holding the 2020 nuclear corrections fixed.
-assumption regime.seng_2018_inner_correction: RegimeApproximation
+assumption regime.seng_2018_inner_correction: regime
     "Use the dispersive gamma–W box central value Delta_R^V = 0.02467"
 
 claim dispersive_v_ud_shift: 0.000061
@@ -216,7 +216,7 @@ compare nuclear_and_beam_rates: ft_superallowed,
 
 -- Sweep twice the quoted phase-space and outer-QED uncertainties, alongside
 -- the Ft and lambda acceptance windows. Yue's lower acceptance endpoint is 883.1 s.
-assumption regime.neutron_phase_space_sensitivity: RegimeApproximation
+assumption regime.neutron_phase_space_sensitivity: regime
     "Sweep the phase-space and outer-QED inputs independently within twice their quoted uncertainties"
 
 claim neutron_phase_space_sweep_below_beam: forall ft in [3068.54 s, 3075.94 s],

@@ -14,19 +14,19 @@ roles silicon_charge {
       "Mean collected pair count for the full-energy Mn Kβ peak in silicon at 123 K."
 }
 
-assumption regime.si_mn_full_energy: RegimeApproximation
+assumption regime.si_mn_full_energy: regime
     "For selected full-energy peaks the Mn photon energy is deposited in active silicon, and each collected electron represents a generated electron–hole pair. Escape peaks and incomplete charge collection are outside this approximation."
 
-assumption regime.si_mn_common_work_123k: RegimeApproximation
+assumption regime.si_mn_common_work_123k: regime
     "Use one local mean pair-creation work at 123 K between Mn Kα and Kβ. This is a transfer hypothesis between these lines."
 
-assumption calibration.lbl_mn_xray_lines: CalibrationAndInstrument
+assumption calibration.lbl_mn_xray_lines: calibration
     "Use the Mn Kα1 and Kβ1,3 reference energies at the precision adopted in Rodrigues et al. Table II."
 
-assumption calibration.rodrigues_skipper_123k: CalibrationAndInstrument
+assumption calibration.rodrigues_skipper_123k: calibration
     "Rodrigues et al. used resolved integer charge peaks to calibrate the Skipper-CCD at 123 K. Their selected event clusters have a full-energy peak plus fitted low-charge tails."
 
-assumption stat.rodrigues_kbeta_fit: StatisticalModel
+assumption stat.rodrigues_kbeta_fit: statistical
     "Use the published Kβ centroid fit uncertainty as a scalar Gaussian approximation conditional on the Skipper event selection and line-shape model. The multipeak fit ties widths through one common Fano factor."
 
 -- Rodrigues et al., NIM A 1010, 165511 (2021), doi:10.1016/j.nima.2021.165511.
@@ -80,7 +80,7 @@ inference rodrigues_kbeta_peak_123k: silicon_charge.mn_kbeta_pairs_123k {
 -- Kotov, Neal and O'Connor, NIM A 901, 126–132 (2018), doi:10.1016/j.nima.2018.06.022.
 -- OSTI manuscript 1456908, §5.2, https://www.osti.gov/servlets/purl/1456908.
 -- Use the unresolved Kα blend and the CCD250 gain from optical flat fields.
-assumption calibration.kotov_ccd250_185k: CalibrationAndInstrument
+assumption calibration.kotov_ccd250_185k: calibration
     "Use the optically calibrated CCD250 at 185 K and Kotov et al.'s effective energy of the unresolved Mn Kα doublet."
 
 def kotov_mn_ka_energy: eV = 5895 eV
@@ -100,10 +100,10 @@ inference kotov_ka_work_185k: silicon_charge.mn_ka_work_185k {
 
 -- Lowe and Sareen, NIM A 576, 367–370 (2007), doi:10.1016/j.nima.2007.03.020,
 -- Secs. 4–5 and Fig. 4. The quoted fractional coefficient uses percent per K.
-assumption calibration.lowe_sareen_si_diode: CalibrationAndInstrument
+assumption calibration.lowe_sareen_si_diode: calibration
     "Use the Lowe–Sareen 5.9 keV silicon p–i–n diode results, whose absolute uncertainty was dominated by the diode capacitance estimate."
 
-assumption regime.lowe_sareen_si_temperature_transfer: RegimeApproximation
+assumption regime.lowe_sareen_si_temperature_transfer: regime
     "Transfer the Lowe–Sareen linear fractional slope to the silicon CCDs between 80 K and 270 K using the diode’s 155 K normalization. Use the printed error endpoints as sensitivity ranges with unspecified coverage."
 
 def lowe_si_work_155k: eV = 3.73 eV

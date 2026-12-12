@@ -10,16 +10,16 @@ role growth.spt_sz_amplitude
 rule spt_sz_amplitude_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.spt_sz_amplitude
   = sigma8_today * (omega_m / 0.3)^(1 / 5)
 
-assumption regime.spt_sz_halo_abundance: RegimeApproximation
+assumption regime.spt_sz_halo_abundance: regime
     "Flat Lambda-CDM with two massless neutrinos and one of variable mass, the Tinker halo mass function, and SZ and X-ray mass scaling relations with correlated lognormal scatter (Sections 3.1-3.3)."
 
-assumption stat.spt_sz_cosmology_priors: StatisticalModel
+assumption stat.spt_sz_cosmology_priors: statistical
     "Table 2 uniform priors on Omega_m [0.05,0.6], A_s [1e-10,1e-8], h [0.55,0.9], omega_nu [0,0.01], omega_b [0.020,0.024] and n_s [0.94,1.00]. The last two ranges were guided by Planck. The halo mass function requires Omega_m(z) >= 0.15625 over the sample."
 
-assumption calibration.spt_sz_cluster_masses: CalibrationAndInstrument
+assumption calibration.spt_sz_cluster_masses: calibration
     "Magellan/Megacam and HST/ACS shear profiles calibrate masses, with simulation-calibrated lensing bias and scatter. Chandra Y_X enters the joint mass scaling fit (Tables 1-2)."
 
-assumption stat.spt_sz_published_interval: StatisticalModel
+assumption stat.spt_sz_published_interval: statistical
     "Posterior mean and shortest 68% credible interval from the marginalized SPTcl chain."
 
 -- 343 confirmed clusters at z > 0.25 and SZ detection significance > 5. The same

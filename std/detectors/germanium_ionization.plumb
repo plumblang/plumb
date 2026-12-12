@@ -6,10 +6,10 @@ roles ge_ionization {
   lindhard_k "Dimensionless coefficient of the standard Lindhard ionization response in germanium."
 }
 
-assumption calibration.bonhomme_2022_recoil_rows: CalibrationAndInstrument
+assumption calibration.bonhomme_2022_recoil_rows: calibration
     "Use the published germanium coincidence-fit summaries at 88 K, with nominal simulated mean recoil energies and the release's pointwise quenching widths."
 
-assumption regime.ge_lindhard_eq7: RegimeApproximation
+assumption regime.ge_lindhard_eq7: regime
     "Use the single-coefficient Lindhard ionization response of Bonhomme et al. Eq. (7) for germanium."
 
 -- Combined fit to the measured points from 0.60 to 6.32 keVnr. The quoted
@@ -140,7 +140,7 @@ def bonhomme_ge_ionization_scale_bound: eV = 12 eV
 
 -- Kavner and Jovanovic, Phys. Rev. D 110, 083043 (2024), doi:10.1103/PhysRevD.110.083043.
 -- https://www.osti.gov/pages/servlets/purl/2475397 · Sec. VI A, numerical results.
-assumption calibration.kavner_2024_ge_capture: CalibrationAndInstrument
+assumption calibration.kavner_2024_ge_capture: calibration
     "Use the independent 77 K germanium recoil measurement and the adopted nuclear-transition energy for its ionization subtraction. The printed uncertainty includes that energy's contribution."
 
 def kavner_ge_recoil_energy: eV = 254.1 eV

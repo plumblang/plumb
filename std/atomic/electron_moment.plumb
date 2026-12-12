@@ -13,7 +13,7 @@ import std.leptons (common_alpha_lepton_masses)
 role lepton.a_e
     "Free-electron magnetic moment anomaly a_e = g/2 - 1 = nu_a / nu_c, with the electron charge sign factored out."
 
-assumption calibration.fan_cyclotron: CalibrationAndInstrument
+assumption calibration.fan_cyclotron: calibration
     "Use the corrected free cyclotron and anomaly frequencies, cavity-mode shifts and line broadening in Fan et al., Eqs. (3)-(6) and Table I."
 
 -- Fan et al., PRL 130, 071801 (2023), doi:10.1103/PhysRevLett.130.071801.
@@ -24,13 +24,13 @@ measurement fan_2023_electron_anomaly: lepton.a_e = 0.00115965218059 +- 1.3e-13 
   derived from benchmark.fan_2023_cyclotron
 }
 
-assumption regime.wp25_electron_series: RegimeApproximation
+assumption regime.wp25_electron_series: regime
     "On-shell QED through five loops at zero momentum transfer, with fixed mass ratios, higher orders omitted and the WP25 hadronic and weak corrections."
 
-assumption stat.wp25_electron_recoil: StatisticalModel
+assumption stat.wp25_electron_recoil: statistical
     "For each recoil comparison propagate its updated one-standard-deviation inverse-alpha error to first order, independently of the trap measurement and five-loop Monte Carlo error."
 
-assumption regime.wp25_electron_hadronic_box: RegimeApproximation
+assumption regime.wp25_electron_hadronic_box: regime
     "Scan the rounded WP25 aggregate hadronic allowance of plus or minus 0.030e-12 as one common offset. Its dominant scale is half the KNT19 versus KNT19/CMD-3 spread. The interval has no assigned coverage probability."
 
 -- Aliberti et al., Phys. Rep. 1143 (2025), doi:10.1016/j.physrep.2025.08.002, Eqs. (7.1)-(7.7).
@@ -105,7 +105,7 @@ def wp25_rb_expansion_point =
     fixed from wp25_rb_recoil_inverse_alpha
     assuming stat.wp25_electron_recoil
 
-assumption stat.wp25_fixed_rb: StatisticalModel
+assumption stat.wp25_fixed_rb: statistical
     "Condition on the WP25 rubidium inverse-alpha centre in a fixed-parameter sensitivity check. Its recoil uncertainty is excluded from that check."
 
 def wp25_rb_fixed_inverse_alpha =
@@ -113,7 +113,7 @@ def wp25_rb_fixed_inverse_alpha =
     fixed from wp25_rb_recoil_inverse_alpha
     assuming stat.wp25_fixed_rb
 
-prediction electron_wp25_cs: lepton.a_e {
+benchmark electron_wp25_cs: lepton.a_e {
   value electron_wp25_linearized(wp25_cs_recoil_inverse_alpha, wp25_cs_expansion_point)
   shared electron_wp25_five_loop along electron_wp25_x(wp25_cs_expansion_point)^5
   shared electron_wp25_hadronic along 1
@@ -124,7 +124,7 @@ prediction electron_wp25_cs: lepton.a_e {
       regime.wp25_electron_hadronic_box
 }
 
-prediction electron_wp25_rb: lepton.a_e {
+benchmark electron_wp25_rb: lepton.a_e {
   value electron_wp25_linearized(wp25_rb_recoil_inverse_alpha, wp25_rb_expansion_point)
   shared electron_wp25_five_loop along electron_wp25_x(wp25_rb_expansion_point)^5
   shared electron_wp25_hadronic along 1

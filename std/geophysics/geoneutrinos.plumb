@@ -11,7 +11,7 @@ roles geoneutrinos {
   kamland_prompt_bin "Prompt positron energy bin in KamLAND's released Period 3 spectrum."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.chondritic_th_u_ratio
       "Fix the bulk Earth Th/U mass ratio to 3.9 when fitting the combined U and Th event yield. The detector response maps this mass ratio onto the fitted spectra."
   regime.kamland_geoneutrino_fit
@@ -125,7 +125,7 @@ inference borexino_free_ratio_signal: geoneutrinos.gran_sasso_signal {
 }
 
 -- Table XVII gives the combined statistical and systematic 68% interval at fixed Th/U.
-assumption stat.borexino_2020_geoneutrino_interval: StatisticalModel
+assumption stat.borexino_2020_geoneutrino_interval: statistical
     "Use the published marginal interval for the total selected geoneutrino yield at the chondritic ratio."
 
 inference borexino_2020_fixed_ratio_yield: geoneutrinos.gran_sasso_2020_selected_events {

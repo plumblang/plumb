@@ -3,12 +3,12 @@
 import std.gravity.horizon_scale
 
 -- Paper VI Sec. 3 gives an approximate diameter envelope for Kerr across spin and inclination.
-assumption regime.sgra_kerr_shadow_envelope: RegimeApproximation
+assumption regime.sgra_kerr_shadow_envelope: regime
     "Use the EHT Paper VI approximation that the Kerr shadow diameter is up to 7.5% smaller than the Schwarzschild diameter at the same theta_g, including the Schwarzschild limit."
 
 -- These nominal points hold theta_g fixed at the joint orbit summary centres. The observations
 -- used by these predictions are stellar dynamics, independent of the EHT shadow fit.
-prediction sgra_vlti_schwarzschild_reference: sgra.shadow_diameter {
+benchmark sgra_vlti_schwarzschild_reference: sgra.shadow_diameter {
   value schwarzschild_shadow_diameter(sgra_vlti_theta_g_centre)
   assuming ontology.schwarzschild_distant_shadow,
       ontology.sgra_relativistic_stellar_orbits,
@@ -16,7 +16,7 @@ prediction sgra_vlti_schwarzschild_reference: sgra.shadow_diameter {
   derived from gravity_sgra_2022_orbits, sgra_early_keck_s2_spectra
 }
 
-prediction sgra_keck_schwarzschild_reference: sgra.shadow_diameter {
+benchmark sgra_keck_schwarzschild_reference: sgra.shadow_diameter {
   value schwarzschild_shadow_diameter(sgra_keck_theta_g_centre)
   assuming ontology.schwarzschild_distant_shadow,
       ontology.sgra_relativistic_stellar_orbits,

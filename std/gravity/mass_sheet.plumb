@@ -1,6 +1,6 @@
 -- Single-plane galaxy lensing, Schneider & Sluse (2014), A&A 564 A103,
 -- doi:10.1051/0004-6361/201322106, Eqs. (1), (8) and the mass-sheet special case.
-assumption regime.single_plane_macro_lens: RegimeApproximation
+assumption regime.single_plane_macro_lens: regime
     "One smooth thin deflector at one source redshift. The local Jacobian is symmetric; use its principal axes."
 
 -- gamma is the shear amplitude in the principal-axis frame. The determinant retains image parity.

@@ -20,19 +20,19 @@ roles sn {
       "Young minus old standardized magnitude at fixed host mass for a specified progenitor-age split."
 }
 
-assumption calibration.rigault_local_ssfr: CalibrationAndInstrument
+assumption calibration.rigault_local_ssfr: calibration
     "Use the Nearby Supernova Factory SALT2.4 sample and probability of log10(local sSFR / yr^-1) > -10.8 from H-alpha and stellar mass within projected 1 kpc."
 
-assumption stat.rigault_local_step_fit: StatisticalModel
+assumption stat.rigault_local_step_fit: statistical
     "Fit the local sSFR class probability jointly with linear stretch and colour corrections, with no global host-mass term."
 
-assumption stat.rigault_joint_host_fit: StatisticalModel
+assumption stat.rigault_joint_host_fit: statistical
     "Fit both the local sSFR class probability and the probability that log10(global stellar mass / Msun) exceeds 10, along with SALT2.4 corrections as in Rigault §4.3. The two step estimates have shared fit uncertainty."
 
-assumption stat.rigault_step_marginal: StatisticalModel
+assumption stat.rigault_step_marginal: statistical
     "Use the quoted uncertainty for one fitted Table 3 coordinate as a Gaussian marginal."
 
-assumption ontology.local_ssfr_age_response: PhysicalOntology
+assumption ontology.local_ssfr_age_response: ontology
     "At fixed host mass, supply the difference in young-progenitor fraction between the high and low local sSFR classes, and attribute the residual class contrast to the two-age luminosity difference. Dust, selection and other class-dependent residuals must be controlled."
 
 release rigault_nearby_sn_factory:
@@ -67,10 +67,10 @@ inference rigault_joint_mass_step: sn.rigault_mass_step = 0.064 +- 0.029 mag {
 
 -- Vincenzi et al. 2401.02945v2, Table 8, data rows.
 -- These reprocess the same sample as the nominal P21(M*) fit (gamma=0.038 mag).
-assumption stat.des_sn5yr_no_dust_g10: StatisticalModel
+assumption stat.des_sn5yr_no_dust_g10: statistical
     "Use the G10 intrinsic scatter bias-correction simulation, without the host-dependent dust model."
 
-assumption stat.des_sn5yr_bs21_variant: StatisticalModel
+assumption stat.des_sn5yr_bs21_variant: statistical
     "Use the original Brout–Scolnic dust parameters for the bias-correction simulation."
 
 inference des_sn5yr_g10_gamma: sn.des_mass_step = 0.055 +- 0.009 mag {

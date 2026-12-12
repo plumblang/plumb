@@ -42,7 +42,7 @@ compare ong_2006_winding_without_transition_model: ong_2006_calorimetric_period 
   by gaussian_ldlt
 
 -- The effective diameter obtained by assuming h/2e in Fig. 2 reuses the field period.
-prediction ong_2006_period_using_inferred_area: little_parks.calorimetric_period {
+benchmark ong_2006_period_using_inferred_area: little_parks.calorimetric_period {
   value little_parks_field_period(
       paired_electron_fluxoid.winding_flux,
       sqrt(4 * paired_electron_fluxoid.winding_flux / (pi * ong_2006_calorimetric_period))

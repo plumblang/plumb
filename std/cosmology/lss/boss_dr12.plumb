@@ -15,10 +15,10 @@ roles bao {
       "Numeric H r_d/r_d,fid in km/s/Mpc in the BOSS DR12 likelihood."
 }
 
-assumption regime.boss_dr12_reconstruction_and_rsd: RegimeApproximation
+assumption regime.boss_dr12_reconstruction_and_rsd: regime
     "Use the BOSS DR12 fiducial clustering template and velocity response for the joint post-reconstruction BAO and pre-reconstruction full-shape analyses."
 
-assumption stat.boss_dr12_consensus_gaussian: StatisticalModel
+assumption stat.boss_dr12_consensus_gaussian: statistical
     "Use the released joint Gaussian consensus covariance, including the statistical and modeling systematic variance specified in Alam et al. Sections 7.4 and 8."
 
 def boss_dr12_rd_fid = 147.78 Mpc

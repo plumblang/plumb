@@ -1,7 +1,7 @@
 -- expect: P0301 0.012 s
 import std.astronomy.photometry
 
-assumption stat.gaussian_magnitudes : StatisticalModel
+assumption stat.gaussian_magnitudes : statistical
 
 artifact sn_axes  : Axes  from "data/sn.axes.json"
 artifact sn_table : Table from "data/sn.table.json" axes sn_axes

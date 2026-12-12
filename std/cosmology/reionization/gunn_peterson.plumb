@@ -2,10 +2,10 @@ import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_
 
 -- Bosman et al., MNRAS 514, 55 (2022), arXiv:2108.03699, Table 4.
 -- Ascending redshift, bin centers 5.0 through 6.0, width 0.1 in z.
-assumption calibration.xqr30_lya_continuum: CalibrationAndInstrument
+assumption calibration.xqr30_lya_continuum: calibration
     "Compare to the pixel-weighting convention of the retained XQR-30 and archival Lyα sightlines, with the log-PCA continuum reconstruction and published masking."
 
-assumption stat.xqr30_flux_bootstrap: StatisticalModel
+assumption stat.xqr30_flux_bootstrap: statistical
     "Use the per-bin 16th and 84th bootstrap percentiles. Neighboring bins share sightlines and have cross-redshift dependence."
 
 role reion.neutral_hydrogen_fraction
@@ -197,13 +197,13 @@ table gaikwad_2020_spike_rate_trials(gamma_hi_per_second)
   | trial_1 => 0.500e-12
   | trial_2 => 0.750e-12
 
-assumption calibration.gaikwad_2020_spike_continuum: CalibrationAndInstrument
+assumption calibration.gaikwad_2020_spike_continuum: calibration
     "Use the five quasar sightlines, continuum placement, resolution and noise selection of the transmission-spike analysis."
 
-assumption regime.gaikwad_2020_spike_ionization: RegimeApproximation
+assumption regime.gaikwad_2020_spike_ionization: regime
     "Use its optically thin flat ΛCDM cold-dark-matter hydrodynamical thermal models with the H I photoionization rate rescaled to match the observed mean flux and with the paper's pressure-smoothing treatment."
 
-assumption stat.gaikwad_2020_spike_width: StatisticalModel
+assumption stat.gaikwad_2020_spike_width: statistical
     "Use each quoted one-sigma Table 3 width as a marginal interval, including the published continuum, mean-flux and Jeans-smoothing contributions."
 
 role igm.spike_temperature_z54: K

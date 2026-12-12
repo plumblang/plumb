@@ -1,7 +1,7 @@
 -- Compare six finite-current bridge readings with the ideal 6:1 fractional-to-integer Hall ratio.
 import std.condensed.hall_fractional
 
-assumption regime.ahlers_no_finite_current_shift: RegimeApproximation
+assumption regime.ahlers_no_finite_current_shift: regime
     "Apply the dissipationless plateau prediction to the bridge reading at the stated finite current."
 
 theory current_independent_hall_plateaus extends dissipationless_hall_plateaus {

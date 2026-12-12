@@ -26,7 +26,7 @@ claim full_compression_series_within_one_percent: boyle_exceedances(0.01) == 0
 -- A calorically perfect diatomic gas compressed reversibly and adiabatically has
 -- P/P_initial = (L_initial/L)^(7/5). Raise positive ratios to the fifth power
 -- to compare all settings exactly using the same 2% relative pressure budget.
-assumption regime.boyle_adiabatic_control: RegimeApproximation
+assumption regime.boyle_adiabatic_control: regime
     "Counterfactual insulated reversible compression with gamma = 7/5 in a uniform bore."
 
 claim adiabatic_pressure_tracks_measured_heads: forall r in boyle_compression,

@@ -23,7 +23,7 @@ roles cmb {
   act_dr6_calibration "ACT DR6 CMB-only overall temperature calibration A_act"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.lensed_primary_cmb_spectra
       "Supply lensed TT, TE and EE D_ell at every multipole from 576 to 6325 from a specified recombination, radiative-transfer and lensing model with a specified primordial spectrum. A compressed acoustic angle or density vector supplies no bandpowers."
   -- §VI.1.1: radio sources, clustered and Poisson CIB, tSZ, kSZ, tSZ x CIB and Galactic dust.
@@ -31,16 +31,16 @@ assumptions RegimeApproximation {
       "The multi-frequency DR6 foreground model describes the non-CMB power, so the released CMB-only bandpowers carry no foreground contribution from the candidate's physics."
 }
 
-assumption calibration.act_dr6_lite_response: CalibrationAndInstrument
+assumption calibration.act_dr6_lite_response: calibration
     "Average the predicted D_ell over each band's released window, then divide TT by A_act^2, TE by A_act^2 P_act and EE by A_act^2 P_act^2, with A_act in [0.5, 1.5] and P_act in [0.9, 1.1]."
 
-assumption stat.act_dr6_lite_marginal: StatisticalModel
+assumption stat.act_dr6_lite_marginal: statistical
     "Use the released Gaussian CMB-only covariance, which marginalizes the foreground model and the relative per-array calibrations and passbands, conditional on the supplied A_act and P_act."
 
-assumption stat.act_dr6_external_calibration: StatisticalModel
+assumption stat.act_dr6_external_calibration: statistical
     "Use the Gaussian overall calibration prior of the ACT-alone fit at the same supplied A_act."
 
-assumption stat.act_dr6_calibration_factorized: StatisticalModel
+assumption stat.act_dr6_calibration_factorized: statistical
     "The released CMB-only covariance is conditional on A_act, and the DR6-ACT-lite likelihood multiplies in the calibration prior as an independent Gaussian factor. Both rest on Planck HFI temperature maps, so the prior has zero covariance with the bandpowers only through this factorization."
 
 -- §V.3 refines each array-band calibration against Planck temperature maps.

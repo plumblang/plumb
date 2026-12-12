@@ -51,13 +51,13 @@ def des_tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, log
     tripp_modulus(m_b, M_B, x1, colour, alpha, beta, des_host_offset(log_stellar_mass, gamma))
         - mu_bias
 
-assumption calibration.des_sn5yr_bbc: CalibrationAndInstrument
+assumption calibration.des_sn5yr_bbc: calibration
     "Use the DES-SN5YR plus low-z SALT3 and BBC reduction, including sample selection, classification weights and simulated distance-bias corrections."
 
-assumption stat.des_sn5yr_p21: StatisticalModel
+assumption stat.des_sn5yr_p21: statistical
     "Use the nominal host-mass-dependent P21 dust and colour simulations, with a fitted residual host-mass step at 10^10 solar masses."
 
-assumption stat.des_sn5yr_nuisance_marginal: StatisticalModel
+assumption stat.des_sn5yr_nuisance_marginal: statistical
     "Approximate one quoted BBC nuisance fit coordinate by a Gaussian with its tabulated error."
 
 release des_sn5yr_light_curves:
@@ -110,13 +110,13 @@ def split_colour(intrinsic_colour, dust_reddening): Dimensionless =
 def split_colour_dimming(intrinsic_colour, dust_reddening, intrinsic_beta: mag, rv): mag =
     intrinsic_beta * intrinsic_colour + (rv + 1) * 1 mag * dust_reddening
 
-assumption calibration.bs21_salt2_simulations: CalibrationAndInstrument
+assumption calibration.bs21_salt2_simulations: calibration
     "Use the Brout–Scolnic SALT2 sample and survey selection simulations."
 
-assumption stat.bs21_mass_split_dust: StatisticalModel
+assumption stat.bs21_mass_split_dust: statistical
     "Use the Brout–Scolnic latent intrinsic-colour and nonnegative dust-reddening model with a host-mass split in the dust R_V distribution."
 
-assumption stat.bs21_rv_marginal: StatisticalModel
+assumption stat.bs21_rv_marginal: statistical
     "Approximate one Table 1 fitted population-mean R_V by a Gaussian with the quoted uncertainty on the mean."
 
 release bs21_light_curves:

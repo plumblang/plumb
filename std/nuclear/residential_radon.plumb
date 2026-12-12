@@ -7,13 +7,13 @@ roles radon {
       "Share of Canada's population living in homes estimated above 200 Bq/m³ in the 2012 survey."
 }
 
-assumption calibration.health_canada_track_detectors: CalibrationAndInstrument
+assumption calibration.health_canada_track_detectors: calibration
     "Valid 2009–2011 residential alpha-track detector results from the two fall/winter testing seasons."
 
-assumption stat.radon_home_selection: StatisticalModel
+assumption stat.radon_home_selection: statistical
     "Use the survey's eligible owner-occupied dwellings with a valid returned detector to represent their region, subject to nonresponse and heating-season sampling."
 
-assumption stat.health_region_census_weights: StatisticalModel
+assumption stat.health_region_census_weights: statistical
     "The 2012 estimate weights each health region by its 2006 Census population."
 
 -- All Table 5 rows in release order. Labels use the published health-region codes,

@@ -7,10 +7,10 @@
 -- e_ref is in TeV. e2dnde and its 68% statistical error are in TeV cm^-2 s^-1.
 -- E^2 dN/dE is the spectral energy flux at each observer-frame reference energy.
 -- All 14 rows have is_ul=False, encoded as 0. Only the estimate columns and flag are used.
-assumption calibration.hess_crab_ct5_mono: CalibrationAndInstrument
+assumption calibration.hess_crab_ct5_mono: calibration
     "Use the released CT5 mono flux points at the nominal energy calibration. Their extraction uses the instrument response, fitted background, Gaussian spatial template and binwise normalizations of a fitted log-parabola."
 
-assumption stat.hess_crab_ct5_point_box: StatisticalModel
+assumption stat.hess_crab_ct5_point_box: statistical
     "At fixed response and extraction, vary each flux point within the stated multiple of its reported statistical error. The sensitivity box admits arbitrary cross-bin correlations."
 
 table hess_crab_ct5_points(e_ref, e2dnde, e2dnde_err, is_ul)

@@ -1,7 +1,7 @@
 -- Test whether the electron-mass shift at recombination persists to the methanol absorber.
 import std.atomic.mu_variation
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.cand.fixed_hadronic_scale
       "The proton mass and hadronic reference scale stay fixed, as does the fine-structure constant."
   ontology.cand.shift_through_absorber

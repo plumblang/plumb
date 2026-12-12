@@ -2,7 +2,7 @@
 -- Using Gamma Spectrometric Analysis,” J. Phys.: Conf. Ser. 860 (2017) 012016, §3.1, Table 1.
 -- https://doi.org/10.1088/1742-6596/860/1/012016 · Numerical extract, CC BY 3.0.
 -- TINT HPGe detector, full-energy peak centroids in integer analyzer channels and reference energies converted from keV to MeV.
-assumption calibration.tint_hpge_2017: CalibrationAndInstrument
+assumption calibration.tint_hpge_2017: calibration
     "Use the TINT HPGe detector's Table 1 channel assignments and reference energies at published precision."
 
 -- Use the lowest, middle and highest lines by energy as interpolation anchors.

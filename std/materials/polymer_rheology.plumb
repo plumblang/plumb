@@ -3,10 +3,10 @@
 role rheology.steady_shear_viscosity: Pa*s
     "Steady shear stress divided by shear rate, at the stated material temperature and shear rate."
 
-assumption calibration.nist_srm2490_steady_shear: CalibrationAndInstrument
+assumption calibration.nist_srm2490_steady_shear: calibration
     "NIST's calibrated ARES rheometer and cone-and-plate protocol for polyisobutylene in pristane at 298.15 K."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.nist_srm2490_marginal_coverage
       "Screen each certified value against its reported expanded uncertainty U = 2 u_c, approximately 95% marginal coverage. This supplies neither simultaneous coverage nor deterministic bounds."
   stat.nist_srm2490_marginal_gaussian

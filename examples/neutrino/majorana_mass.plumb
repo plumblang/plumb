@@ -19,7 +19,7 @@ import std.particle.beta_endpoint (
 -- NuFIT 6.0 fixes the trial spectrum. Its KamLAND reactor data (Ref. [72],
 -- arXiv:1303.4667, Secs. IV–V) include inverse beta decay events outside the
 -- inner balloon during some of the same live time as KamLAND-Zen 400.
-assumption stat.nufit6_inverted_point: StatisticalModel
+assumption stat.nufit6_inverted_point: statistical
     "Keep the NuFIT 6.0 IC24 with SK-atm inverted-ordering splittings and electron-flavor mixing angles fixed at the best-fit values in Table 1."
 
 def fixed_d21 =

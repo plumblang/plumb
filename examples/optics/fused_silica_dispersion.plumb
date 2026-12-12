@@ -13,7 +13,7 @@ claim malitson_table_rounding: abs(fused_silica_phase_index_air(546.074 nm) - 1.
 -- authors from 25 °C to 20 °C. NASA identifies the report as a U.S. government work.
 -- The 3e-5 screening tolerance sums the reported 1e-5 instrument accuracy scale
 -- and 2e-5 specimen variation scale. It carries no confidence level or independence claim.
-assumption calibration.charms_2004_fused_silica: CalibrationAndInstrument
+assumption calibration.charms_2004_fused_silica: calibration
     "NASA CHARMS first-light prism indices in air corrected to 20 °C, NTRS 20040171401 Table 4."
 
 table charms_phase_indices(wavelength_nm, phase_index)
@@ -44,7 +44,7 @@ claim charms_measured_phase_indices: sum(
 -- Marker positions read at 10 nm spacing from the figure, with an envelope of 0.001 in index
 -- for digitization and room-temperature comparison. The dots overlap the model curve at
 -- this precision. The authors' more precise residual cannot be recovered from the plot.
-assumption calibration.bor_1990_michelson: CalibrationAndInstrument
+assumption calibration.bor_1990_michelson: calibration
     "Bor et al. absolute group index inferred from a room-temperature fringe-envelope displacement and sample thickness."
 
 table bor_group_indices(wavelength_nm, group_index)

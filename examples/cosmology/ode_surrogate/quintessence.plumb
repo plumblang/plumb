@@ -84,7 +84,7 @@ def quintessence_v(n, lam) =
             )
     )
 
-assumption numeric.quintessence_surrogate: NumericalApproximation
+assumption numeric.quintessence_surrogate: numerical
     "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
   states forall lam in [lambda_lo, lambda_hi],
       ode n in [n_start, n_end] {
@@ -113,7 +113,7 @@ claim present_equation_of_state: forall lam in [lambda_lo, lambda_hi],
 
 convention omega_phi_error: Dimensionless = 0.00005
 
-assumption numeric.quintessence_omega_phi: NumericalApproximation
+assumption numeric.quintessence_omega_phi: numerical
     "Omega_phi today moves by at most omega_phi_error when the state moves within the certified error of the surrogate."
   states forall lam in [lambda_lo, lambda_hi],
       forall dx in [-surrogate_error, surrogate_error],
@@ -129,11 +129,11 @@ claim omega_phi_propagation discharges numeric.quintessence_omega_phi
 bounded quintessence_surrogate_omega: abs(delta)
     <= omega_phi_error assuming numeric.quintessence_surrogate, numeric.quintessence_omega_phi
 
-assumption stat.quintessence_mock_reading: StatisticalModel
+assumption stat.quintessence_mock_reading: statistical
     "Synthetic Gaussian reading made for this example. It is not a survey measurement."
 
 -- A synthetic dark-energy fraction for this example (not a survey measurement).
-prediction quintessence_mock_fraction: quintessence.dark_energy_fraction {
+benchmark quintessence_mock_fraction: quintessence.dark_energy_fraction {
   value 0.65
   noise gaussian(sigma = 0.01) assuming stat.quintessence_mock_reading
   derived from benchmark.synthetic_quintessence_fraction

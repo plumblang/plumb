@@ -6,10 +6,10 @@ import std.neutrino.mass_ordering (
     regime.neutrino_normal_spectrum
 )
 
-assumption regime.juno_reactor_fit: RegimeApproximation
+assumption regime.juno_reactor_fit: regime
     "Standard three-flavor propagation at constant crust density with JUNO's reactor flux, detector response and backgrounds. Use Daya Bay's reference spectrum and external constraints on sin²(theta13) and delta m31 squared."
 
-assumption stat.juno_profile_interval: StatisticalModel
+assumption stat.juno_profile_interval: statistical
     "Nominal one-sigma confidence interval from the one-dimensional Combined Neyman-Pearson chi-squared profile over sin²(theta12) and nuisance parameters. Test membership at the precision of the printed errors."
 
 -- Daya Bay constrains the reactor shape (Refs. 55, 56, 88), the atmospheric

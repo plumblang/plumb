@@ -14,7 +14,7 @@ import std.cosmology.recombination (ontology.cold_dark_matter)
 role growth.f_sigma8(z: cosmo.redshift)
     "Logarithmic growth rate d ln D / d ln a times the linear matter fluctuation amplitude sigma_8 in spheres of radius 8 h^-1 Mpc."
 
-assumption regime.eboss_gr_reconstruction: RegimeApproximation
+assumption regime.eboss_gr_reconstruction: regime
     "The DR16 LRG consensus uses a fiducial flat LCDM full-shape template and a GR-based BAO reconstruction."
 
 artifact eboss_lrg_dr16_axes: Axes
@@ -45,10 +45,10 @@ inference eboss_lrg_dr16_bao_rsd: Vector[eboss_lrg_dr16_axes, Dimensionless] {
       regime.eboss_gr_reconstruction
 }
 
-assumption regime.velocity_index: RegimeApproximation
+assumption regime.velocity_index: regime
     "Scale-independent linear growing mode and standard velocity-density continuity"
 
-assumption regime.shapefit_response: RegimeApproximation
+assumption regime.shapefit_response: regime
     "T0 reference-shape screen: fiducial sound rescaling, cold+baryon normalisation and zero shape correction in DESI Eq. 4.10"
 
 def gamma_gr_limit = 6 / 11

@@ -4,10 +4,10 @@ import std.gravity.llr
 role cosmo.g_log_scale_slope
     "Present logarithmic slope d ln G_cos / d ln a of the cosmological gravitational coupling."
 
-assumption ontology.lunar_g_tracks_background: PhysicalOntology
+assumption ontology.lunar_g_tracks_background: ontology
     "The gravitational coupling in Earth-Moon-Sun dynamics has the same fractional time dependence as the homogeneous cosmological coupling, with no environmental screening and fixed mass and atomic time standards."
 
-assumption regime.secular_g_over_lunar_record: RegimeApproximation
+assumption regime.secular_g_over_lunar_record: regime
     "The present slope represents the fractional drift across the 1970–2020 ranging record to the precision of the linear fit."
 
 -- The chain rule gives d ln G_cos / dt = (d ln G_cos / d ln a) H0 at a = 1.

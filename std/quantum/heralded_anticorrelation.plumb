@@ -1,16 +1,16 @@
 -- Herald-conditioned click statistics for two outputs of a beam splitter.
 import std.core
 
-assumption ontology.heralded_classical_intensity: PhysicalOntology
+assumption ontology.heralded_classical_intensity: ontology
     "In the heralded ensemble the input field has a nonnegative random gate intensity."
 
-assumption calibration.heralded_splitter_response: CalibrationAndInstrument
+assumption calibration.heralded_splitter_response: calibration
     "One splitter input is illuminated. Conditional on its gate intensity, the detector clicks are independent and each click probability is a fixed nondecreasing function of that same intensity."
 
-assumption stat.heralded_binary_gates: StatisticalModel
+assumption stat.heralded_binary_gates: statistical
     "Conditional on the recorded herald count in the fixed observation period, the gates give independent, identically distributed binary click pairs."
 
-assumptions MathematicalPremise {
+assumptions mathematical {
   math.heralded_monotone_covariance
       "Two nondecreasing responses to one random variable have nonnegative covariance."
   math.heralded_fixed_margin_tail

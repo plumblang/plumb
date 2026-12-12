@@ -47,12 +47,12 @@ mod tests {
     }
 
     const AFFINE: &str = r#"
-assumption a.x : CalibrationAndInstrument
-assumption a.y : CalibrationAndInstrument
-assumption a.sum : StatisticalModel
-assumption a.unrelated : CalibrationAndInstrument
-assumption t.linearity : MathematicalPremise
-assumption stat.judgment : StatisticalModel
+assumption a.x : calibration
+assumption a.y : calibration
+assumption a.sum : statistical
+assumption a.unrelated : calibration
+assumption t.linearity : mathematical
+assumption stat.judgment : statistical
 
 role x : Dimensionless
 measurement obs_x : x as Dimensionless {
@@ -1085,11 +1085,21 @@ compare agreement : obs ~ model accept chi2 <= 1 by consistency_graph
 
     #[test]
     fn conditioning_refusals_preserve_the_resolved_cross_field_chain() {
-        let source = SINGLE.replace("role demo", "assumption regime.cal : RegimeApproximation\nrole local.x : Dimensionless\nrole demo")
+        let source = SINGLE
+            .replace(
+                "role demo",
+                "assumption regime.cal : regime\nrole local.x : Dimensionless\nrole demo",
+            )
             .replace("measurement obs", "inference obs")
-            .replace("  value 3", "  value 3\n  conditioned on fid requires regime.cal")
+            .replace(
+                "  value 3",
+                "  value 3\n  conditioned on fid requires regime.cal",
+            )
             .replace("predict demo", "predict local.x")
-            .replace("compare agreement : obs ~ model.demo", "rule relay : (local.x) -> demo\n  = x\ncompare agreement : obs ~ model");
+            .replace(
+                "compare agreement : obs ~ model.demo",
+                "rule relay : (local.x) -> demo\n  = x\ncompare agreement : obs ~ model",
+            );
         for method in ["gaussian_ldlt", "consistency_graph"] {
             let blocked = run(&source.replace("consistency_graph", method));
             assert!(matches!(blocked.disposition, Disposition::Blocked {
@@ -1102,8 +1112,8 @@ compare agreement : obs ~ model accept chi2 <= 1 by consistency_graph
     #[test]
     fn a_reduction_cannot_grant_its_own_or_an_upstream_requirement() {
         let source = r#"
-assumption regime.local : RegimeApproximation
-assumption regime.other : RegimeApproximation
+assumption regime.local : regime
+assumption regime.other : regime
 role x : Dimensionless
 role y : Dimensionless
 role z : Dimensionless
@@ -1846,7 +1856,7 @@ compare agreement : first, second ~ model
                 SINGLE
                     .replace(
                         "measurement obs",
-                        "assumption o.model : PhysicalOntology\ninference obs",
+                        "assumption o.model : ontology\ninference obs",
                     )
                     .replace(
                         "  noise gaussian(sigma = 1)",

@@ -4,10 +4,10 @@
 import std.cosmology.flrw (cosmo.posterior_lineage)
 import std.cosmology.lss.growth (growth.f_sigma8, regime.velocity_index)
 
-assumption calibration.said_2020_field_and_distances: CalibrationAndInstrument
+assumption calibration.said_2020_field_and_distances: calibration
     "Use the fitted 6dFGSv J-band and SDSS r-band Fundamental Planes, luminosity-dependent bias corrections, 2M++ density and velocity fields and galaxy-fluctuation normalization, and the authors' selection and Malmquist-bias model."
 
-assumption stat.said_2020_local_growth_gaussian: StatisticalModel
+assumption stat.said_2020_local_growth_gaussian: statistical
     "Approximate the joint 6dFGSv and SDSS f sigma_8 summary as Gaussian with its published spread after the 2M++ amplitude conversion. The summary does not specify a covariance with separately fitted bulk-flow or density observables."
 
 -- Carrick et al. 2M++ supplies both predicted velocities and the galaxy density normalization.

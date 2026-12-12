@@ -16,26 +16,26 @@ roles galaxy {
       "Log10 of Driver Table 5 surviving stellar mass density at h70 = 1, in solar masses per comoving cubic megaparsec."
 }
 
-assumption calibration.sfh_uv_ir: CalibrationAndInstrument
+assumption calibration.sfh_uv_ir: calibration
     "Use the Madau–Dickinson Salpeter 0.1–100 solar mass continuous-SFR calibration (FUV 1.15e-28 per erg/s/Hz at 1500 Å and IR 4.5e-44 per erg/s), with survey-specific dust corrections from UV slopes, SED modelling or IR/FUV ratios. The Madau–Fragos update includes newer high-redshift UV reductions."
 
-assumption regime.sfh_uv_completeness: RegimeApproximation
+assumption regime.sfh_uv_completeness: regime
     "Use the published UV/IR luminosity-function completeness and faint-end integrations. Madau–Dickinson use a 0.03 L-star threshold. Madau–Fragos distinguish the fiducial fit from a separate high-SFR extrapolation for UV sources between -17 and -15 mag."
 
-assumption ontology.sfh_salpeter: PhysicalOntology "Use the Salpeter IMF for initially formed mass."
+assumption ontology.sfh_salpeter: ontology "Use the Salpeter IMF for initially formed mass."
 
-assumption ontology.sfh_kroupa: PhysicalOntology
+assumption ontology.sfh_kroupa: ontology
     "Use the Kroupa IMF for initially formed mass. Madau–Fragos applied a factor of 0.66 to their fitted Salpeter normalization."
 
-assumption ontology.sfh_chabrier: PhysicalOntology "Use the Chabrier IMF for initially formed mass."
+assumption ontology.sfh_chabrier: ontology "Use the Chabrier IMF for initially formed mass."
 
-assumption regime.sfh_imf_conversion: RegimeApproximation
+assumption regime.sfh_imf_conversion: regime
     "Use the constant SFR conversion in Madau–Dickinson §3.1 for a matched luminosity calibration. Their Chabrier-to-Salpeter ratio is 0.63 and their Kroupa-to-Salpeter ratio is 0.67. These SFR ratios do not convert surviving stellar masses or reconcile differences in the two redshift fits."
 
 def madau_dickinson_sfr(z): Msun/yr/Mpc^3 =
     0.015 Msun/yr/Mpc^3 * (1 + z)^2.7 / (1 + ((1 + z) / 2.9)^5.6)
 
-prediction madau_dickinson_z2: galaxy.salpeter_sfr_density_z2 {
+benchmark madau_dickinson_z2: galaxy.salpeter_sfr_density_z2 {
   value madau_dickinson_sfr(2)
   derived from benchmark.madau_dickinson_2014_sfh
   conditioned on madau_dickinson_sfh requires ontology.sfh_salpeter,
@@ -43,7 +43,7 @@ prediction madau_dickinson_z2: galaxy.salpeter_sfr_density_z2 {
       regime.sfh_uv_completeness
 }
 
-prediction madau_fragos_z2: galaxy.kroupa_sfr_density_z2 {
+benchmark madau_fragos_z2: galaxy.kroupa_sfr_density_z2 {
   value madau_fragos_sfr(2)
   derived from benchmark.madau_dickinson_2014_sfh, benchmark.madau_fragos_2017_sfh
   conditioned on madau_fragos_sfh requires ontology.sfh_kroupa,
@@ -69,16 +69,16 @@ rule kroupa_sfr_from_salpeter: (galaxy.salpeter_sfr_density_z2) -> galaxy.kroupa
 release driver_2018_galaxies:
     "Driver et al. Tables 4–5, joint GAMA, G10-COSMOS and 3D-HST MAGPHYS reduction."
 
-assumption ontology.driver_sfh_volume: PhysicalOntology
+assumption ontology.driver_sfh_volume: ontology
     "Use the Driver et al. flat reference cosmology with H0 = 70 km/s/Mpc and Omega_m = 0.3."
 
-assumption calibration.driver_sfh_sed: CalibrationAndInstrument
+assumption calibration.driver_sfh_sed: calibration
     "Use energy-balance MAGPHYS UV-to-far-IR SED models, Chabrier IMF, dust attenuation and survey-specific redshifts, flux limits, volumes and AGN selections."
 
-assumption regime.driver_sfh_completeness: RegimeApproximation
+assumption regime.driver_sfh_completeness: regime
     "Use the Eddington-corrected, spline-integrated estimates with the survey-specific SFR and mass completeness limits in Table 3. Compare to a shell average of the matching population and keep the AGN classification choice explicit."
 
-assumption stat.driver_sfh_marginal: StatisticalModel
+assumption stat.driver_sfh_marginal: statistical
     "At fixed AGN classification use the published Poisson/measurement and cosmic-variance excursions as marginal 16th–84th percentile scales. Their sum is a conservative envelope with nominal minimum coverage 36% if both component intervals have 68% coverage and their shifts add; cross-bin or cross-table covariance is unavailable."
 
 artifact driver_sfr_axes: Axes

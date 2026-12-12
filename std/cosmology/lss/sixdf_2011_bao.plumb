@@ -6,13 +6,13 @@ import std.cosmology.recombination (ontology.cold_dark_matter)
 role bao.sixdf_drag_over_volume
     "Comoving Eisenstein-Hu drag sound horizon divided by the isotropic volume distance at z_eff = 0.106."
 
-assumption regime.sixdf_correlation_template: RegimeApproximation
+assumption regime.sixdf_correlation_template: regime
     "The isotropically dilated 6dFGS correlation-function template applies near its fiducial cosmology. The fit varies matter density, dilation, bias and damping with fixed omega_b = 0.02227, n_s = 0.966 and tau = 0.085."
 
-assumption calibration.sixdf_drag_convention: CalibrationAndInstrument
+assumption calibration.sixdf_drag_convention: calibration
     "The fiducial Eisenstein-Hu to numerical drag-ruler ratio used by the 6dFGS compressed likelihood applies to this model."
 
-assumption stat.sixdf_local_gaussian: StatisticalModel
+assumption stat.sixdf_local_gaussian: statistical
     "Approximate the marginal ratio likelihood near its peak by the Table 1 Gaussian width. Section 7 finds an improvement of 5.6 in chi-square over the best zero-baryon fit (2.4 sigma). Use this as a ceiling on the local approximation. The tail shape is unmeasured by this summary."
 
 def sixdf_ratio_centre = 0.336

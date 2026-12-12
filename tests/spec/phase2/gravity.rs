@@ -318,7 +318,7 @@ fn tensor_speed_requires_detector_band_transfer_and_a_positive_squared_speed() {
         "tensor_speed_rule.plumb",
         r#"
 import std.gravity.gw_speed
-assumption stat.synthetic_speed: StatisticalModel
+assumption stat.synthetic_speed: statistical
 measurement synthetic_speed: multimessenger.gw_speed_offset = 1 +- 0.01
   assuming stat.synthetic_speed
 

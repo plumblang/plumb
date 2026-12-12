@@ -12,16 +12,16 @@ roles sno_three {
   a1 "Coefficient of E/MeV - 10 in the night-minus-day asymmetry."
 }
 
-assumption ontology.sno_three_active_signal: PhysicalOntology
+assumption ontology.sno_three_active_signal: ontology
     "The boron-8 signal has a conserved active flux with electron and non-electron contributions as in Table I, and the release's hep background treatment applies."
 
-assumption regime.sno_three_smooth_survival: RegimeApproximation
+assumption regime.sno_three_smooth_survival: regime
     "Across the SNO response window, the candidate is represented by a quadratic daytime survival probability and a linear relative night-minus-day asymmetry."
 
-assumption calibration.sno_three_phase_extraction: CalibrationAndInstrument
+assumption calibration.sno_three_phase_extraction: calibration
     "The joint extraction and backgrounds apply at nominal calibration, with PMT radius below 550 cm and effective electron kinetic energy 3.5–20 MeV in Phases I–II and 6–20 MeV in Phase III."
 
-assumption stat.sno_three_fit_gaussian: StatisticalModel
+assumption stat.sno_three_fit_gaussian: statistical
     "This local Gaussian approximation combines Table VII statistical widths with Table VIII fit correlations for the six rounded maximum-likelihood coordinates. Reproducing SNO's full-analysis Delta chi^2 = 1.87 for the no-day/night-distortion hypothesis is outside its scope."
 
 def sno_day_survival(E: MeV, c0, c1, c2): Dimensionless =
@@ -189,7 +189,7 @@ table sno_three_response(energy_low_MeV, energy_high_MeV, cc_day, cc_night, es_e
   | bin_123 => 15.1, 15.2, 0.4, 0.6, 0, 0, 0, 0
   | bin_124 => 15.2, 15.3, 0.2, 0.3, 0, 0, 0, 0
 
-assumption regime.sno_flat_response_within_bin: RegimeApproximation
+assumption regime.sno_flat_response_within_bin: regime
     "Within each 0.1 MeV true-energy bin, treat the published integrated response as uniformly distributed."
 
 -- A quadratic integrates to its midpoint value plus c2 * width^2 / 12 (width in MeV).

@@ -42,7 +42,7 @@ compare firas_missing_foreground_fit: firas_fixed_monopole_residuals ~ firas_zer
 -- A local refit on the released channels. X has the three Eq. (3) tangent
 -- columns evaluated at the rounded channel centers, before band averaging.
 -- Its columns have the normalizations used by std.cosmology.cmb.firas_fit_rank.
-assumption regime.firas_band_center_tangents: RegimeApproximation
+assumption regime.firas_band_center_tangents: regime
     "Evaluate the three local spectral derivatives at the published channel centers, at 2.728 K CMB and 9 K dust temperatures, without band averaging."
 
 theory firas_three_mode_correction {

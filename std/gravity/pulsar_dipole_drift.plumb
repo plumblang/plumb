@@ -20,7 +20,7 @@ roles pulsar {
   j0737_extra_radiation "Double Pulsar orbital Pdot from extra radiation above the GR prediction."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.zhu_perturbative_sensitivities
       "For each forward timing rule use the linear AP4/JFBD reference scaling s_p = 0.16 M_p/(1.33 solar masses) from Zhu Sec. 2 Eq. (7), with negligible white-dwarf sensitivity. Nonperturbative scalarization requires separate response functions."
   ontology.zhu_published_fit_sensitivities
@@ -29,32 +29,32 @@ assumptions PhysicalOntology {
       "The pulsar and Earth–Moon–Sun systems experience the same locally measured secular fractional change in G, with consistent mass and time standards and no differential screening."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.zhu_common_dipole_drift
       "The three nearly circular pulsar–white-dwarf systems share a constant drift and a body-independent dipole coefficient. Keep the GR quadrupolar term and the mass calibration used in the timing analysis."
   regime.j0737_additive_secular_drift
       "With the Kramer et al. timing, mass and quadrupole reference held fixed, the extra secular Pdot is the sum of local drift and extra radiation. Supply the two-neutron-star drift response and extra radiation from the candidate's strong-field model."
 }
 
-assumption calibration.zhu_kinematic_reduction: CalibrationAndInstrument
+assumption calibration.zhu_kinematic_reduction: calibration
     "Retain the source reductions of Zhu et al. Sec. 2.2 and appendix, including DE421 for J1713, Shklovskii from astrometry and the adopted Galactic acceleration corrections. The J0437 and J1738 inputs use Reardon et al. (2016), doi:10.1093/mnras/stv2395, and Freire et al. (2012), doi:10.1111/j.1365-2966.2012.21253.x."
 
-assumption stat.zhu_digitized_joint_gaussian: StatisticalModel
+assumption stat.zhu_digitized_joint_gaussian: statistical
     "Approximate the timing-only posterior by a bivariate Gaussian. Divide the rounded 95% marginal half-widths in Eqs. (10)–(11) by 1.96 and use rho = -0.20 from the contour area moments in published Fig. 2 (arXiv Fig. 1). The LLR and planetary comparison bands do not enter this compression."
 
-assumption stat.zhu_published_drift_interval: StatisticalModel
+assumption stat.zhu_published_drift_interval: statistical
     "Use the rounded 95% marginal drift interval from Zhu Eq. (10) directly as a scalar exclusion interval."
 
-assumption stat.zhu_j1713_residual_gaussian: StatisticalModel
+assumption stat.zhu_j1713_residual_gaussian: statistical
     "Use the quoted Eq. (4) width as one Gaussian scale, conditional on the McMillan Galactic correction. Table A1 gives a model spread from -0.27 to -0.34 in units of 1e-12 s/s, kept separate from the timing width."
 
-assumption stat.reardon_j0437_gaussian: StatisticalModel
+assumption stat.reardon_j0437_gaussian: statistical
     "Use the quoted Gaussian-scale timing error of the apparent Pdot in Reardon et al. Eq. (8)."
 
-assumption stat.j0437_reference_gaussian: StatisticalModel
+assumption stat.j0437_reference_gaussian: statistical
     "Treat the propagated one-sigma VLBI distance error and the Galactic correction width in Reardon et al. Sec. 6.2 as independent Gaussian shifts, also independent of the timing Pdot error. Hold the precisely timed proper motion, the Galactic potential prescription and the GR quadrupole fixed."
 
-assumption stat.freire_j1738_residual: StatisticalModel
+assumption stat.freire_j1738_residual: statistical
     "Use the reported asymmetric one-sigma interval from Freire et al. Table 1."
 
 release zhu_2019_j1713_timing:

@@ -125,7 +125,7 @@ claim diagonal_only_recovers_besiii_error: besiii_pipi_hvp_scale_e10^2
 
 -- Superseded statistical error from Phys. Lett. B 753 (2016) 629–638, Sec. 7, doi:10.1016/j.physletb.2015.11.043.
 -- Both releases use the same central spectrum. The 2021 correction revised its covariance.
-assumption stat.besiii_pipi_superseded_errors: StatisticalModel
+assumption stat.besiii_pipi_superseded_errors: statistical
     "Superseded BESIII statistical error from the 2016 analysis; used only to exercise the shared-data guard."
 
 inference besiii_pipi_2016_superseded: particle.besiii_pipi_lo_hvp_e10 = 368.2 +- 2.5 {

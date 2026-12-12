@@ -1,7 +1,7 @@
 -- Compare CERES radiation and Argo-based heat uptake on matched annual windows.
 import std.geophysics.earth_energy_budget
 
-assumption math.loeb_2021_printed_rounding: MathematicalPremise
+assumption math.loeb_2021_printed_rounding: mathematical
     "Treat each component rate and the reported total as rounded to the nearest printed digit."
 
 -- Printed component centers sum to 0.764 W/m². The component and total rounding

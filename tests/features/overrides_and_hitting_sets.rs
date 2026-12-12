@@ -34,9 +34,9 @@ fn clean(report: Report) -> Report {
 }
 
 const REFEREE: &str = r#"
-assumption regime.old : RegimeApproximation
-assumption regime.extra : RegimeApproximation
-assumption regime.bank : RegimeApproximation
+assumption regime.old : regime
+assumption regime.extra : regime
+assumption regime.bank : regime
 role demo.length : m
 role demo.control : m
 role demo.anchor : m
@@ -297,7 +297,7 @@ scope frozen {
 #[test]
 fn typed_and_untyped_parameter_overrides_retain_grants_only_for_narrower_boxes() {
     let referee = r#"
-assumption regime.valid : RegimeApproximation
+assumption regime.valid : regime
 role demo.x
 theory base { param x in [0, 1] predict demo.x = x assuming regime.valid }
 inference observed : demo.x = 0 +- 1 { conditioned on fiducial requires regime.valid }
@@ -365,7 +365,7 @@ fn widening_strips_prediction_grants_that_read_a_convention_or_table() {
         };
         let source = format!(
             r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 role demo.output
 {helper}
 theory base {{ param p in [0, 1] predict demo.output = {read} assuming reg.valid }}
@@ -401,7 +401,7 @@ compare widened_at : observed ~ proposal at p = 0 accept chi2 <= 1 by {method}
 #[test]
 fn extra_vector_binders_read_theory_parameters() {
     let source = r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 role demo.flux : mag
 artifact flux_axes : Axes from "axis.json" rows 1
 inference compressed : Vector[flux_axes, mag] {
@@ -449,7 +449,7 @@ compare row_fit : raw ~ proposal at k = 0 mag, z = 0 accept chi2 <= 1 by consist
 #[test]
 fn a_row_coordinate_shadows_values_but_not_calls() {
     let source = r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 role demo.flux : mag
 artifact flux_axes : Axes from "axis.json" rows 1
 inference compressed : Vector[flux_axes, mag] {
@@ -610,9 +610,9 @@ compare test : observed ~ proposal at p = 3 accept chi2 <= 1 by METHOD
 #[test]
 fn a_new_member_shadow_revokes_theory_and_prediction_authority() {
     let referee = r#"
-assumption regime.theory : RegimeApproximation
-assumption regime.reviewed : RegimeApproximation
-assumption regime.helper : RegimeApproximation
+assumption regime.theory : regime
+assumption regime.reviewed : regime
+assumption regime.helper : regime
 role demo.direct
 role demo.indirect
 role demo.unrelated
@@ -717,7 +717,7 @@ scope frozen {
 #[test]
 fn a_theory_hash_commits_to_member_origins_and_prediction_and_grant_changes() {
     let referee = r#"
-assumption regime.reviewed : RegimeApproximation
+assumption regime.reviewed : regime
 role demo.x
 theory base { def fixed = 2 predict demo.x = fixed assuming regime.reviewed }
 "#;
@@ -743,7 +743,7 @@ theory base { def fixed = 2 predict demo.x = fixed assuming regime.reviewed }
 #[test]
 fn descendants_can_regrant_relaxed_premises_with_scope_permission() {
     let referee = r#"
-assumption regime.reviewed : RegimeApproximation
+assumption regime.reviewed : regime
 role demo.x
 theory base { predict demo.x = 1 assuming regime.reviewed }
 inference reading : demo.x = 1 +- 1 { conditioned on fiducial requires regime.reviewed }
@@ -772,8 +772,8 @@ scope frozen {
 #[test]
 fn a_repeated_relaxation_below_the_referee_revokes_its_theory_grants() {
     let referee = r#"
-assumption reg.a : RegimeApproximation
-assumption reg.b : RegimeApproximation
+assumption reg.a : regime
+assumption reg.b : regime
 role demo.x
 theory root { assume reg.a predict demo.x = 0 }
 HISTORY
@@ -847,7 +847,7 @@ fn overriding_a_prediction_withholds_grants_of_arms_that_read_it() {
     let report = clean(check(
         &[entry(
             r#"
-assumption regime.original : RegimeApproximation
+assumption regime.original : regime
 role demo.a
 role demo.b
 theory base {
@@ -884,7 +884,7 @@ fn selective_import_follows_theory_base_predictions_and_assumptions() {
     let library = library(
         "models",
         r#"
-assumption regime.old : RegimeApproximation
+assumption regime.old : regime
 role demo.x : m
 theory base {
   def fixed() = 2 m
@@ -934,10 +934,10 @@ claim same : param(override(relax(1))) == 1 by exact_rational
 }
 
 const CONFLICTS: &str = r#"
-assumption obs.a : StatisticalModel
-assumption obs.b : StatisticalModel
-assumption obs.shared : StatisticalModel
-assumption obs.irrelevant : StatisticalModel
+assumption obs.a : statistical
+assumption obs.b : statistical
+assumption obs.shared : statistical
+assumption obs.irrelevant : statistical
 role demo.a
 role demo.b
 role demo.c
@@ -1013,8 +1013,8 @@ fn minimal_assumption_sets_use_every_detected_core() {
 #[test]
 fn hitting_sets_use_the_calibration_premises_each_core_depends_on() {
     let source = r#"
-assumption calib.external : CalibrationAndInstrument
-assumption calib.bystander : CalibrationAndInstrument
+assumption calib.external : calibration
+assumption calib.bystander : calibration
 claim calibrated : 1 == 1 assuming calib.external by exact_rational
 claim prior : 1 == 1 by exact_rational
 claim side : 1 == 1 assuming calib.bystander by exact_rational
@@ -1057,7 +1057,7 @@ AFTER_SCOPE
 #[test]
 fn a_frozen_block_core_includes_its_after_premise() {
     let referee = r#"
-assumption calib.external : CalibrationAndInstrument
+assumption calib.external : calibration
 claim calibrated : 1 == 1 assuming calib.external by exact_rational
 role demo.x
 measurement hard : demo.x = 3 +- 1 {}
@@ -1202,7 +1202,7 @@ compare joint : hard ~ base at p = 0 accept chi2 <= 1 by consistency_graph
 #[test]
 fn theory_authority_accounts_for_unbound_prediction_binders() {
     let referee = r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 convention p : Dimensionless = 0
 role demo.helper
 role demo.hard
@@ -1256,7 +1256,7 @@ scope frozen { baseline base check test: hard accept chi2 <= 1 }
 #[test]
 fn a_bare_role_read_in_a_rule_revokes_shadowed_theory_authority() {
     let referee = r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 convention p : Dimensionless = 0
 role demo.helper
 role demo.sibling
@@ -1320,8 +1320,8 @@ theory proposal extends base { param p in [0, 3] override predict demo.x(p) = p 
 #[test]
 fn a_discharged_premise_only_reaches_cores_that_use_it() {
     let referee = r#"
-assumption math.support : MathematicalPremise
-assumption math.side : MathematicalPremise
+assumption math.support : mathematical
+assumption math.side : mathematical
   states 1 == 1
 claim identity : 1 == 1 discharges math.side assuming math.support by exact_rational
 role demo.hard
@@ -1379,7 +1379,7 @@ fn hitting_set_output_cap_distinguishes_complete_and_truncated_searches() {
             .collect();
         let declarations = premises
             .iter()
-            .map(|name| format!("assumption {name} : StatisticalModel\n"))
+            .map(|name| format!("assumption {name} : statistical\n"))
             .collect::<String>();
         let source = format!(
             "{declarations}role test\nmeasurement obs : test = 3 +- 1 {{ assuming {} }}\ntheory model {{ predict test = 0 }}\ncompare joint : obs ~ model accept chi2 <= 1 by consistency_graph",
@@ -1413,10 +1413,10 @@ fn capped_hitting_sets_include_singletons_before_pairs() {
     let declarations = first
         .iter()
         .chain(&second[..6])
-        .map(|name| format!("assumption {name} : StatisticalModel\n"))
+        .map(|name| format!("assumption {name} : statistical\n"))
         .collect::<String>();
     let source = CONFLICTS
-        .replace("assumption obs.shared : StatisticalModel", &declarations)
+        .replace("assumption obs.shared : statistical", &declarations)
         .replace("obs.a, obs.shared", &first.join(", "))
         .replace("obs.b, obs.shared", &second.join(", "));
     let report = clean(check(&[entry(&source)], &MemoryStore::default()));
@@ -1436,8 +1436,8 @@ fn capped_hitting_sets_include_singletons_before_pairs() {
 #[test]
 fn composition_refusals_are_actionable() {
     let prefix = r#"
-assumption regime.absent : RegimeApproximation
-assumption regime.granted : RegimeApproximation
+assumption regime.absent : regime
+assumption regime.granted : regime
 role demo.x : m
 role demo.absent : m
 theory base {
@@ -2155,7 +2155,7 @@ fn fold_grants_follow_the_global_table_even_with_a_same_named_theory_member() {
     ] {
         let source = format!(
             r#"
-assumption reg.valid : RegimeApproximation
+assumption reg.valid : regime
 role demo.output
 table samples(v)
   | first => {cell}

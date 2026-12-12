@@ -2,7 +2,7 @@ use super::*;
 use plumb::domain::UnresolvedReason;
 
 const SCALAR: &str = r#"
-assumption stat.example: StatisticalModel
+assumption stat.example: statistical
 role probe.scalar
 measurement observed: probe.scalar = 0 +- 1 {
   assuming stat.example
@@ -86,7 +86,7 @@ fn an_outer_enclosure_alone_cannot_establish_systematics_limited() {
 #[test]
 fn singular_joint_systematics_agree_with_a_grid_containing_the_optimum() {
     let mut src = r#"
-assumption stat.g: StatisticalModel
+assumption stat.g: statistical
 bounded common: abs(delta) <= 1
 role probe.horizontal
 role probe.vertical

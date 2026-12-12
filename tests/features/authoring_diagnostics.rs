@@ -354,7 +354,7 @@ fn authoring_diagnostics_keep_codes_and_suggest_concrete_fixes() {
             "`by bounded_gaussian`",
         ),
         (
-            "role demo.x: Dimensionless\nassumption model.atoms: PhysicalOntology\nmeasurement reading: demo.x = 1 +- 1 assuming model.atoms",
+            "role demo.x: Dimensionless\nassumption model.atoms: ontology\nmeasurement reading: demo.x = 1 +- 1 assuming model.atoms",
             Code::OntologyInMeasurement,
             "conditioned on model requires model.atoms",
         ),
@@ -397,7 +397,7 @@ fn short_unit_typos_only_suggest_case_corrections() {
 fn candidate_namespace_help_spells_out_the_rewritten_path() {
     let candidate = SourceFile::new(
         "candidate.plumb",
-        "assumption foo.bar: MathematicalPremise\ntheory proposal {}\n",
+        "assumption foo.bar: mathematical\ntheory proposal {}\n",
     );
     let report = audit_with_modules(
         &[candidate],

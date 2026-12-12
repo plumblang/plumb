@@ -79,16 +79,16 @@ def dampe_2017_bin_sys(lo: GeV, hi: GeV): m^-2/s/GeV =
             dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["sys"]
         )
 
-assumption calibration.dampe_reported_scale: CalibrationAndInstrument
+assumption calibration.dampe_reported_scale: calibration
     "DAMPE Table 1 coordinates and flux on the published, uncorrected energy scale."
 
-assumption calibration.dampe_profiled_acceptance: CalibrationAndInstrument
+assumption calibration.dampe_profiled_acceptance: calibration
     "Absorb the quoted energy-independent 2.2% geometric-acceptance uncertainty into one free flux normalization across the fit window."
 
-assumption stat.dampe_statistical_only: StatisticalModel
+assumption stat.dampe_statistical_only: statistical
     "Independent Gaussian approximation using the rounded Table 1 statistical errors, conditional on fixed energy-dependent detector corrections."
 
-assumption regime.dampe_mean_energy_flux: RegimeApproximation
+assumption regime.dampe_mean_energy_flux: regime
     "Compare each published bin flux to the spectral function at the reported mean energy."
 
 -- Methods, Comparison of different spectral models. Equal indices select the single

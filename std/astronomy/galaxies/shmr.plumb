@@ -9,16 +9,16 @@ roles galaxy {
       "Median log10(Mstar/Mpeak) in the bin centred on log10(Mpeak/Msun) = 12.1, at simulation scale factor 0.911187."
 }
 
-assumption ontology.universe_machine_halos: PhysicalOntology
+assumption ontology.universe_machine_halos: ontology
     "Use Bolshoi-Planck flat Lambda-CDM halo histories (h = 0.678, Omega_m = 0.307, sigma8 = 0.823 and ns = 0.96). Mpeak is the maximum past Bryan–Norman virial halo mass over the halo's history."
 
-assumption calibration.universe_machine_stellar_masses: CalibrationAndInstrument
+assumption calibration.universe_machine_stellar_masses: calibration
     "Use Chabrier IMF observed stellar masses on the UniverseMachine calibration, including its forward stellar mass offsets and observational scatter. The selected relation includes centrals and satellites, excludes intrahalo light and conditions on the stellar mass function, SFR, clustering and other calibration data."
 
-assumption regime.universe_machine_median: RegimeApproximation
+assumption regime.universe_machine_median: regime
     "Use the conditional median at fixed Mpeak and redshift. Appendix J smooths the median mock-catalogue relation. Abundance predictions must forward-model the mass-dependent intrinsic galaxy scatter and observational mass scatter. The intrinsic scatter is distinct from posterior uncertainty in the median."
 
-assumption stat.universe_machine_z01_posterior: StatisticalModel
+assumption stat.universe_machine_z01_posterior: statistical
     "Use the 68% posterior interval of the observed median stellar-to-halo mass ratio from the raw simulation table, conditional on the calibrated model and the redshift/mass bin. No covariance with other points or input data is supplied."
 
 release universe_machine_cosmos_smf:
@@ -99,7 +99,7 @@ inference universe_machine_raw_ratio_z01: galaxy.universe_machine_log_ratio_z01 
       regime.universe_machine_median
 }
 
-prediction universe_machine_fit_ratio_z01: galaxy.universe_machine_log_ratio_z01 {
+benchmark universe_machine_fit_ratio_z01: galaxy.universe_machine_log_ratio_z01 {
   value universe_machine_log_stellar_mass(universe_machine_z01_mass, universe_machine_z01)
       - universe_machine_z01_mass
   derived from universe_machine_calibration

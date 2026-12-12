@@ -43,8 +43,8 @@ artifact timed: Table[s, Dimensionless] from "mirror.json" axes ax
 table local(v)
   | first => 4
   | second => 4
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Original noise."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Original noise."
 def reading = {reading}
 inference anchor: lab.signal = reading +- 10 {{
   assuming stat.fit

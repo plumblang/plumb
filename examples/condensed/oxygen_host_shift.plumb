@@ -51,7 +51,7 @@ measurement kato_reported_shift: spectroscopy.oxygen_host_shift {
 
 -- If the unobserved neighbor term is set to the residual of Fig. 5, prediction
 -- and test reuse the same peak centers.
-prediction kato_residual_calibrated: spectroscopy.oxygen_host_shift {
+benchmark kato_residual_calibrated: spectroscopy.oxygen_host_shift {
   value kato_total_host_shift(kato_volume_shift(1), kato_reported_shift - kato_volume_shift(1))
   derived from kato_reported_shift
 }

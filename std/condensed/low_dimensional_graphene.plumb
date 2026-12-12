@@ -7,20 +7,20 @@ roles graphene_optics {
   sheet_conductance_ratio "Real optical sheet conductance in units of e^2 / (4 hbar)."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.graphene_interband
       "Photon energy is large compared with thermal and Fermi energies. Use the leading interband response, neglecting finite-energy band and interaction corrections."
   regime.normal_sheet_optics
       "Use the normal-incidence optical boundary condition for a real sheet conductance with the surrounding air treated as free space."
 }
 
-assumption ontology.graphene_two_valley_dirac: PhysicalOntology
+assumption ontology.graphene_two_valley_dirac: ontology
     "Independent massless Dirac carriers in one graphene layer, with two spins and two equivalent optically active valleys."
 
-assumption calibration.nair_2008_transmission: CalibrationAndInstrument
+assumption calibration.nair_2008_transmission: calibration
     "Normalize the suspended sample spectrum to the signal through empty space or an uncovered aperture. Layer count was verified by atomic force and Raman microscopy."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.nair_2008_transmittance_gaussian
       "Gaussian approximation to the optical transmission summary using the standard error identified in Fig. 1B."
   stat.nair_2008_conductance_gaussian

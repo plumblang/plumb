@@ -4,16 +4,16 @@ roles proton {
   muonic_triplet: GHz "Muonic H 2S1/2(F=1) to 2P3/2(F=2) ordinary frequency."
 }
 
-assumption ontology.pohl_2010_muonic_atom: PhysicalOntology
+assumption ontology.pohl_2010_muonic_atom: ontology
     "Bound-state QED with the 2010 proton structure and hyperfine corrections."
 
-assumption calibration.crema_raman_frequency: CalibrationAndInstrument
+assumption calibration.crema_raman_frequency: calibration
     "Water-vapour frequency calibration of the pulsed Raman laser."
 
-assumption stat.radius_marginal: StatisticalModel
+assumption stat.radius_marginal: statistical
     "Gaussian approximation to a single published standard uncertainty."
 
-assumption ontology.common_em_radius: PhysicalOntology
+assumption ontology.common_em_radius: ontology
     "Electron and muon probes couple to the same proton electric form factor."
 
 convention femtometre: m = 1e-15 m "Exact SI prefix conversion."
@@ -47,7 +47,7 @@ inference pohl_2010_radius: proton.charge_radius = pohl_radius_centre +- pohl_ra
 -- Eq. (1), Figs. 3–4. The derivative at Q²=0 of G_E, fitted with a Rational(1,1)
 -- and floating normalization per beam energy, gives this radius. Fig. 4 combines
 -- the 0.007 fm statistical uncertainty and 0.012 fm systematic RMS in quadrature.
-assumption regime.prad_low_q_squared: RegimeApproximation
+assumption regime.prad_low_q_squared: regime
     "PRad radiative corrections and rational extrapolation of the electric form factor to zero momentum transfer."
 
 def prad_radius_centre = 0.831 * femtometre

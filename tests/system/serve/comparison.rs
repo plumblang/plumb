@@ -2,7 +2,7 @@ use super::*;
 
 const BASE: &str = r#"
 role distance : m
-assumption cal.current : CalibrationAndInstrument "Reference photometer."
+assumption cal.current : calibration "Reference photometer."
 measurement obs: distance {
     value 2 m
     noise gaussian(sigma = 1 m) assuming cal.current
@@ -640,7 +640,7 @@ fn equal_bias_names_do_not_hide_widths_responses_or_prediction_uncertainty() {
     compare(&mut server, "pred", "reversed", "refused");
 
     let independent = format!(
-        "assumption cal.offset: CalibrationAndInstrument \"Independent reference.\"\n{}",
+        "assumption cal.offset: calibration \"Independent reference.\"\n{}",
         predicted.replace("<= 1 m", "<= 1 m assuming cal.offset")
     );
     save(&mut server, root, "original_shift", &independent);
@@ -952,7 +952,7 @@ compare score: obs ~ fixed accept chi2 <= 20 by gaussian_ldlt
 role distance : m
 measurement obs: distance = 2 +- 1 m
 def central = 0
-prediction reference: distance = central +- 1 m { derived from benchmark.response_at_setting }
+benchmark reference: distance = central +- 1 m { derived from benchmark.response_at_setting }
 compare score: obs ~ reference accept chi2 <= 20 by gaussian_ldlt
 "#;
     let changed = prediction.replace("central = 0", "central = 1");

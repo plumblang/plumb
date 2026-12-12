@@ -2,10 +2,10 @@
 -- power of energy. Test this necessary condition using DAMPE Table 1 alone.
 import std.astroparticle.cosmic_electrons.dampe_2017
 
-assumption calibration.dampe_flux_excursions: CalibrationAndInstrument
+assumption calibration.dampe_flux_excursions: calibration
     "At fixed reported energy, explore each tabulated flux within k reported statistical errors plus one total reported systematic error. This pointwise sensitivity study assigns no joint probability."
 
-assumption math.monotone_scaled_power_law: MathematicalPremise
+assumption math.monotone_scaled_power_law: mathematical
     "For A > 0 and E > 0, E^q times A E^(-gamma) is monotone in E for any real constant q and gamma."
 
 -- Scale by (E/100 GeV)^(63/20), then raise the positive result to the twentieth

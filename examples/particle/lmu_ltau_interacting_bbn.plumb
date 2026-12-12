@@ -96,7 +96,7 @@ theory lmu_ltau_light_bbn extends lmu_ltau_interacting_bbn {
 -- exclusion boundary is above the conservative interior point g' = 0.0006.
 -- This checks the published contour at the benchmark, without assigning a
 -- likelihood ordinate or using the heavy-mediator contact ratio.
-assumption regime.cand.ccfr_10mev_interior: RegimeApproximation
+assumption regime.cand.ccfr_10mev_interior: regime
     "Use the published finite-mediator CCFR contour at 10 MeV. The interval 0 <= g' <= 0.0006 lies on its nonexcluded side."
 
 claim ccfr_contour: (

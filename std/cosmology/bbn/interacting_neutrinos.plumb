@@ -15,10 +15,10 @@ import std.particle.neutrino_trident (
 )
 import std.leptons (delta_a_mu_wp25, stat.wp25_lattice_hvp)
 
-assumption ontology.interacting_bbn_plasma: PhysicalOntology
+assumption ontology.interacting_bbn_plasma: ontology
     "Use radiation-dominated GR, conserved baryon number, standard electron mass and vanishing lepton asymmetry. The thermal vector has three spin states, decays to active neutrinos and has zero kinetic mixing. At zero coupling assume no primordial vectors."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.interacting_bbn_history
       "Use equilibrium thermal histories at the tabulated masses with ideal Bose–Einstein and Fermi–Dirac thermodynamics, Maxwell–Boltzmann energy-transfer terms and thermal spectra at zero chemical potential. Start at a common temperature of 10 MeV and t_0 = 0.005 s. Normalize the weak rates to tau_n = 879.4 s."
   regime.interacting_bbn_fixed_omega_b

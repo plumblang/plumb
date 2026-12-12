@@ -21,10 +21,10 @@ role bao.eboss_lya_transverse_dilation
 role bao.eboss_lya_profile_deviance
     "The eBOSS DR16 combined Ly-alpha forest and forest-quasar BAO profile delta chi-square."
 
-assumption regime.eboss_dr16_lya_template: RegimeApproximation
+assumption regime.eboss_dr16_lya_template: regime
     "Use the DR16 Ly-alpha and Ly-beta forest auto and quasar cross templates with the authors' profiling of absorption and quasar-redshift nuisance parameters."
 
-assumption stat.eboss_dr16_lya_joint_profile: StatisticalModel
+assumption stat.eboss_dr16_lya_joint_profile: statistical
     "Bilinearly interpolate the released all-combined scan and subtract the released best-fit chi-square. Apply its joint 95.45% FastMC deviance threshold."
 
 def eboss_dr16_lya_alpha_parallel(dh_rd) = dh_rd / 8.60106090298697

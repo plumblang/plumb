@@ -12,7 +12,7 @@ import std.core (c)
 role gravity.ngc4993_path_mpc
     "Effective propagation distance in units of one Mpc to NGC 4993 in the nearby common-path approximation."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.gw170817_common_path
       "Both signals propagate from NGC 4993 along the same low-redshift path at constant speeds, with photon speed c and negligible differential Shapiro and dispersive delays."
   regime.gw170817_emission_window

@@ -16,25 +16,25 @@ roles wl {
       "Dimensionless Li HSC Y3 xi- correlation with the released angular bins, indexed by theta in arcminutes and the one-based bin pair."
 }
 
-assumption regime.hsc_y3_fourier_window: RegimeApproximation
+assumption regime.hsc_y3_fourier_window: regime
     "Use SACC window convolution and the fiducial 300 < ell < 1800 cut. Band centers are labels for the windows, not evaluation points for an unconvolved spectrum."
 
-assumption regime.hsc_y3_real_window: RegimeApproximation
+assumption regime.hsc_y3_real_window: regime
     "Use the Li et al. bin-averaged angular correlations and their cuts (7.1–56.6 arcmin in xi+, 31.2–248 arcmin in xi-), restricted to pairs 1–1, 1–3 and 3–3 for this exact subvector."
 
-assumption regime.hsc_y3_tatt: RegimeApproximation
+assumption regime.hsc_y3_tatt: regime
     "Use the fiducial tidal alignment and tidal torquing (TATT) contribution and nonlinear matter power with baryonic feedback. Nonlinear alignment (NLA) is an alternate analysis."
 
-assumption calibration.hsc_y3_shear_photoz: CalibrationAndInstrument
+assumption calibration.hsc_y3_shear_photoz: calibration
     "Apply residual m_i on each source bin (Gaussian 0 ± 0.01), shift source redshift distributions by the analysis Delta z_i (Gaussian widths 0.024 and 0.022 for bins 1–2; uniform [-1,1] for bins 3–4), and include the corresponding additive PSF corrections (Dalal Table I, Li Table II)."
 
-assumption stat.hsc_y3_mock_covariance: StatisticalModel
+assumption stat.hsc_y3_mock_covariance: statistical
     "Gaussian quadratic with the release mock covariance submatrix and no extra inverse-covariance correction. This does not reproduce the survey parameter posterior."
 
-assumption stat.hsc_y3_dalal_marginal: StatisticalModel
+assumption stat.hsc_y3_dalal_marginal: statistical
     "Dalal et al. Eq. (31) and Section VI report the marginalized mode with asymmetric 34% probability on either side."
 
-assumption stat.hsc_y3_li_marginal: StatisticalModel
+assumption stat.hsc_y3_li_marginal: statistical
     "Li et al. Eqs. (33) and (36) report their fiducial marginal point estimate and 68% interval."
 
 artifact hsc_y3_dalal_axes: Axes

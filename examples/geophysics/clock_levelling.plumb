@@ -27,7 +27,7 @@ claim skytree_observed_beat_in_hertz: 21.1771 Hz
 
 -- October 2018 Table 1/S2 laser and GNSS five-day means refer to an earlier tower height.
 -- The 35 mm reduction between laser epochs lies within the reported seasonal thermal motion.
-assumption calibration.skytree_october_geometry: CalibrationAndInstrument
+assumption calibration.skytree_october_geometry: calibration
     "Use the October 2018 laser and GNSS means after tying both sets of instruments to the atom samples by levelling. The GNSS check concerns the earlier tower geometry."
 
 def skytree_october_laser_height = 452.631 m
@@ -57,7 +57,7 @@ claim skytree_earlier_tower_height_changes_the_prediction: 3.8e-18
 
 -- Hold WGS 84 ellipsoid-surface gravity fixed over the local path as a sensitivity case.
 -- Approximate Skytree latitude 35.7° (Misumi et al., doi:10.2151/jmsj.2018-040, site map).
-assumption regime.skytree_constant_surface_normal_gravity: RegimeApproximation
+assumption regime.skytree_constant_surface_normal_gravity: regime
     "Use surface normal gravity from the WGS 84 ellipsoid at 35.7 degrees as a constant over the surveyed height."
 
 claim skytree_wgs84_surface_sensitivity: 3.4e-18
@@ -90,7 +90,7 @@ inference skytree_clock_height: skytree.vertical_separation {
   conditioned on standard_weak_field_scaling requires regime.skytree_terrestrial_weak_field
 }
 
-prediction skytree_clock_height_round_trip: skytree.sr_fractional_beat {
+benchmark skytree_clock_height_round_trip: skytree.sr_fractional_beat {
   value weak_field_clock_redshift(skytree_path_mean_gravity * skytree_clock_height, 0)
   assuming regime.skytree_terrestrial_weak_field
   derived from skytree_clock_height

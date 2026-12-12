@@ -202,7 +202,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "claim x: 1 + 1 == 2\n  discharges math.q\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
+                "claim x: 1 + 1 == 2\n  discharges math.q\n  by exact_rational\n\nassumption math.q: mathematical \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "main.plumb",
@@ -216,7 +216,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
+                "assumption math.p: mathematical \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: mathematical \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "side.plumb",
@@ -234,7 +234,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
+                "assumption math.p: mathematical \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: mathematical \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "main.plumb",
@@ -248,11 +248,11 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals two.\"\n  states 2 == 2\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
+                "assumption math.p: mathematical \"Two equals two.\"\n  states 2 == 2\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: mathematical \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "side.plumb",
-                "import up\n\nassumption calibration.r: CalibrationAndInstrument \"A calibration the discharging claim rests on.\"\n\nclaim y: 2 == 2\n  discharges math.p\n  assuming calibration.r\n  by exact_rational\n",
+                "import up\n\nassumption calibration.r: calibration \"A calibration the discharging claim rests on.\"\n\nclaim y: 2 == 2\n  discharges math.p\n  assuming calibration.r\n  by exact_rational\n",
             ),
             (
                 "main.plumb",
@@ -1026,7 +1026,7 @@ pub(crate) fn write_second_candidate(root: &Path) -> PathBuf {
         &target,
         format!(
             "{source}
-assumption regime.cand.second_candidate: RegimeApproximation \"A premise only the second candidate states.\"
+assumption regime.cand.second_candidate: regime \"A premise only the second candidate states.\"
 
 claim second_identity: 1 + 1 == 2
   by exact_rational
@@ -1097,8 +1097,8 @@ mod replay {
     use std::sync::Arc;
 
     const OBSERVATIONS: &str = r#"
-assumption regime.first : RegimeApproximation
-assumption regime.second : RegimeApproximation
+assumption regime.first : regime
+assumption regime.second : regime
 role probe.summary
 role probe.middle
 role probe.direct

@@ -13,16 +13,16 @@ import std.cosmology.flrw (cosmo.hubble_constant)
 
 -- H0DN Table 4, release cc0a4b9f36e65470d514f254a3c5cffa463fbd94.
 -- The compact factor propagates covariance in (5 log10 H0, M_B), both in mag.
-assumptions StatisticalModel {
+assumptions statistical {
   stat.local_summary "Gaussian approximation to published ladder marginal"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.h0dn_gls "Distance network covariance weighted magnitude fit"
 }
 
 -- H0DN base_variants_config.ini, intercept.py and data_loader.py at the release above.
-assumption regime.h0dn_flow_cosmography: RegimeApproximation
+assumption regime.h0dn_flow_cosmography: regime
     "Use the released low-redshift flow reduction at q0=-0.55 and j0=1."
 
 -- data/megamaser.dat takes all five flow disks from Pesce et al. (2020), Table 1.
@@ -111,7 +111,7 @@ roles h0dn {
       "5 log10(H0 / (km/s/Mpc)) coordinate from the range-projected H0DN V00 GLS solution"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.h0dn_range_projection
       "Project 255 rows onto 183 coordinates using the integer basis orthogonal to 72 host-anchor rectangles. This treats the rounded covariance as numerically rank 183 and discards the rectangle contrasts."
 }

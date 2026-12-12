@@ -12,7 +12,7 @@ roles fluids {
       "Darcy friction factor for diameter and bulk velocity"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.circular_pipe_momentum_balance
       "Steady, fully developed flow in a straight circular pipe with negligible axial body force."
   regime.pipe_poiseuille_flow
@@ -20,7 +20,7 @@ assumptions RegimeApproximation {
   regime.smooth_pipe_turbulence "Fully developed turbulence at a hydraulically smooth wall."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.oregon_pipe_reduction
       "Bellows bulk velocity and capacitance pressure difference, using gas or helium I properties."
   calibration.princeton_superpipe_reduction

@@ -2,7 +2,7 @@
 -- Compare axial tracer mobility in a microchannel and in its adjoining reservoirs.
 import std.soft_matter.brownian_diffusion
 
-assumption calibration.dettmer_local_tracking: CalibrationAndInstrument
+assumption calibration.dettmer_local_tracking: calibration
     "Local displacement tracking of 505 nm polystyrene spheres in 5 mM KCl, with approximately 1 um wide PDMS channels and 16 um thick reservoirs."
 
 -- Fig. 1 and §VI, Fig. 8, arXiv:1408.4309v1. Rounded values in the text, with no quoted

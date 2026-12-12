@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 const REFEREE: &str = r#"
 role probe.speed: km/s
 role probe.ratio
-assumption regime.compression: RegimeApproximation
-assumption regime.template: RegimeApproximation
+assumption regime.compression: regime
+assumption regime.template: regime
 measurement speed: probe.speed = 10 +- 1 km/s
 measurement ratio: probe.ratio = 2 +- 1
 inference summary: probe.ratio = 2 +- 1 {
@@ -409,7 +409,7 @@ fn supplying_the_premise_can_expose_a_conflict() {
 fn an_unrouted_superseding_observation_becomes_the_promotion_target() {
     let source = r#"
 role probe.ratio
-assumption regime.compression: RegimeApproximation
+assumption regime.compression: regime
 inference summary: probe.ratio = 2 +- 1 {
   conditioned on compressed requires regime.compression
 }
@@ -524,8 +524,8 @@ compare twice : a, b ~ proposal accept chi2 <= 4 by gaussian_ldlt
 }
 
 const PREMISES: &str = r#"
-assumption numeric.series_cutoff : NumericalApproximation "Three series terms suffice."
-assumption math.sum : MathematicalPremise "One and one make two."
+assumption numeric.series_cutoff : numerical "Three series terms suffice."
+assumption math.sum : mathematical "One and one make two."
   states 1 + 1 == 2
 
 claim sum_is_two : 1 + 1 == 2
@@ -651,7 +651,7 @@ fn only_a_premise_the_module_may_discharge_suggests_checkers() {
     let module = PREMISES.replace(
         "assuming numeric.series_cutoff, math.sum",
         "assuming numeric.series_cutoff, math.sum, regime.linear",
-    ) + "assumption regime.linear : RegimeApproximation \"Linear response suffices.\"\n";
+    ) + "assumption regime.linear : regime \"Linear response suffices.\"\n";
     let report = check(&module, &MemoryStore::default());
     assert!(unproved(&report).contains(&"regime.linear"));
     assert!(!dischargeable(&report).contains(&"regime.linear"));
@@ -684,7 +684,7 @@ fn an_assumption_without_a_statement_still_names_its_goal() {
     let module = PREMISES.replace(
         "assuming numeric.series_cutoff, math.sum",
         "assuming numeric.series_cutoff, math.sum, regime.linear",
-    ) + "assumption regime.linear : RegimeApproximation\n";
+    ) + "assumption regime.linear : regime\n";
     let report = check(&module, &MemoryStore::default());
     let goal = goals(&report, GoalKind::UnprovedAssumption)
         .into_iter()
@@ -697,7 +697,7 @@ fn an_assumption_without_a_statement_still_names_its_goal() {
 }
 
 const STD_PREMISE: &str = r#"
-assumption math.std_sum : MathematicalPremise "One and one make two."
+assumption math.std_sum : mathematical "One and one make two."
   states 1 + 1 == 2
 "#;
 
@@ -770,7 +770,7 @@ fn only_a_marked_standard_library_entry_discharges_a_standard_library_premise() 
 fn unproved_assumptions_never_change_the_status() {
     let library = REFEREE.replace(
         "scope frozen {",
-        "assumption numeric.truncation: NumericalApproximation\nscope frozen {\n    allow regime.compression, numeric.truncation",
+        "assumption numeric.truncation: numerical\nscope frozen {\n    allow regime.compression, numeric.truncation",
     );
     let assuming = CANDIDATE.replace(
         "theory proposal {",
@@ -842,10 +842,7 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
     let coverage = markdown.find("## Coverage").unwrap();
     assert!(summary < table && table < coverage, "{markdown}");
     assert!(markdown.contains("| Kind | Block / Target | Missing / Kind | Suggested Next Step |"));
-    assert!(
-        markdown.contains("| `RegimeApproximation` | — |"),
-        "{markdown}"
-    );
+    assert!(markdown.contains("| `regime` | — |"), "{markdown}");
     assert!(markdown.contains("`regime.compression`, `regime.template`"));
 
     let terminal = plumb::report::render_terminal_summary(&parsed.body);

@@ -35,7 +35,7 @@ compare strontium_titanate_shared_tensor: wachtman_110_longitudinal,
   expect compared
   by consistency_graph
 
-assumption regime.sto_isotropic_shear: RegimeApproximation
+assumption regime.sto_isotropic_shear: regime
     "Isotropic elasticity gives the two transverse polarizations of a bulk wave the same velocity, hence the same round-trip time in one cut."
 
 theory isotropic_shear_echo_110 {
@@ -51,7 +51,7 @@ compare strontium_titanate_isotropic_shear_conflict: wachtman_110_transverse_001
   expect conflict certified_enclosure
   by consistency_graph
 
-prediction wachtman_110_longitudinal_from_110: sto_echo.longitudinal_110 {
+benchmark wachtman_110_longitudinal_from_110: sto_echo.longitudinal_110 {
   value wachtman_sto_echo_time(
       wachtman_110_thickness,
       (wachtman_110_c11 + wachtman_110_c12 + 2 * wachtman_110_c44) / 2

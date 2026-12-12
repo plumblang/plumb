@@ -1,17 +1,17 @@
 -- Finite-sample CHSH win-count bound for an event-ready trial sequence.
 import std.core
 
-assumption ontology.chsh_trial_locality: PhysicalOntology
+assumption ontology.chsh_trial_locality: ontology
     "At fixed hidden state and past history, each wing's response depends only on its own setting and the joint response factorizes."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.chsh_setting_bias
       "Conditional on the hidden state, past history and herald, the two setting bits are mutually independent and each bit's probability differs from 1/2 by at most tau."
   stat.chsh_fixed_game_test
       "Every heralded trial has a binary score, with the herald independent of the current settings and outcomes given past history and hidden state. The score rule and trial count are chosen independently of the scored results."
 }
 
-assumption math.chsh_binomial_domination: MathematicalPremise
+assumption math.chsh_binomial_domination: mathematical
     "Binary scores with conditional win probability at most beta after every history are stochastically dominated in total by Binomial(n, beta) at the declared trial count."
 
 -- Elkouss and Wehner (2016), doi:10.1038/npjqi.2016.26, Eq. (20) and Supplementary Lemma 1.

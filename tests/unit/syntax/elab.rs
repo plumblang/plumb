@@ -316,7 +316,7 @@ rule response: (demo.elapsed) -> demo.result
     #[test]
     fn supersession_names_a_conditioned_observation_and_its_requirement() {
         let base = r#"
-assumption ontology.early : PhysicalOntology
+assumption ontology.early : ontology
 role sound : Dimensionless
 role deep : Dimensionless
 inference summary : sound = 1 +- 1 {
@@ -338,7 +338,7 @@ measurement vector : deep = 1 +- 1 {
             assert!(r.has(Code::InvalidSupersession), "{target}: {:#?}", r.diags);
         }
         let r = run(&base
-            .replace("measurement vector", "prediction vector")
+            .replace("measurement vector", "benchmark vector")
             .replace("  supersedes", "  derived from raw\n  supersedes"));
         r.code_at(
             Code::InvalidSupersession,
@@ -452,7 +452,7 @@ measurement rung_{rung:04}: demo.signal = 1 +- 1 {{
     #[test]
     fn ontology_check_distinguishes_columns_in_the_same_pass() {
         let result = run(r#"
-assumption ontology.model: PhysicalOntology
+assumption ontology.model: ontology
 theory calibration {
   assume ontology.model
   def baseline = 2
@@ -477,8 +477,8 @@ measurement b_modeled: demo.signal {
 
     #[test]
     fn measurement_cannot_derive_from_an_ontology_inference() {
-        let src = "assumption ontology.x : PhysicalOntology
-assumption stat.g : StatisticalModel
+        let src = "assumption ontology.x : ontology
+assumption stat.g : statistical
 
 role demo.a : Dimensionless
 inference fiducial_fit : demo.a as Dimensionless {
@@ -512,8 +512,8 @@ measurement m : demo.a as Dimensionless {
 
     #[test]
     fn measurement_cannot_derive_from_ontology_through_any_declaration() {
-        let src = "assumption ontology.x : PhysicalOntology
-assumption stat.g : StatisticalModel
+        let src = "assumption ontology.x : ontology
+assumption stat.g : statistical
 
 role demo.a : Dimensionless
 inference fiducial_fit : demo.a as Dimensionless {
@@ -576,7 +576,7 @@ measurement m : demo.m as Dimensionless {
 
     #[test]
     fn accept_budgets_are_dimensionless() {
-        let src = "assumption stat.g : StatisticalModel
+        let src = "assumption stat.g : statistical
 
 role demo : km
 measurement obs : demo as km {
@@ -648,8 +648,8 @@ compare agreement : obs ~ model.demo
     fn comparing_different_roles_is_a_role_mismatch() {
         let r = run(&replace(
             example("muon_g2"),
-            "prediction a_mu_sm_2025: lepton.a_mu_e11",
-            "role lepton.a_e_e11\nprediction a_mu_sm_2025: lepton.a_e_e11",
+            "benchmark a_mu_sm_2025: lepton.a_mu_e11",
+            "role lepton.a_e_e11\nbenchmark a_mu_sm_2025: lepton.a_e_e11",
         ));
         r.code_at(Code::RoleMismatch, "a_mu_sm_2025");
         assert_eq!(
@@ -721,14 +721,14 @@ claim proof: {goal} by lean "proof.lean""#
 
     #[test]
     fn only_dischargeable_premises_may_state_a_proposition() {
-        for kind in ["MathematicalPremise", "NumericalApproximation"] {
+        for kind in ["mathematical", "numerical"] {
             run(&format!("assumption x.p : {kind}\n  states 1 == 1")).assert_clean();
         }
         for (kind, help) in [
-            ("PhysicalOntology", "remove `states`"),
-            ("RegimeApproximation", "restate the approximation"),
-            ("CalibrationAndInstrument", "remove `states`"),
-            ("StatisticalModel", "remove `states`"),
+            ("ontology", "remove `states`"),
+            ("regime", "restate the approximation"),
+            ("calibration", "remove `states`"),
+            ("statistical", "remove `states`"),
         ] {
             let r = run(&format!("assumption x.p : {kind}\n  states 1 == 1"));
             let diag = r.code_at(Code::MethodGoalMismatch, "x.p");
@@ -745,7 +745,7 @@ claim proof: {goal} by lean "proof.lean""#
         ] {
             let source = format!(
                 "claim proof : 1 == 1 discharges math.p by lean {arg}\n\
-                 assumption math.p : MathematicalPremise\n  states 1 == 1"
+                 assumption math.p : mathematical\n  states 1 == 1"
             );
             run(&source).assert_clean();
             let result = run(&source.replace("by lean ", "by lean refute "));

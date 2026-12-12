@@ -8,19 +8,19 @@ import std.cosmology.recombination (ontology.cold_dark_matter)
 role cluster.erass1_count
     "Number of entries in an observed-redshift bin of the public eRASS1 cosmology sample."
 
-assumption regime.erass1_halo_abundance: RegimeApproximation
+assumption regime.erass1_halo_abundance: regime
     "Ghirardini et al. baseline flat Lambda CDM with massless neutrinos and the Tinker et al. (2008) halo mass function, X-ray count-rate and optical-richness scaling, intrinsic scatter and a contaminant mixture. Use the cosmological priors in Table 1, including the Planck-based H0 prior."
 
-assumption calibration.erass1_selection: CalibrationAndInstrument
+assumption calibration.erass1_selection: calibration
     "Apply the eRASS1 detection model as a function of count rate, redshift and survey position, including the exposure and background dependence, EXT_LIKE > 6 selection, optical confirmation with richness > 3, and 0.1 < z < 0.8 in the 12791 square degree footprint."
 
-assumption calibration.erass1_wl_mass: CalibrationAndInstrument
+assumption calibration.erass1_wl_mass: calibration
     "Use the DES Y3, KiDS-1000 and HSC Y3 weak-lensing mass calibration of Sections 2.3 and 6.2. Propagate the redshift-dependent lensing mass bias, the mass slope, intrinsic scatter and the correlation with X-ray count rate."
 
-assumption stat.erass1_poisson_total: StatisticalModel
+assumption stat.erass1_poisson_total: statistical
     "Poisson check of the total selected count conditional on a supplied expected count after applying the same catalogue selection. It discards the count-rate, redshift, richness and shear distributions of the full likelihood."
 
-assumption stat.erass1_s8_gaussian: StatisticalModel
+assumption stat.erass1_s8_gaussian: statistical
     "Local symmetric Gaussian approximation to the rounded S8 constraint in Eq. (34). Its width includes the marginalization in the source analysis."
 
 artifact erass1_redshift_axes: Axes

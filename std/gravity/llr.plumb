@@ -6,10 +6,10 @@ import std.core
 role gravity.g_dot_over_g: 1/yr
     "Linear coefficient of G(t)/G0 in the solar-system ephemeris fitted to lunar laser ranges."
 
-assumption regime.llr_linear_ephemeris: RegimeApproximation
+assumption regime.llr_linear_ephemeris: regime
     "Use the published LUNAR dynamics, light time, tides and mass evolution (including the ephemeris convention for solar mass loss), with fixed initial lunar core rotation and all other relativistic deviations, including quadratic G drift, set to zero."
 
-assumption stat.llr_drift_gaussian: StatisticalModel
+assumption stat.llr_drift_gaussian: statistical
     "Treat the quoted uncertainty of the separate linear-drift fit as the scale of a scalar Gaussian for this comparison."
 
 inference biskupek_2021_lunar_g_drift: gravity.g_dot_over_g = -5.0e-15 +- 9.6e-15 yr^-1 {

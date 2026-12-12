@@ -31,7 +31,7 @@ claim photon_loss_strictly_dims: forall z in [0, inf),
                         and distance_eta(attenuated_dl(da, z, s), da, z) > 1
   by lean theorem Etherington.photon_loss_flux_and_eta from lake "cosmology/formal/etherington" module Etherington
 
-assumption math.cand.etherington_reciprocity: MathematicalPremise
+assumption math.cand.etherington_reciprocity: mathematical
     "Metric null-geodesic reciprocity with conserved photons gives d_L = (1+z)^2 d_A (eta = 1, tilt epsilon = 0)."
   states forall z in [0, inf),
       forall da in (0 m, inf),

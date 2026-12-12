@@ -38,21 +38,21 @@ roles cepheid {
       "Shared photometry, geometric anchors and abundance data in the Milky Way and Magellanic Cloud metallicity fits."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.breuval24_wfc3_reduction
       "Published HST/WFC3 calibration and phase corrections. W_H = F160W - 0.386(F555W - F814W), W_I = F814W - 1.19(F555W - F814W). The H-band results include the count-rate nonlinearity correction."
   calibration.breuval24_geometric_iron_fit
       "Breuval et al. section 4.3 uses Gaia parallaxes with the Lindegren and residual 14 microarcsecond corrections for the Milky Way and detached-eclipsing-binary distances for the Magellanic Clouds. The quoted [Fe/H] fit uses 0.05 dex uncertainty on each mean abundance."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.breuval24_smc_core
       "Use the 0.6 degree SMC core sample, the published outlier selection informed by the LMC slope and the depth correction refined on the SMC Cepheids. Fit a single linear period relation under those choices."
   regime.breuval24_linear_iron_dependence
       "Fit each galaxy's intercept at a fixed period slope, then fit a linear dependence of intercept on mean [Fe/H] among the Milky Way, LMC and SMC samples."
 }
 
-assumption stat.breuval24_scalar_fit_summary: StatisticalModel
+assumption stat.breuval24_scalar_fit_summary: statistical
     "Use the published one-standard-deviation errors as scalar Gaussian slope summaries. The scatter of individual Cepheids and the covariance between passband fits are separate quantities."
 
 -- Breuval et al. (2024), doi:10.3847/1538-4357/ad630e, Table 3 uses 87 SMC Cepheids

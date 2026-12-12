@@ -37,6 +37,11 @@ summaries. Keep `bounded` systematics separate from Gaussian covariance.
 Declare shared calibration and data lineage once so Plumb can detect
 cancellation, overlap and circular calibration.
 
+A reference observable takes the form
+`benchmark reference: lab.ratio { value 2 derived from benchmark.table }`.
+Name its inputs explicitly. A `benchmark.*` path can identify an opaque source.
+Inside a theory use `predict lab.ratio = 2` to map the theory to the role.
+
 Selective imports accept simple and dotted names and load their dependencies.
 Parameters and binders resolve in their local scope.
 
@@ -84,7 +89,7 @@ the surrogate over the whole box. Write `from y0 within d0 approx s` for an
 initial value known only to within `d0`. Give a surrogate its own bounds with
 `approx s residual <= eps, error <= delta`, or declare the system without
 surrogates and list contiguous pieces `on [a, b] { y approx s } residual <= eps,
-error <= delta`. Discharge a `NumericalApproximation` that
+error <= delta`. Discharge a `numerical` premise that
 states the same proposition, then carry `delta` into a `bounded` systematic that
 the theory's prediction declares: `predict role = s(...) shared surrogate_error
 along 1`. A bounded shift on a prediction is a worst-case range, never variance.
@@ -194,18 +199,19 @@ using a prebuilt Mathlib library in `PLUMB_LEAN_OLEAN_CACHE`.
 `plumb lean goal <file.plumb> --claim <name>` prints the exact target, and
 `plumb lean init` scaffolds the sidecar. Plumb replays the theorem's
 dependency closure in the Lean kernel and checks its axioms. Use
-`states <prop>` on a `MathematicalPremise` or `NumericalApproximation` and
+`states <prop>` on a `mathematical` or `numerical` premise and
 `discharges <premise>` on the claim that proves it, in the same or a
 downstream module, to propagate verified theorems into empirical audits (`plumb trace`,
 `plumb axioms`). Run
 `plumb doctor --lean` to diagnose setup.
 
-Assumption kinds are `PhysicalOntology`, `RegimeApproximation`,
-`NumericalApproximation` (quadrature, surrogate or truncation error),
-`CalibrationAndInstrument`, `StatisticalModel` and `MathematicalPremise`.
+Declare each premise as `assumption name: kind` or group several with
+`assumptions kind { ... }`. The six kinds are `ontology`, `regime`,
+`numerical` (quadrature, surrogate or truncation error),
+`calibration`, `statistical` and `mathematical`.
 `plumb axioms <file.plumb>` sorts every reachable assumption into
 `discharged` (proved by a passing claim), `postulates` (unproved
-`PhysicalOntology`), `empirical_floor` (unproved calibration and statistical
+`ontology`), `empirical_floor` (unproved calibration and statistical
 premises), `open_premises` (unproved regime, numerical and mathematical
 premises) and `tested_domain` (the parameter ranges a verdict is quantified
 over: `<compare>::box.<param>`, a conflict's exact `<compare>::fixed.<param>`

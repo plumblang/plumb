@@ -1,7 +1,7 @@
 -- First-surface power reflectance at a plane dielectric interface.
 import std.core
 
-assumption regime.lossless_dielectric_interface: RegimeApproximation
+assumption regime.lossless_dielectric_interface: regime
     "One plane interface between isotropic, nonmagnetic, lossless media, with incidence below the critical angle and no contribution from a second surface."
 
 -- Fresnel power forms used by Goldfain et al. (2024), Appl. Opt. 63, 7715–7725,

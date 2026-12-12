@@ -2,7 +2,7 @@
 import std.condensed.graphene_transport
 import std.condensed.low_dimensional_graphene (graphene_dirac_interband)
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.crossno_2016_johnson_noise
       "Crossno S2 reduced with bath- and gate-specific Johnson-noise gain in the diffusion-dominated window."
   calibration.majumdar_2025_johnson_noise
@@ -11,7 +11,7 @@ assumptions CalibrationAndInstrument {
       "Use conservative plot-reading intervals for Fig. 1C; these describe the plotted markers and curve."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.majumdar_2025_free_lorenz
       "Fit a free Lorenz ratio to the noise response of each density and temperature using the authors' heat-flow reduction."
   regime.majumdar_2025_fitted_density_curve
@@ -156,10 +156,10 @@ compare optical_sheet_response_cannot_supply_dc_lorenz: majumdar_near_neutral_lo
 
 -- Synthetic transfer check. The 1 nW heating and 0.1 K rise give κ_e = 1.6667 nW/K;
 -- σ_DC = 0.002 S. The width of the check is selected for numerical verification.
-assumption stat.synthetic_graphene_transfer: StatisticalModel
+assumption stat.synthetic_graphene_transfer: statistical
     "Synthetic readout width for exercising the transfer rules."
 
-prediction graphene_transfer_fixture: graphene_transport.normalized_lorenz_ratio = 1.70585 +- 0.001 {
+benchmark graphene_transfer_fixture: graphene_transport.normalized_lorenz_ratio = 1.70585 +- 0.001 {
   derived from benchmark.synthetic_graphene_transfer
   assuming stat.synthetic_graphene_transfer
 }

@@ -1,7 +1,7 @@
 -- Dziewonski and Anderson (1981), doi:10.1016/0031-9201(81)90046-7, Sec. 6, Table I (p. 308).
 import std.core
 
-assumption regime.prem_1981_isotropic_lower_mantle: RegimeApproximation
+assumption regime.prem_1981_isotropic_lower_mantle: regime
     "Use the spherically symmetric PREM inversion and local isotropic elastic wave speeds at the 1 s reference period."
 
 -- Table I, lower mantle between 3630 and 5600 km geocentric radius. Exclude

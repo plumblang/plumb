@@ -9,10 +9,10 @@ roles global21 {
       "Signed multiplier of the complete EDGES best-fitting monopole template in the SARAS 3 band."
 }
 
-assumption calibration.edges_2018_foreground_chromaticity: CalibrationAndInstrument
+assumption calibration.edges_2018_foreground_chromaticity: calibration
     "Use the EDGES low-band foreground model, beam chromaticity, instrument calibration and validation cuts used to identify the flattened Gaussian."
 
-assumption stat.edges_2018_trial_envelope: StatisticalModel
+assumption stat.edges_2018_trial_envelope: statistical
     "Use the published envelope of the 99% marginal statistical intervals and the best-fit shifts across hardware and processing trials. Compare individual coordinates only."
 
 inference edges_2018_monopole_depth: global21.absorption_depth {
@@ -70,13 +70,13 @@ def edges_2018_best_fit_monopole(frequency: MHz): K =
 
 -- Singh et al., Nat. Astron. 6, 607 (2022), arXiv:2112.06778, Eq. (1)
 -- and Figs. 3–4. The scale is specific to the full EDGES template.
-assumption calibration.saras_3_foreground_chromaticity: CalibrationAndInstrument
+assumption calibration.saras_3_foreground_chromaticity: calibration
     "Use the sixth-order log-frequency foreground and calibration polynomial, SARAS 3 efficiency, water emission and receiver corrections over its 55–85 MHz analysis band."
 
-assumption regime.saras_3_edges_best_fit_shape: RegimeApproximation
+assumption regime.saras_3_edges_best_fit_shape: regime
     "Scale the complete fixed EDGES best-fitting template in the SARAS 3 band without changing its frequency, width or flattening."
 
-assumption stat.saras_3_scale_envelope: StatisticalModel
+assumption stat.saras_3_scale_envelope: statistical
     "Use the published approximately one-sigma scale interval including the calibration and residual systematics sensitivity. The statistics-only errors on the scale are +0.50 and -0.51; the authors report ±0.60 after including those sensitivities."
 
 inference saras_3_edges_best_fit_scale: global21.edges_best_fit_scale {

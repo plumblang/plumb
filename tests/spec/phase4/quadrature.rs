@@ -2,7 +2,7 @@ use crate::support::edit::replace_in;
 use crate::support::{Case, Interval, Rat};
 use plumb::domain::ConflictKind;
 
-const SOURCE: &str = r#"assumption regime.flat_flrw_background : RegimeApproximation
+const SOURCE: &str = r#"assumption regime.flat_flrw_background : regime
 
 theory flat_flrw {
   param Omega_m : Dimensionless

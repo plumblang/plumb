@@ -56,7 +56,7 @@ compare separate_endpoints_have_no_joint_limit: lz_ws2022_ws2024_si_limit,
   expect blocked incompatible_conditioning
   by exclusion_contour
 
-assumption regime.wimp_cold_stream: RegimeApproximation
+assumption regime.wimp_cold_stream: regime
     "Use a cold stream contribution that changes the laboratory velocity distribution and the xenon recoil spectrum."
 
 theory elastic_wimp_with_cold_stream {

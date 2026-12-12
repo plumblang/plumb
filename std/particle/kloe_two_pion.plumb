@@ -51,16 +51,16 @@ artifact kloe18_pipi_cov: Table[GeV^2, GeV^2, Dimensionless, Dimensionless]
   axes kloe18_pipi_cov_axes
   rows 1035
 
-assumption calibration.kloe18_pipi_bare: CalibrationAndInstrument
+assumption calibration.kloe18_pipi_bare: calibration
     "KLOE combined its three ISR determinations, removed vacuum polarization and included final-state radiation on the published invariant-mass-squared grid."
 
-assumption regime.kloe18_pipi_midpoint: RegimeApproximation
+assumption regime.kloe18_pipi_midpoint: regime
     "Approximate the two dispersion weights at the published s' centers, with width 0.01 GeV², the adopted muon mass, Thomson alpha and fixed M_Z = 91.1875 GeV."
 
-assumption stat.kloe18_total_covariance: StatisticalModel
+assumption stat.kloe18_total_covariance: statistical
     "Use the combined KLOE total covariance with local fit-error inflation, including correlations across KLOE08, KLOE10 and KLOE12. Symmetrize the final printed digits."
 
-assumption stat.pipi_window_marginals: StatisticalModel
+assumption stat.pipi_window_marginals: statistical
     "Treat the quoted total errors of the separate dispersion estimates as marginal standard deviations. Leave the inter-experiment correlation free over its full positive-semidefinite range."
 
 def kloe18_mu_weight(s: GeV^2) = 0.01 * lo_hvp_kernel(s / m_mu_energy^2)

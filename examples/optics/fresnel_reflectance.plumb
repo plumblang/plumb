@@ -6,7 +6,7 @@ import std.optics.fused_silica (fused_silica_phase_index_air, regime.malitson_fu
 -- Sec. 3.C and Fig. 4(b). A 12 mm wedged UV fused-silica window separates the two
 -- reflected beams. The first-surface data are for p polarization at nominal 45°
 -- incidence, with 1 nm spectral resolution and 0.2° incident-angle uncertainty.
-assumption calibration.goldfain_2024_reflectance: CalibrationAndInstrument
+assumption calibration.goldfain_2024_reflectance: calibration
     "Goldfain et al. Fig. 4(b) p-polarized first-surface spectrophotometer readings on a wedged window."
 
 -- Every red detector marker read from Fig. 4(b), left to right, in plotted nm and

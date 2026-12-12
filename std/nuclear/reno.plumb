@@ -17,28 +17,28 @@ roles neutrino {
   abs_delta_m2_ee: eV^2 "Absolute effective electron-flavour mass-squared splitting |Δm²ee|"
 }
 
-assumption calibration.reno_2025_gd_selection: CalibrationAndInstrument
+assumption calibration.reno_2025_gd_selection: calibration
     "RENO n-Gd IBD selection, live times and residual background estimates for 1.2 < E_prompt < 8.0 MeV"
 
-assumption calibration.reno_2025_background_model: CalibrationAndInstrument
+assumption calibration.reno_2025_background_model: calibration
     "Estimate the residual Li/He yield using the shared spectral shape from both detectors, the simulated IBD spectrum and the 7–12 MeV control fit."
 
-assumption regime.reno_2025_expected_spectrum: RegimeApproximation
+assumption regime.reno_2025_expected_spectrum: regime
     "Use RENO's published near-to-far transfer for its six-core flux and inverse beta decay cross section."
 
-assumption stat.reno_2025_rate_uncertainty: StatisticalModel
+assumption stat.reno_2025_rate_uncertainty: statistical
     "Gaussian approximation to each published Table VI rate uncertainty"
 
-assumption ontology.reno_2025_three_flavour: PhysicalOntology
+assumption ontology.reno_2025_three_flavour: ontology
     "Three-flavour electron-antineutrino vacuum survival, Eq. (1)"
 
-assumption regime.reno_2025_short_baseline: RegimeApproximation
+assumption regime.reno_2025_short_baseline: regime
     "Effective mass splitting in the short-baseline survival approximation, Eq. (2)"
 
-assumption calibration.reno_2025_spectral_response: CalibrationAndInstrument
+assumption calibration.reno_2025_spectral_response: calibration
     "RENO near-to-far spectral transfer, relative energy scale and efficiency"
 
-assumption stat.reno_2025_spectral_pulls: StatisticalModel
+assumption stat.reno_2025_spectral_pulls: statistical
     "Far-to-near prompt-spectrum chi-squared with systematic pull parameters, Eq. (4)"
 
 -- Sec. VI counts and Table VI live times and background rates, by detector.

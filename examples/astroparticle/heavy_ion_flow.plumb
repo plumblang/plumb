@@ -22,7 +22,7 @@ role fixture.v2_4 "Fixture four-particle elliptic flow amplitude"
 
 role fixture.c2_4 "Fixture four-particle elliptic cumulant"
 
-prediction gaussian_flow_amplitude_fixture: fixture.v2_4 {
+benchmark gaussian_flow_amplitude_fixture: fixture.v2_4 {
   value 0.05
   noise gaussian(sigma = 0.001)
   derived from benchmark.gaussian_flow_amplitude

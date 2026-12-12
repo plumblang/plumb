@@ -101,7 +101,7 @@ claim strain_response_matches_full_grid: 1.554e-7
   by interval_enclosure
 
 -- This numerical regression window around the Fig. 4 ordinate exercises the strain rule.
-assumption stat.strain_ordinate_reference: StatisticalModel
+assumption stat.strain_ordinate_reference: statistical
     "For this numerical regression, scale the squared residual by the square of the window half-width."
 
 inference strain_ordinate_reference: siren.relative_strain_likelihood {

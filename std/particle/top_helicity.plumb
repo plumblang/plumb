@@ -7,16 +7,16 @@ roles top {
   w_right_fraction "Positive W+ helicity fraction and its negative W− CP conjugate"
 }
 
-assumption ontology.top_w_leptonic_va: PhysicalOntology
+assumption ontology.top_w_leptonic_va: ontology
     "The W decay to a charged lepton and neutrino has the standard left-chiral angular analyzer"
 
-assumption ontology.top_helicity_cp_conjugate: PhysicalOntology
+assumption ontology.top_helicity_cp_conjugate: ontology
     "Top and antitop have common CP-conjugate helicity fractions"
 
-assumption regime.atlas_cms_top_helicity_templates: RegimeApproximation
+assumption regime.atlas_cms_top_helicity_templates: regime
     "The ATLAS and CMS production and selection response and background treatment apply when varying the common helicity-angle templates"
 
-assumption stat.atlas_cms_top_helicity_gaussian: StatisticalModel
+assumption stat.atlas_cms_top_helicity_gaussian: statistical
     "The unconstrained BLUE summary is approximated by a joint Gaussian with total covariance reconstructed from the rounded Table 7 entries"
 
 -- ATLAS and CMS, JHEP 08 (2020) 051, §3.3 and Table 3.
@@ -64,10 +64,10 @@ rule top_right_helicity_from_normalization: (
 ) -> top.w_right_fraction
   = top_w_remaining_helicity(w_longitudinal_fraction, w_left_fraction)
 
-assumption ontology.top_wtb_va: PhysicalOntology
+assumption ontology.top_wtb_va: ontology
     "The tWb vertex is purely left-chiral, with no tensor couplings"
 
-assumption regime.top_w_helicity_tree: RegimeApproximation
+assumption regime.top_w_helicity_tree: regime
     "On-shell two-body t to W b decay at tree level with m_t > m_W > 0 and a massless bottom quark"
 
 -- Czarnecki, Körner and Piclum, Phys. Rev. D 81 (2010) 111503,

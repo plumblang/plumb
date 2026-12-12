@@ -11,16 +11,16 @@ role growth.planck_sz_amplitude
 role cluster.planck_one_minus_b
     "Hydrostatic X-ray mass divided by true halo mass in the Planck SZ relation."
 
-assumption regime.planck_sz_mass_function: RegimeApproximation
+assumption regime.planck_sz_mass_function: regime
     "Flat Lambda CDM, Tinker et al. (2008) halo mass function, lognormal SZ scatter and Eqs. (7)–(8) with beta fixed at 2/3 for Table 3; alpha is free in the 2D count likelihood."
 
-assumption calibration.planck_sz_mmf3_selection: CalibrationAndInstrument
+assumption calibration.planck_sz_mmf3_selection: calibration
     "Use the MMF3 sky mask, q > 6 detection, sky-position and angular-size dependent filter noise, and the analytical error-function completeness of Eq. (14) conditional on the true SZ signal."
 
-assumption calibration.planck_sz_fixed_mass_scale: CalibrationAndInstrument
+assumption calibration.planck_sz_fixed_mass_scale: calibration
     "Hold 1-b at 0.8, as in the fixed-mass-scale MMF3 comparison in Section 6 and Appendix A.1."
 
-assumption calibration.planck_sz_cccp_mass_scale: CalibrationAndInstrument
+assumption calibration.planck_sz_cccp_mass_scale: calibration
     "Marginalize a constant 1-b using the Canadian Cluster Comparison Project weak-lensing prior 0.780 ± 0.092, as in the Table 3 baseline."
 
 -- XXIV §5.2 labels the SDSS input MGS but cites Padmanabhan et al. (2012),
@@ -29,16 +29,16 @@ assumption calibration.planck_sz_cccp_mass_scale: CalibrationAndInstrument
 -- uses Ross et al. (2015) DR7 MGS at z = 0.15 (doi:10.1093/mnras/stv154).
 -- The shared inputs are 6dFGS (Beutler et al. 2011) and BOSS DR11 LOWZ and CMASS
 -- (Anderson et al. 2014, doi:10.1093/mnras/stu523).
-assumption stat.planck_sz_external_priors: StatisticalModel
+assumption stat.planck_sz_external_priors: statistical
     "Table 3 baseline combines SZ counts with the galaxy BAO, BBN baryon-density prior, and Planck 2013 spectral-index prior described in Section 5.2."
 
-assumption stat.planck_sz_table3_gaussian: StatisticalModel
+assumption stat.planck_sz_table3_gaussian: statistical
     "Local Gaussian approximation to the reported Table 3 marginal width for the native growth coordinate."
 
-assumption stat.planck_sz_cccp_gaussian: StatisticalModel
+assumption stat.planck_sz_cccp_gaussian: statistical
     "Planck XXIV Table 2 uses a Gaussian on 1-b for the CCCP weak-lensing calibration."
 
-assumption stat.planck_sz_total_count: StatisticalModel
+assumption stat.planck_sz_total_count: statistical
     "Total-count Poisson deviance for the stated MMF3 sample, conditional on a supplied selection-folded mean. It discards the redshift and signal-to-noise distribution in Eq. (15)."
 
 rule planck_sz_amplitude_from_growth: (

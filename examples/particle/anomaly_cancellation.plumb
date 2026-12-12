@@ -3,7 +3,7 @@ import std.gauge
 
 -- Conjugating a right-handed field flips Y and conjugates its representation once.
 -- Q_em = T_3 + Y.
-assumption math.left_handed_weyl_basis: MathematicalPremise
+assumption math.left_handed_weyl_basis: mathematical
     "Left-handed Weyl basis with fixed hypercharge"
 
 -- d3, d2: SU(3) and SU(2) dimensions. T3, T2: SU(3) and SU(2) Dynkin indices (T(fund) = 1/2).

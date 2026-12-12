@@ -462,13 +462,13 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
     #[test]
     fn parity_exports_exact_fixed_point_chi2_and_refuses_bad_inputs() {
         let dir = tempdir().unwrap();
-        let referee = r#"assumptions StatisticalModel {
+        let referee = r#"assumptions statistical {
   stat.demo "Independent Gaussian noise."
 }
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   cal.zp "Shared calibration zero-point."
 }
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.extra "Requires explicit grant."
 }
 roles demo {
@@ -664,7 +664,7 @@ theory linear {
         }
 
         // Unit-bearing parsec-scaled parameter box (`km/s/Mpc`) enforces containment cleanly.
-        let unit_referee = r#"assumptions StatisticalModel {
+        let unit_referee = r#"assumptions statistical {
   stat.demo "Independent Gaussian noise."
 }
 roles cosmo {
@@ -725,7 +725,7 @@ theory planck_pair {
   predict cosmo.hubble_constant = 67.36 km/s/Mpc
   predict cosmo.drag_horizon = 147.09 Mpc
 }
-assumption stat.joint_pair: StatisticalModel
+assumption stat.joint_pair: statistical
 correlated pair: planck_2018_h0, planck_2018_rd cov 0.0367 km/s assuming stat.joint_pair
 compare joint_marginals: planck_2018_h0, planck_2018_rd ~ planck_pair
   accept chi2 <= 9 by consistency_graph

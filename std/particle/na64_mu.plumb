@@ -20,19 +20,19 @@ roles na64 {
 release na64_mu_2022:
     "Andreev et al. (NA64), Phys. Rev. Lett. 132, 211803 (2024), doi:10.1103/PhysRevLett.132.211803. 2022 muon pilot data, Eq. (1), Table I and Fig. 4 left. Preprint arXiv:2401.01708, Fig. 3."
 
-assumption calibration.na64_mu_signal_box: CalibrationAndInstrument
+assumption calibration.na64_mu_signal_box: calibration
     "Use the 160 GeV/c muon beam, active Pb/scintillator target, both trigger configurations, and the published acceptance and efficiency for p_out <= 80 GeV/c and E_CAL < 12 GeV, with the veto and pile-up corrections."
 
-assumption regime.na64_mu_bremsstrahlung: RegimeApproximation
+assumption regime.na64_mu_bremsstrahlung: regime
     "At fixed mass the muon bremsstrahlung rate is proportional to g'^2 with the published Z' production kinematics, including the collaboration's cross-section and yield systematics."
 
-assumption regime.na64_mu_invisible_scaling: RegimeApproximation
+assumption regime.na64_mu_invisible_scaling: regime
     "All invisible decays have the same missing-momentum acceptance as neutrinos, visible decays give negligible accepted signal, and the new decay channels leave production and the narrow-width approximation intact. At or below the dimuon threshold, the reference tree-level invisible branching fraction is unity."
 
-assumption stat.na64_mu_2022_cls: StatisticalModel
+assumption stat.na64_mu_2022_cls: statistical
     "Use the observed 90% modified-frequentist exclusion in Fig. 4, from the profile likelihood for the two trigger samples and the background and signal uncertainties. The data are zero candidates with estimated background 0.07 +/- 0.03."
 
-assumption regime.na64_mu_fig4_reading: RegimeApproximation
+assumption regime.na64_mu_fig4_reading: regime
     "Use only the tabulated mass points digitized from the published vector paths. Allow 6% relative reading uncertainty (curve stroke, coordinate rounding and tabulation) as a deterministic shift."
 
 measurement na64_mu_2022_exposure: na64.muons_on_target = 1.98e10 +- 0.02e10 {
@@ -101,10 +101,10 @@ rule na64_signal_equivalent_coupling: (
 -- The gray CCFR curve in NA64 Fig. 4 left uses a finite-mass mediator,
 -- from the CCFR reduction of Altmannshofer et al., PRL 113, 091801 (2014),
 -- Eq. (16) and Figs. 2–3 (arXiv:1406.2332v2). Its limit reuses the CCFR sample.
-assumption regime.ccfr_light_mediator_curve: RegimeApproximation
+assumption regime.ccfr_light_mediator_curve: regime
     "Use the finite-mass CCFR reduction in NA64 Fig. 4 left, with the same muon and muon-neutrino vector-model couplings and the published CCFR flux and rate normalization."
 
-assumption stat.ccfr_light_mediator_95: StatisticalModel
+assumption stat.ccfr_light_mediator_95: statistical
     "Use membership in the published 95% C.L. CCFR set for the L_mu - L_tau vector."
 
 artifact na64_mu_fig4_ccfr_axes: Axes
@@ -134,7 +134,7 @@ inference ccfr_finite_zprime_coupling_limit: Vector[na64_mu_fig4_ccfr_axes, Dime
       regime.na64_mu_fig4_reading valid when predicted >= 0
 }
 
-assumption regime.lmu_ltau_one_loop: RegimeApproximation
+assumption regime.lmu_ltau_one_loop: regime
     "The vector produces the perturbative one-loop contribution from Escudero et al., Eq. (2.4). At 10 MeV use the midpoint of the certified coefficient enclosure from std.leptons, with relative error below 5e-9."
 
 rule muon_anomaly_from_zprime_10mev: (

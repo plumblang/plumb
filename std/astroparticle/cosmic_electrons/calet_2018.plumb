@@ -10,16 +10,16 @@ table calet_2018_feature_bins(lo, hi, mean_energy, flux, stat, sys_down, sys_up)
   | feature => 1318.3, 1513.6, 1400.8, 1.67, 0.52, 0.12, 0.19
   | above => 1513.6, 1737.8, 1618.3, 1.88, 0.52, 0.14, 0.22
 
-assumption calibration.calet_dampe_energy_bins: CalibrationAndInstrument
+assumption calibration.calet_dampe_energy_bins: calibration
     "Compare the two published e+ plus e- fluxes in identical nominal energy bins, holding each detector's energy calibration and response fixed."
 
-assumption stat.calet_dampe_local_pull: StatisticalModel
+assumption stat.calet_dampe_local_pull: statistical
     "Standardize each single-bin difference by the independent detectors' tabulated statistical errors, using a local Gaussian approximation."
 
 -- One inward excursion of each quoted aggregate systematic, a sensitivity calculation.
 -- CALET includes its common 3.2% normalization in the aggregate. Its absolute
 -- energy-scale uncertainty is excluded. The excursions carry no coverage probability.
-assumption calibration.calet_dampe_systematic_excursion: CalibrationAndInstrument
+assumption calibration.calet_dampe_systematic_excursion: calibration
     "Shift both fluxes once toward agreement by their own directional tabulated systematic, retaining the published statistical errors."
 
 roles cre {
@@ -29,7 +29,7 @@ roles cre {
       "All-electron differential flux per steradian in the 1318.3 to 1513.6 GeV DAMPE bin."
 }
 
-assumption stat.calet_2018_bin_statistical: StatisticalModel
+assumption stat.calet_2018_bin_statistical: statistical
     "Gaussian approximation to CALET's single-bin 68% statistical error at fixed detector calibration."
 
 -- Supplemental Table I, same events in CALET's native binning. Statistical error only.

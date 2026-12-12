@@ -15,7 +15,7 @@ roles materials {
   diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   -- R_H = h / (i * e^2) for each host.
   ontology.qhe_host_independent "Host-independent quantized Hall resistance"
   ontology.phonon_mediated_pairing "Phonon-mediated s-wave Cooper pairing"
@@ -24,7 +24,7 @@ assumptions PhysicalOntology {
   ontology.debye_phonon_spectrum "Quantized Debye phonon spectrum"
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- The resistance comparison uses fully quantized devices with zero longitudinal resistance.
   calibration.cryogenic_current_comparator "Cryogenic current comparator on quantized plateaus"
   -- Read the gap edge from the current–voltage curve of evaporated films.
@@ -33,7 +33,7 @@ assumptions CalibrationAndInstrument {
   calibration.diamond_dilation_bound "Bounded diamond heat-capacity dilation correction"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   -- Uncorrelated noise dominates the standard uncertainty of the 28-comparison mean.
   stat.gaussian_qhe_comparison "Gaussian uncertainty on weighted Hall comparison"
   stat.gaussian_gap_ratio
@@ -42,7 +42,7 @@ assumptions StatisticalModel {
   stat.calorimetry_one_percent "Adopted one-percent Gaussian calorimetry uncertainty"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   -- T_c / omega_ln tends to zero.
   regime.bcs_weak_coupling "Instantaneous weak pairing at low critical temperature"
   regime.sn_pb_low_temperature_gap
@@ -57,7 +57,7 @@ assumptions RegimeApproximation {
   regime.classical_equipartition "Heat capacity k_B per mode"
 }
 
-assumptions MathematicalPremise {
+assumptions mathematical {
   -- For n >= 1, set b = H_n - ln(n) - 1/(2n) + 1/(12n^2).
   -- Then b - 1/(120n^4) < gamma < b.
   math.euler_maclaurin_harmonic "Euler–Maclaurin bounds for harmonic sums"
@@ -100,7 +100,7 @@ inference mu_0_codata2022: em.vacuum_permeability = 1.25663706127e-6 +- 2e-16 N/
 
 -- alpha = mu_0 * c / (2 * R_K) looks like an electrical determination of alpha, but it only returns the
 -- alpha that mu_0 was computed from.
-prediction alpha_from_mu_0_and_r_k: atomic.fine_structure_alpha {
+benchmark alpha_from_mu_0_and_r_k: atomic.fine_structure_alpha {
   value mu_0_codata2022 * (c / (2 * R_K))
   derived from mu_0_codata2022
 }
@@ -285,7 +285,7 @@ inference carbotte_pb_spectral_input: materials.tc_over_log_phonon_energy {
   conditioned on carbotte_pb_eliashberg_calculation requires regime.carbotte_pb_spectrum
 }
 
-prediction carbotte_pb_eliashberg_gap: materials.bcs_gap_ratio {
+benchmark carbotte_pb_eliashberg_gap: materials.bcs_gap_ratio {
   value carbotte_pb_gap_ratio
   derived from benchmark.carbotte_pb_spectrum_and_tc
   assuming regime.carbotte_pb_spectrum

@@ -10,10 +10,10 @@ import std.particle.z_pole (
 role ew.invisible_width_in_neutrino_units
     "Invisible Z width divided by the reference massless SM-neutrino partial width"
 
-assumption calibration.janot_jadach_lep_luminosity: CalibrationAndInstrument
+assumption calibration.janot_jadach_lep_luminosity: calibration
     "Revised small-angle Bhabha cross sections and beam-induced luminosity corrections for the four LEP experiments."
 
-assumption stat.janot_jadach_width_summary: StatisticalModel
+assumption stat.janot_jadach_width_summary: statistical
     "Gaussian approximation to the published uncertainty on the combined width ratio from the electroweak fit."
 
 -- Section 6 uses this updated SM ratio, with its uncertainty of 0.00021

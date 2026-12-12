@@ -174,9 +174,9 @@ fn cepheid_bias_pooling_vs_exact_cancellation_and_angular_parallax() {
     let src = r#"
 import std.astronomy.ladder.cepheids
 
-assumption calibration.synthetic_photometric_offset: CalibrationAndInstrument "Simulated shared magnitude zero-point."
-assumption calibration.synthetic_metallicity_shift: CalibrationAndInstrument "Simulated shared abundance-related magnitude shift."
-assumption stat.synthetic_cepheid_scatter: StatisticalModel "Simulated independent Gaussian magnitude errors."
+assumption calibration.synthetic_photometric_offset: calibration "Simulated shared magnitude zero-point."
+assumption calibration.synthetic_metallicity_shift: calibration "Simulated shared abundance-related magnitude shift."
+assumption stat.synthetic_cepheid_scatter: statistical "Simulated independent Gaussian magnitude errors."
 
 nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming calibration.synthetic_photometric_offset, stat.synthetic_cepheid_scatter
 bounded ceph_metal_sys: abs(delta) <= 0.020 mag assuming calibration.synthetic_metallicity_shift, stat.box_bound_modeling
@@ -425,9 +425,9 @@ fn constructed_three_way_indirect_h0_conflict_isolates_exact_mus() {
     let src = r#"
 import std.astronomy.ladder.parallax
 
-assumption calibration.local_h0_synth : CalibrationAndInstrument "Synthetic tight local H0 calibration."
-assumption ontology.early_rd_synth    : PhysicalOntology "Synthetic tight early-universe drag horizon."
-assumption regime.bao_hrd_synth       : RegimeApproximation "Synthetic tight BAO H0*r_d product."
+assumption calibration.local_h0_synth : calibration "Synthetic tight local H0 calibration."
+assumption ontology.early_rd_synth    : ontology "Synthetic tight early-universe drag horizon."
+assumption regime.bao_hrd_synth       : regime "Synthetic tight BAO H0*r_d product."
 
 role synth.h0  : km/s/Mpc
 role synth.rd  : Mpc

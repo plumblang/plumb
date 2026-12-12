@@ -15,19 +15,19 @@ roles slsn_magnetar {
   floor_temperature: K "Photosphere temperature once the photosphere recedes"
 }
 
-assumption ontology.slsn_vacuum_dipole: PhysicalOntology
+assumption ontology.slsn_vacuum_dipole: ontology
     "Use a 1.4 solar mass neutron star, a vacuum dipole with the perpendicular field convention of Nicholl et al., and full thermalization of the released energy."
 
-assumption regime.slsn_grey_diffusion: RegimeApproximation
+assumption regime.slsn_grey_diffusion: regime
     "Use one-zone Arnett diffusion with constant grey opacity, a homologous ejecta velocity and the diffusion constant 13.7. Neglect high-energy leakage over the modeled phases."
 
-assumption regime.slsn_blackbody_400: RegimeApproximation
+assumption regime.slsn_blackbody_400: regime
     "Use a spherical blackbody with photospheric speed equal to ejecta speed until the temperature floor, then recede at fixed temperature while conserving bolometric luminosity. Use a photon-counting AB top hat from 360 to 440 nm, following Inserra et al. (2018), doi:10.3847/1538-4357/aaaaaa."
 
-assumption regime.slsn_unimodal_peak: RegimeApproximation
+assumption regime.slsn_unimodal_peak: regime
     "Require a single 400 nm maximum between 1.2 and 1.5 diffusion times, so a certified sign change of the magnitude slope locates it."
 
-assumption numeric.slsn_peak_phase: NumericalApproximation
+assumption numeric.slsn_peak_phase: numerical
     "Report the photometry at a phase certified to lie within 0.001 rest-frame days of the 400 nm maximum. The reported peak magnitude, and the magnitude 30 days later, then differ from those at the maximum by at most 0.001 d times the largest absolute magnitude slope within 0.001 d of the maximum, or of the phase 30 days after it. The rules do not apply this shift; a comparison carries it as a bounded systematic."
 
 assumptions slsn_magnetar_model = ontology.slsn_vacuum_dipole,

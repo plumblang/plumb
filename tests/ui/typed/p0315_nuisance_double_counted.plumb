@@ -1,8 +1,8 @@
 -- expect: P0315 zp_cal#3
 import std.astronomy.photometry
 
-assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
-assumption stat.gaussian_magnitudes     : StatisticalModel
+assumption calibration.sn_zeropoint_tie : calibration
+assumption stat.gaussian_magnitudes     : statistical
 
 artifact sn_axes     : Axes   from "data/sn.axes.json"
 artifact sn_table    : Table  from "data/sn.table.json"    axes sn_axes

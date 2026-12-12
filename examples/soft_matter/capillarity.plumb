@@ -2,10 +2,10 @@
 -- Distilled-water rise in borosilicate glass at 23 ± 1 °C, with a separate pendant-drop tension.
 import std.soft_matter.capillarity
 
-assumption calibration.baek_water_capillary: CalibrationAndInstrument
+assumption calibration.baek_water_capillary: calibration
     "Baek et al.'s 0.4 mm inner radius tube, video height and separate pendant-drop tension for distilled water."
 
-assumption regime.baek_water_density: RegimeApproximation
+assumption regime.baek_water_density: regime
     "Use the 22–24 °C air-free water density range at 101.325 kPa, neglect air density, and adopt standard gravity."
 
 -- Table 1, r = 0.4 mm row; §2.2 reports a one-pixel vertical alignment error. Treat this

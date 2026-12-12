@@ -7,10 +7,10 @@ import std.cosmology.cmb.planck_2018 (
 )
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 
-assumption regime.planck_free_helium_transfer: RegimeApproximation
+assumption regime.planck_free_helium_transfer: regime
     "Use the free-helium variable-N_eff Planck+BAO fit in flat Lambda CDM with adiabatic perturbations and free-streaming relativistic species at recombination."
 
-assumption stat.planck_free_helium_gaussian: StatisticalModel
+assumption stat.planck_free_helium_gaussian: statistical
     "Approximate the released Planck+BAO free-helium posterior by its weighted marginal mean and covariance in effective radiation and helium nucleon fraction."
 
 artifact interacting_planck_axes: Axes

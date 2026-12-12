@@ -5,10 +5,10 @@
 -- The matching v1 deposit is CC BY 4.0 (https://doi.org/10.5281/zenodo.16284118).
 import std.astronomy.galaxies.rotation (kinematics.v_flat)
 
-assumption calibration.sparc_tilted_disk_curve: CalibrationAndInstrument
+assumption calibration.sparc_tilted_disk_curve: calibration
     "Use the published SPARC deprojected H I tracer rotation curve at its adopted orientation and distance. Ring errors account for the fit and kinematic asymmetry under that geometry."
 
-assumption regime.sparc_outer_flat_selection: RegimeApproximation
+assumption regime.sparc_outer_flat_selection: regime
     "Lelli et al. (2016), ApJL 816 L14, section 2.2. Start at the two outer rows in radius order, update the mean while each successive inward row is within five percent of it, and require at least three rows."
 
 -- Every supplied radius for both galaxies. Radii are kpc at the release distances.
@@ -112,5 +112,5 @@ inference sparc_ugc6930_reported_flat_speed: kinematics.v_flat {
       regime.sparc_outer_flat_selection
 }
 
-assumption stat.sparc_flat_catalogue_summary: StatisticalModel
+assumption stat.sparc_flat_catalogue_summary: statistical
     "Represent the printed Table 1 speed and error as one Gaussian marginal. It shares the original H I data with the constituent rings."

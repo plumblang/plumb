@@ -4,13 +4,13 @@ import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_
 -- Tables 2 and H1 (arXiv:2009.00016). T = T0 (rho_b / mean(rho_b))^(gamma-1).
 -- Use the reported bands marginally. The joint fits give correlated
 -- T0 and gamma; Table H1 supplies an error budget, not a joint covariance.
-assumption calibration.gaikwad_2021_continuum: CalibrationAndInstrument
+assumption calibration.gaikwad_2021_continuum: calibration
     "Use the selected high-resolution QSO forest spectra, masking and continuum placement of Gaikwad et al.; Table H1 propagates the tested ±5% continuum-placement perturbation into T0 and gamma."
 
-assumption regime.gaikwad_2021_sherwood_thermal: RegimeApproximation
+assumption regime.gaikwad_2021_sherwood_thermal: regime
     "Use the Sherwood-based flat ΛCDM cold-dark-matter hydrodynamical models with CITE thermal histories, mean-flux matching and the joint flux power, wavelet, curvature and Doppler parameter statistics."
 
-assumption stat.gaikwad_2021_thermal_marginal: StatisticalModel
+assumption stat.gaikwad_2021_thermal_marginal: statistical
     "Use the Table 2 one-sigma marginal band with the reported total uncertainty. The total adds the statistical, model, cosmological and metal terms in quadrature and the continuum term linearly. The H1 components are retained separately and do not define a joint covariance or deterministic support."
 
 table gaikwad_2021_t0_error_budget(redshift, statistical, model, cosmological, metals, continuum, best_fit, total)

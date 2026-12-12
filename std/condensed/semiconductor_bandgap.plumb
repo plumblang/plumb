@@ -2,13 +2,13 @@
 -- https://doi.org/10.1103/PhysRev.111.1245, Table I final E column and Fig. 9.
 -- All 11 temperatures, in ascending K, with printed energies in eV.
 -- Numeric transcription from the article published by permission of HMSO. No spectra or figures reproduced.
-assumption calibration.macfarlane_si_air_scale: CalibrationAndInstrument
+assumption calibration.macfarlane_si_air_scale: calibration
     "Divide the printed photon energies by 1.00045, as specified in the note added in proof, for the air wavelength and wavelength-to-energy conversion corrections."
 
-assumption regime.macfarlane_si_exciton_thresholds: RegimeApproximation
+assumption regime.macfarlane_si_exciton_thresholds: regime
     "Use the threshold decomposition of the measured transmission into phonon-assisted indirect exciton components, with Eq. (11) removing the phonon energy."
 
-assumption regime.si_temperature_independent_binding: RegimeApproximation
+assumption regime.si_temperature_independent_binding: regime
     "The exciton binding energy is constant over this temperature interval, so a shift of the indirect band gap gives the shift of the exciton edge."
 
 -- The only transcribed observable is E, the inferred exciton energy. Table I

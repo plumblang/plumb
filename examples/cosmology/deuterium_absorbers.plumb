@@ -72,7 +72,7 @@ claim cooke_row_likelihood_ratio: 9.8508
   expect conditional_result
   by interval_enclosure
 
-assumption numerics.pisanti_dh_accuracy: NumericalApproximation
+assumption numerics.pisanti_dh_accuracy: numerical
     "Use the reported Appendix B relative accuracy as an envelope on (fit - network) / network. This tests interpolation sensitivity at nominal rates only."
 
 claim cooke_log_over_fit_error: forall error in [-pisanti_2021_relative_fit_error, pisanti_2021_relative_fit_error],
@@ -115,7 +115,7 @@ compare j1332_without_profile_model: kislitsyn_2024_j1332 ~ neutral_absorber
 -- Sensitivity scenarios for the correlation between the seven-system
 -- estimate and J1332. The correlations are illustrative. The common-mean
 -- statistic is a likelihood ratio after subtracting the internal contrast.
-assumption stat.absorber_covariance_scenarios: StatisticalModel
+assumption stat.absorber_covariance_scenarios: statistical
     "Treat the two fitted log abundances as jointly Gaussian with the specified correlation, at fixed marginal widths. There is no calibration of their cross-survey covariance here."
 
 def absorber_covariance(rho) =

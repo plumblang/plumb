@@ -66,7 +66,7 @@ compare fit_to_its_own_mock_median: universe_machine_raw_ratio_z01 ~ universe_ma
 
 -- This deliberately reuses the calibration in a trial SMF prediction.
 -- The circularity check runs before any residual can be interpreted.
-prediction calibrated_smf_demo: Vector[zfourge_axes, Mpc^-3] {
+benchmark calibrated_smf_demo: Vector[zfourge_axes, Mpc^-3] {
   value zfourge_hod["hod_per_ln"] * 10^(universe_machine_fit_ratio_z01 + 1.64)
   derived from universe_machine_calibration
   assuming ontology.zfourge_volume,

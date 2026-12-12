@@ -11,10 +11,10 @@ roles cmb {
   convergence_spectrum(L: cmb.lensing_multipole) "Unwindowed C_L of the CMB lensing convergence"
 }
 
-assumption calibration.aps_lensing_window_response: CalibrationAndInstrument
+assumption calibration.aps_lensing_window_response: calibration
     "Use the released ACT, Planck and SPT response windows on the convergence power spectrum. In this lensing-only likelihood the ACT and Planck corrections for dependence on the primary CMB spectra are marginalized in the covariance. SPT M2PM uses its released marginalized reconstruction."
 
-assumption stat.aps_lensing_joint_covariance: StatisticalModel
+assumption stat.aps_lensing_joint_covariance: statistical
     "Use the released lensing-only Gaussian covariance with analytic cross-survey terms and the release's Hartlap precision correction."
 
 artifact aps_lensing_axes: Axes

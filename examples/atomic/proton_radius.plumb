@@ -21,7 +21,7 @@ compare large_radius_triplet_control: pohl_2010_triplet ~ pohl_2010_triplet_curv
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-prediction pohl_fitted_triplet: proton.muonic_triplet {
+benchmark pohl_fitted_triplet: proton.muonic_triplet {
   value pohl_triplet_energy(pohl_radius_centre) / millielectronvolt * 241.79893 GHz
   assuming ontology.pohl_2010_muonic_atom
   derived from pohl_2010_radius

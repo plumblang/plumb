@@ -22,37 +22,37 @@ roles oklo {
 release davis_hamdan_2015_oklo:
     "Davis & Hamdan, Phys. Rev. C 92, 014319 (2015), doi:10.1103/PhysRevC.92.014319. Eqs. (1)–(3), (11)–(12) and Table IV."
 
-assumption ontology.oklo_fixed_xq: PhysicalOntology
+assumption ontology.oklo_fixed_xq: ontology
     "The ratio of the mean light-quark mass to the QCD scale is unchanged, with no other varying nuclear couplings."
 
-assumption ontology.oklo_coupled_xq: PhysicalOntology
+assumption ontology.oklo_coupled_xq: ontology
     "The only varying nuclear couplings in the model are alpha and X_q = m_q/Lambda_QCD; supply a signed X_q shift and signed nuclear response."
 
-assumption ontology.alpha_homogeneous_history: PhysicalOntology
+assumption ontology.alpha_homogeneous_history: ontology
     "The same homogeneous alpha history applies in the laboratory, the reactor and the HE 0515-4414 absorber, including in their distinct environments."
 
-assumption regime.alpha_linear_lookback: RegimeApproximation
+assumption regime.alpha_linear_lookback: regime
     "A constant fractional drift referred to today's alpha over the full 8.51 Gyr lookback. Adopt 1.8 Gyr for Oklo (roughly z = 0.14) and 8.51 Gyr for the absorber (z = 1.1508 in flat LambdaCDM with H0 = 67.4 km/s/Mpc and Omega_m = 0.315)."
 
-assumption regime.oklo_linear_nuclear_response: RegimeApproximation
+assumption regime.oklo_linear_nuclear_response: regime
     "Use the first-order response in Davis and Hamdan Eq. (1) at fixed present reference energies."
 
-assumption regime.oklo_right_branch: RegimeApproximation
+assumption regime.oklo_right_branch: regime
     "Use the near-zero branch of the Sm-149 burn-up reconstruction, with the other solution excluded by the reactor and isotope argument in Davis and Hamdan Sec. IV."
 
-assumption regime.oklo_eq3_no_cancellation: RegimeApproximation
+assumption regime.oklo_eq3_no_cancellation: regime
     "The candidate guarantees Eq. (3): X_q is fixed or the magnitude of its signed energy response is at least twice the magnitude of the Coulomb response."
 
-assumption stat.oklo_gould_gaussian: StatisticalModel
+assumption stat.oklo_gould_gaussian: statistical
     "Treat the Gould right-branch summary in Davis and Hamdan Table IV as Gaussian. The 9.4 meV scale is one quarter of the Gould Eq. (30) interval width, which incorporates RZ10 cross-section scatter and the 200–300 Celsius neutron-spectrum envelope."
 
-assumption stat.oklo_gould_two_sigma_band: StatisticalModel
+assumption stat.oklo_gould_two_sigma_band: statistical
     "Membership in the quoted Gould et al. right-branch range from a two-standard-deviation cross-section band and the 200–300 Celsius temperature envelope."
 
-assumption stat.oklo_davis_hamdan_limit: StatisticalModel
+assumption stat.oklo_davis_hamdan_limit: statistical
     "Use the published Eq. (12) confidence limit after the Eq. (3) transfer and Davis and Hamdan's ratio approximation using the uncertain Eq. (11) ceiling."
 
-assumption stat.oklo_coulomb_ceiling: StatisticalModel
+assumption stat.oklo_coulomb_ceiling: statistical
     "Use the upper one-standard-error endpoint of the calculated Eq. (11) ceiling. Its 0.26 MeV error combines the Damour–Dyson and nuclear-correction uncertainties in quadrature. The 0.8413 level is nominal under a Gaussian approximation for the ceiling."
 
 -- Gould et al., Phys. Rev. C 74, 024607 (2006), doi:10.1103/PhysRevC.74.024607,

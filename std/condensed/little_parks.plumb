@@ -9,19 +9,19 @@ role little_parks.calorimetric_period(diameter: little_parks.winding_diameter): 
 
 -- Figs. 1–2 and 4, and Eqs. (1)–(2). Both the shift in Tc and the heat-capacity
 -- jump contribute to the fixed-temperature oscillations.
-assumption regime.little_parks_equilibrium: RegimeApproximation
+assumption regime.little_parks_equilibrium: regime
     "The oscillatory heat-capacity feature follows consecutive equilibrium winding branches near the superconducting transition."
 
-assumption regime.little_parks_annular_area: RegimeApproximation
+assumption regime.little_parks_annular_area: regime
     "Screening and flux focusing are negligible near the transition. The winding period samples an effective circular area between the two edges of the annulus."
 
-assumption calibration.ong_2006_field_scale: CalibrationAndInstrument
+assumption calibration.ong_2006_field_scale: calibration
     "Adopt the reported applied perpendicular field scale. A constant offset cancels. No separate gain uncertainty is specified."
 
-assumption calibration.ong_2006_ring_geometry: CalibrationAndInstrument
+assumption calibration.ong_2006_ring_geometry: calibration
     "Use the reported inner and outer diameters as the independent annular geometry."
 
-assumption stat.ong_2006_period_envelope: StatisticalModel
+assumption stat.ong_2006_period_envelope: statistical
     "Use the reported period ±0.17 mT as a comparison interval. The paper specifies no confidence level for this error."
 
 -- On the field scale labelled H in the paper, the reported induction-equivalent

@@ -817,7 +817,7 @@ def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24
 
 convention decay_error: Dimensionless = 0.0001
 
-assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
+assumption numeric.decay_surrogate : numerical "The polynomial stays within decay_error of exp(-k t)."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
 
 claim decay_certificate: forall k in [0.5, 1],
@@ -825,7 +825,7 @@ claim decay_certificate: forall k in [0.5, 1],
   discharges numeric.decay_surrogate
   by ode_residual
 
-assumption stat.gaussian_reading : StatisticalModel "Gaussian reading errors."
+assumption stat.gaussian_reading : statistical "Gaussian reading errors."
 bounded decay_surrogate_error: abs(delta) <= decay_error assuming numeric.decay_surrogate
 
 role demo.survival : Dimensionless
@@ -986,7 +986,7 @@ fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
 }
 
 const FLIGHT: &str = r#"
-assumption numeric.flight: NumericalApproximation "Constant speed, starting at the origin."
+assumption numeric.flight: numerical "Constant speed, starting at the origin."
   states forall v in [0, 2 m/s],
     ode t in [0, 1 s] { y' = v from 0 m approx v*t }
     residual <= 1e-8 m/s, error <= 1e-8 m
@@ -1013,7 +1013,7 @@ fn dimension_error(source: &str, detail: &str) {
 fn certified_reads_check_time_parameters_and_result_before_discharge() {
     let result = report(&format!(
         r#"{FLIGHT}
-assumption numeric.arrival: NumericalApproximation "At the specified time and speed, the position exceeds 90 cm."
+assumption numeric.arrival: numerical "At the specified time and speed, the position exceeds 90 cm."
   states numeric.flight.y(1000 ms, 100 cm/s) > 90 cm
 claim converted discharges numeric.arrival by ode_enclosure
 claim downstream: 1 == 1 assuming numeric.arrival by exact_rational
@@ -1084,7 +1084,7 @@ claim moving: forall t in [500 ms, 1 s], forall v in [1 m/s, 150 cm/s],
         dimension_error(
             &format!(
                 r#"{FLIGHT}
-assumption numeric.invalid: NumericalApproximation "This compares a length to a mass."
+assumption numeric.invalid: numerical "This compares a length to a mass."
   states numeric.flight.y(1 s, 1 m/s) > 0.9 kg
 {discharge}
 claim downstream: 1 == 1 assuming numeric.invalid by exact_rational
@@ -1103,7 +1103,7 @@ fn certified_units_allow_exact_zeros_and_local_dimension_cancellation() {
 def origin = 0
 def standstill = origin
 def duration(x) = (1 kg)^x / (1 g)^x * 1 ms
-assumption numeric.rest: NumericalApproximation "Constant at zero."
+assumption numeric.rest: numerical "Constant at zero."
   states ode t in [origin, 1 s] {{ y' = 0 from 0 within 0 approx 0 }}
     residual <= 1e-8 m/s, error <= 1e-8 m
 claim rest discharges numeric.rest by ode_residual
@@ -1133,7 +1133,7 @@ claim piece: forall q in [0,1],
     }
 
     let exact = r#"
-assumption numeric.exact: NumericalApproximation "An exact linear surrogate."
+assumption numeric.exact: numerical "An exact linear surrogate."
   states ode t in [0, 1 s] { y' = 1 m/s from 0 approx (1 m/s)*t }
     residual <= 0, error <= 0
 claim read: numeric.exact.y(1 s) == 1 m by ode_enclosure
@@ -1145,7 +1145,7 @@ claim read: numeric.exact.y(1 s) == 1 m by ode_enclosure
 #[test]
 fn certified_components_keep_their_units_across_pieces_and_shadowing() {
     let track = r#"
-assumption numeric.track: NumericalApproximation "Constant velocity from one metre."
+assumption numeric.track: numerical "Constant velocity from one metre."
   states forall t in [100 cm, 1 m], forall v in [0, 2 kg], forall v in [0, 2 m/s],
     ode t in [0, 1 s] { x' = v from t, v' = 0 from v }
     on [0, 500 ms] {
@@ -1256,7 +1256,7 @@ fn certified_state_units_come_from_the_imported_premise() {
         dir.path().join("certificate.plumb"),
         r#"
 def start = 1 m
-assumption numeric.distance: NumericalApproximation "A fixed length."
+assumption numeric.distance: numerical "A fixed length."
   states ode t in [0, 1 s] { y' = 0 from start approx 100 cm }
     residual <= 1e-8 m/s, error <= 1e-6 m
 claim certify discharges numeric.distance by ode_residual
@@ -1293,7 +1293,7 @@ claim reading: forall start in [0, 1 kg], track.y(1000 ms) > 0.9 {unit} by ode_e
 fn certified_time_binds_inside_the_parameters_even_when_their_names_repeat() {
     let report = report(
         r#"
-assumption numeric.clock: NumericalApproximation "The solution is the time."
+assumption numeric.clock: numerical "The solution is the time."
   states forall t in [0,1], ode t in [0,1] { y' = 1 from 0 approx t }
     residual <= 1e-6, error <= 1e-6
 claim proof discharges numeric.clock by ode_residual
@@ -1301,7 +1301,7 @@ claim wrong: numeric.clock.y(1,0) < 0.1 by ode_enclosure
 claim right: numeric.clock.y(1,0) > 0.9 by ode_enclosure
 claim outside: numeric.clock.y(0,2) < 0.1 by ode_enclosure
 
-assumption numeric.mix: NumericalApproximation "Only the last p and the ODE time are visible."
+assumption numeric.mix: numerical "Only the last p and the ODE time are visible."
   states forall p in [0,1], forall t in [0,1], forall p in [0,1],
     ode t in [0,1] { y' = 1 from 10*p approx (let t = t + 10*p in (let p = t in p)) }
     residual <= 1e-6, error <= 1e-6
@@ -1328,7 +1328,7 @@ claim hidden: numeric.mix.y(0,2,0,0) < 0.1 by ode_enclosure
 fn a_parameter_shadowed_by_time_still_identifies_the_solution() {
     let report = report(
         r#"
-assumption numeric.hidden: NumericalApproximation "The initial parameter fixes the whole solution."
+assumption numeric.hidden: numerical "The initial parameter fixes the whole solution."
   states forall t in [0,1], ode t in [0,1] { y' = 0 from t approx 0.5 }
     residual <= 1e-8, error <= 0.6
 claim proof discharges numeric.hidden by ode_residual
@@ -1351,7 +1351,7 @@ claim outside: numeric.hidden.y(1,1.1) - numeric.hidden.y(1,1) > -0.5 by ode_enc
 fn certified_partial_derivatives_precede_simultaneous_argument_substitution() {
     let report = report(
         r#"
-assumption numeric.slope: NumericalApproximation "The constant solution is p for every time."
+assumption numeric.slope: numerical "The constant solution is p for every time."
   states forall p in [0,1], ode t in [0,1] { y' = 0 from p approx deriv(t,t*p) }
     residual <= 1e-8, error <= 1e-8
 claim proof discharges numeric.slope by ode_residual
@@ -1364,7 +1364,7 @@ claim nested: forall x in [0.8,0.9], deriv(x,numeric.slope.y(x,x)) > 1.5 by ode_
 claim outside: forall x in [0.8,1.1], numeric.slope.y(x,x) > 0 by ode_enclosure
 
 def partial(t,p) = deriv(t,t*p)
-assumption numeric.mixed: NumericalApproximation "The state is 2*p + q."
+assumption numeric.mixed: numerical "The state is 2*p + q."
   states forall p in [0,1], forall q in [0,1],
     ode t in [0,1] { y' = 0 from 2*p + q approx
       deriv(t, (let u = t*p in (let t = u in t))) + partial(t,p) + deriv(p,deriv(t,t*p*q)) }
@@ -1435,17 +1435,17 @@ fn a_claim_variable_cannot_rebind_a_name_of_a_certified_read() {
 // [0, 1] and within 0.2 on [1, 2].
 const TIMED_READS: &str = r#"
 def late = 2
-assumption numeric.decay_pieces : NumericalApproximation "Two pieces stay within their error bounds of exp(-k t)."
+assumption numeric.decay_pieces : numerical "Two pieces stay within their error bounds of exp(-k t)."
   states forall k in [0.5, 1], ode t in [0, 2] { y' = -k * y from 1 }
   on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.2
-assumption numeric.decay_gap : NumericalApproximation "Two pieces with a gap between them."
+assumption numeric.decay_gap : numerical "Two pieces with a gap between them."
   states forall k in [0.5, 1], ode t in [0, 2] { y' = -k * y from 1 }
   on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   on [1.5, 2] { y approx decay_hat(1.5, k) * decay_hat(t - 1.5, k) } residual <= 0.0001, error <= 0.001
-assumption numeric.decay_open : NumericalApproximation "The polynomial stays within decay_error of exp(-k t) after t = 0."
+assumption numeric.decay_open : numerical "The polynomial stays within decay_error of exp(-k t) after t = 0."
   states forall k in [0.5, 1], ode t in (0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
-assumption numeric.decay_negative : NumericalApproximation "A negative error bound."
+assumption numeric.decay_negative : numerical "A negative error bound."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -0.0001
 claim half_life_read: forall k in [0.5, 1], 0.5 < numeric.decay_surrogate.y(0.5 / k, k) < 0.7
   by ode_enclosure
@@ -1535,7 +1535,7 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
 fn certified_offsets_follow_the_exact_piece_and_arguments_even_when_labels_round_together() {
     let report = report(
         r#"
-assumption numeric.flat: NumericalApproximation "Both pieces enclose the zero solution."
+assumption numeric.flat: numerical "Both pieces enclose the zero solution."
   states ode t in [1,1.0000002] { y' = 0 from 0 }
     on [1,1.0000001] { y approx 0 } residual <= 0.01, error <= 1e-6
     on [1.0000001,1.0000002] { y approx 0.1 } residual <= 0.01, error <= 0.2
@@ -1582,7 +1582,7 @@ fn certified_argument_identity_resolves_names_in_the_callers_scope() {
     let report = report(
         r#"
 def x = 0.75
-assumption numeric.box: NumericalApproximation "The state is zero on the certified box."
+assumption numeric.box: numerical "The state is zero on the certified box."
   states forall p in [0,1], ode t in [0,1] { y' = 0 from 0 approx (if p <= 1 then 0 else 10) }
     residual <= 1e-6, error <= 1e-6
 claim proof discharges numeric.box by ode_residual
@@ -1606,14 +1606,14 @@ fn certified_bounds_are_fixed_in_the_premises_parameter_scope() {
     let report = report(
         r#"
 def p = -1
-assumption numeric.shift: NumericalApproximation "A shifted surrogate encloses zero."
+assumption numeric.shift: numerical "A shifted surrogate encloses zero."
   states forall p in [0,1], ode t in [0,1] { y' = 0 from 0 approx 0.1 }
     residual <= 1e-6, error <= (if p >= 0 then 0.2 else 1e-6)
 claim proof discharges numeric.shift by ode_residual
 claim wrong: numeric.shift.y(1,0) > 0.05 by ode_enclosure
 claim right: numeric.shift.y(1,0) < 0.31 by ode_enclosure
 
-assumption numeric.box: NumericalApproximation "The certified time and parameter both end at one."
+assumption numeric.box: numerical "The certified time and parameter both end at one."
   states forall p in [0,1], forall q in [0,(if p >= 0 then 1 else 2)],
     ode t in [0,(if p >= 0 then 1 else 2)] {
       y' = 0 from 0 approx (if q <= 1 and t <= 1 then 0 else 10)
@@ -1623,7 +1623,7 @@ claim in_box: numeric.box.y(1,0,1) < 1 by ode_enclosure
 claim wrong_box: numeric.box.y(0,0,2) > 9 by ode_enclosure
 claim wrong_end: numeric.box.y(2,0,0) > 9 by ode_enclosure
 
-assumption numeric.knots: NumericalApproximation "The switch is at one."
+assumption numeric.knots: numerical "The switch is at one."
   states forall p in [0,1], ode t in [0,2] { y' = 0 from 0 }
   on [0,(if p >= 0 then 1 else 2)] { y approx (if t <= 1 then 0 else 10) }
     residual <= 1e-6, error <= 1e-6
@@ -1658,7 +1658,7 @@ claim across: forall p in [0.5,1.5], numeric.knots.y(p,0) < 1 by ode_enclosure
 fn a_certified_value_does_not_certify_its_derivative_through_a_let() {
     let report = report(
         r#"
-assumption numeric.flat: NumericalApproximation "A tilted surrogate encloses a flat solution."
+assumption numeric.flat: numerical "A tilted surrogate encloses a flat solution."
   states ode t in [0,1] { y' = 0 from 0 approx 0.1*t }
     residual <= 0.11, error <= 0.2
 claim proof discharges numeric.flat by ode_residual
@@ -1709,7 +1709,7 @@ claim folded: forall x in [0,1],
 }
 
 const READ_PREMISE: &str = r#"
-assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
+assumption numeric.survival_today : numerical "Every certified history has 0.36 < y < 0.61 at t = 1."
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
 claim survival_today discharges numeric.survival_today
   by ode_enclosure
@@ -1745,7 +1745,7 @@ fn an_ode_enclosure_claim_discharges_a_premise_stated_through_certified_reads() 
 const CERTIFICATE_MODULE: &str = r#"
 def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
 convention decay_error: Dimensionless = 0.0001
-assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
+assumption numeric.decay_surrogate : numerical "The polynomial stays within decay_error of exp(-k t)."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
 claim decay_certificate discharges numeric.decay_surrogate
   by ode_residual
@@ -2420,8 +2420,8 @@ fn active_biases_report_the_bounded_shifts_of_theory_predictions() {
 // Unit readings and unit cuts on two blocks that share p in [0, 4]. Reading 0 of `demo.first`
 // allows p in [-1, 1] on the model and p in [-5/4, 5/4] with its certified shift.
 const BOUNDED_PROJECTION: &str = r#"
-assumption stat.unit_reading : StatisticalModel "Unit-variance Gaussian readings."
-assumption numeric.first_model : NumericalApproximation "The model of demo.first is within 1/4 of p."
+assumption stat.unit_reading : statistical "Unit-variance Gaussian readings."
+assumption numeric.first_model : numerical "The model of demo.first is within 1/4 of p."
 bounded first_model_error: abs(delta) <= 0.25 assuming numeric.first_model
 
 role demo.first : Dimensionless
@@ -2569,7 +2569,7 @@ fn shifted_projection(limit: &str, cancel_on_reading: bool) -> Report {
         "role fixed: Dimensionless
 role near: Dimensionless
 role far: Dimensionless
-assumption numeric.near_model: NumericalApproximation \"The model of near is within the bound of x.\"
+assumption numeric.near_model: numerical \"The model of near is within the bound of x.\"
 bounded near_model_error: abs(delta) <= {limit} assuming numeric.near_model
 {reading_a}
 measurement b: far = 4 +- 1 {{}}
@@ -2676,7 +2676,7 @@ fn the_full_peebles_history_certifies_from_saha_equilibrium() {
 }
 
 const OPEN_ENDS: &str = r#"
-assumption numeric.open_decay : NumericalApproximation "The polynomial stays within decay_error of exp(-k t) for k above 0.5 and t below 1."
+assumption numeric.open_decay : numerical "The polynomial stays within decay_error of exp(-k t) for k above 0.5 and t below 1."
   states forall k in (0.5, 1], ode t in [0, 1) { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
 claim inner_box: forall k in [0.6, 1], 0.36 < numeric.open_decay.y(0.5, k) < 0.8
   by ode_enclosure
@@ -2722,7 +2722,7 @@ fn a_surrogate_read_respects_open_ends_of_the_certified_boxes() {
 }
 
 const NEGATIVE_ERROR: &str = r#"
-assumption numeric.inverted_decay : NumericalApproximation "A misstated error bound."
+assumption numeric.inverted_decay : numerical "A misstated error bound."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -decay_error
 claim inverted_reading: numeric.inverted_decay.y(1, 0.75) > 1
   by ode_enclosure

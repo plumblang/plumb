@@ -15,7 +15,7 @@ role astro.event_lineage "Identity of a supernova observed in more than one redu
 -- Riess et al., arXiv:2112.04510 Eqs. 4–5. Flat cosmography through cubic order.
 role sn.m_b_pantheon_plus: mag "Absolute magnitude on the Pantheon+ system"
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.r22_kinematic_q0j0
       "Adopt the R22 flow reduction at q0=-0.55 and j0=1. The full-fit magnitude marginal retains a response to redshift-dependent changes in the flow rows."
 }

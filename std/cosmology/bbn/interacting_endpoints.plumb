@@ -8,13 +8,13 @@ import std.cosmology.bbn.primordial (
     calibration.primordial_deuterium_fit
 )
 
-assumption ontology.interacting_bbn_weak: PhysicalOntology
+assumption ontology.interacting_bbn_weak: ontology
     "Use standard charged-current neutron–proton interconversion and beta decay with electron and electron-neutrino distributions at their respective temperatures."
 
-assumption regime.interacting_bbn_rates: RegimeApproximation
+assumption regime.interacting_bbn_rates: regime
     "Integrate the specified light-element network using the thermal history's time–temperature relation and time-dependent weak rates, normalized to a fixed neutron lifetime of 879.4 s."
 
-assumption stat.interacting_bbn_nuclear_cov: StatisticalModel
+assumption stat.interacting_bbn_nuclear_cov: statistical
     "Treat abundance measurement errors and laboratory rate errors as independent. Linearize independent lognormal rate variations at the equilibrated 10 MeV PArthENoPE point and keep the resulting BBN covariance fixed across the replay cases, including a nominal-rate PRIMAT sensitivity comparison."
 
 artifact interacting_observed_axes: Axes

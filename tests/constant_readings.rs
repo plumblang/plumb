@@ -308,7 +308,7 @@ theory copy extends source {}
 theory varied extends source { override def gain(x) = 2*x }
 measurement sample: lab.signal = sensor.reading(1) +- 1
 measurement other: lab.signal = 1 +- 1
-prediction reference: lab.signal = sensor.reading(2) +- 1 {
+benchmark reference: lab.signal = sensor.reading(2) +- 1 {
     derived from benchmark.response_at_setting
 }
 def relay(x) = x + copy.reading(x)

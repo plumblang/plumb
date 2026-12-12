@@ -19,13 +19,13 @@ rule host_mass_step_from_magnitudes: (
 ) -> sn.host_mass_step
   = mb_high_mass_host - mb_low_mass_host
 
-assumption calibration.jla_standardization: CalibrationAndInstrument
+assumption calibration.jla_standardization: calibration
     "JLA recalibrated SALT2 photometry, host stellar mass estimates and survey selection-bias corrections."
 
-assumption stat.jla_host_step: StatisticalModel
+assumption stat.jla_host_step: statistical
     "Eqs. (4)-(5) use common linear stretch and colour slopes and one redshift-independent host step. Eq. (15) fits these with the intercept and matter density at fiducial H0 = 70 km/s/Mpc."
 
-assumption stat.jla_fit_error: StatisticalModel
+assumption stat.jla_fit_error: statistical
     "Approximate a single Table 10 fit coordinate as Gaussian using its quoted stat+sys error, including the Eq. (8) host-correction covariance."
 
 release jla_2014_sample:

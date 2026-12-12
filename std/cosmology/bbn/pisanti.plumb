@@ -19,7 +19,7 @@ roles bbn {
   pisanti_pivot_helium_fraction "Y_p at the Pisanti et al. lifetime-response pivot."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.pisanti_bbn_expansion
       "Vary the radiation energy density at BBN relative to N_eff = 3.045 while retaining the standard active-neutrino distributions and neutron-proton weak rates. Positive excess represents additional decoupled radiation. Negative excess is a phenomenological expansion-rate deficit."
   regime.pisanti_central_rates
@@ -252,11 +252,11 @@ def pisanti_dh_lifetime_slope = pisanti_pivot_dh_response(0, 0, 1 s, 0, 0, 0, 0)
 
 def pisanti_yp_lifetime_slope = pisanti_pivot_yp_response(0, 0, 1 s, 0, 0, 0, 0) / 1 s
 
-assumption regime.pisanti_lifetime_at_pivot: RegimeApproximation
+assumption regime.pisanti_lifetime_at_pivot: regime
     "Use the neutron beta-decay lifetime response of Pisanti Eqs. (16)–(17) only at their fiducial baryon density and radiation content, with all nuclear rates fixed to their nominal values."
 
 -- PDG 2020, Prog. Theor. Exp. Phys. 2020, 083C01, neutron mean life listing.
-assumption stat.pisanti_lifetime_at_pivot: StatisticalModel
+assumption stat.pisanti_lifetime_at_pivot: statistical
     "Propagate the PDG 2020 lifetime of 879.4 ± 0.6 s used by Pisanti et al. as a common Gaussian shift using the published local derivatives. Treat the lifetime and Cooke and Aver errors as independent. Nuclear-rate errors require a separate covariance."
 
 nuisance pisanti_lifetime_shift: s ~ gaussian(sigma = 0.6 s) assuming stat.pisanti_lifetime_at_pivot

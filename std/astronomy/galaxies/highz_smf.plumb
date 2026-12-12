@@ -38,7 +38,7 @@ roles galaxy {
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 2.5 < z < 3.0."
 }
 
-assumption stat.zfourge_highz_gaussian: StatisticalModel
+assumption stat.zfourge_highz_gaussian: statistical
     "Approximate the linear per-ln-mass densities by a Gaussian within each redshift shell using the fixed Benson HOD covariance. Table 1 marginal Poisson, cosmic-variance and SED errors use a separate construction. There is no independent product over shells with shared ZFOURGE/NMBS lineage."
 
 -- Stellar_Mass_Function_ZFOURGE_2014_z0.50_0.75.hdf5

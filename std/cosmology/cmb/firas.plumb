@@ -56,10 +56,10 @@ table firas_monopole_v1(channel, wavenumber_cm_inv, monopole_mjy_per_sr, residua
 -- fit the CMB temperature correction and the residual Galactic emissivity and dust
 -- temperature (9 K), consistent with 43 channels minus three fitted quantities.
 -- Their published 46/40 uses correlated frequency errors (section 3.3).
-assumption calibration.firas_1996_monopole_fit: CalibrationAndInstrument
+assumption calibration.firas_1996_monopole_fit: calibration
     "Fixsen et al. (1996) Table 4 monopole extraction and foreground treatment"
 
-assumption regime.firas_1996_null_fit: RegimeApproximation
+assumption regime.firas_1996_null_fit: regime
     "Linearized Planck spectrum with fitted CMB temperature, modified blackbody foreground and zero distortion"
 
 role firas.peak_normalized_residual_rms "Weighted residual RMS divided by peak monopole brightness"

@@ -1,5 +1,5 @@
 -- expect: P0120 demo.flux
-assumption stat.gaussian_flux : StatisticalModel
+assumption stat.gaussian_flux : statistical
 
 role demo.fluence : Dimensionless "A declared role with another name."
 

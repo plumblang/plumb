@@ -20,19 +20,19 @@ roles screening {
       "Cepheid distance minus TRGB distance divided by the TRGB distance."
 }
 
-assumption ontology.newtonian_plus_yukawa: PhysicalOntology
+assumption ontology.newtonian_plus_yukawa: ontology
     "Add one attractive Yukawa interaction to the Newtonian potential, with relative strength alpha and range lambda."
 
-assumption ontology.conformal_scalar_charge: PhysicalOntology
+assumption ontology.conformal_scalar_charge: ontology
     "A universal attractive scalar couples to matter with beta = M_Pl/M, with reduced Planck mass and linear conformal coupling. The unscreened force has strength 2 beta^2."
 
-assumption ontology.inverse_power_chameleon: PhysicalOntology
+assumption ontology.inverse_power_chameleon: ontology
     "Use V(phi) = Lambda^5/phi and linear matter coupling phi/M in the atom chamber."
 
-assumption ontology.cepheid_scalar_hydrostatics: PhysicalOntology
+assumption ontology.cepheid_scalar_hydrostatics: ontology
     "The conformal scalar adds 2 beta squared times the unscreened enclosed-mass fraction to the local force in the Cepheid pulsation equation."
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.lee_2020_platinum_torque
       "Lee et al. PRL 124, 101101 (2020), doi:10.1103/PhysRevLett.124.101101, Figs. 1 and 5. Keep the Fourier–Bessel torque template of the 55 mm perforated platinum bodies, 54 um detector and 99 um attractor, the 18, 54 and 120 harmonics, 52 um to 3 mm gaps, and the 10 um gold-coated BeCu foil in the vacuum gap."
   calibration.sabulsky_2019_sphere
@@ -43,7 +43,7 @@ assumptions CalibrationAndInstrument {
       "Jain, Vikram and Sakstein, ApJ 779, 39 (2013), doi:10.1088/0004-637X/779/1/39, Table 3 unscreened-galaxy subsample. Keep the published environmental selection, metallicity corrections, distance estimators and screened Cepheid anchors."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.lee_factorized_screened_torque
       "Use only scalar models whose two effective body charges and foil transmission multiply all fitted torque harmonics by a common factor at fixed vacuum range. Approximate transmission relative to a vacuum foil interval by the ratio of planar exponential attenuations. Models with altered transverse transfer, nonlinear foil boundary matching, or shape-dependent plate charges require a new torque calculation."
   regime.lee_unscreened_yukawa
@@ -54,16 +54,16 @@ assumptions RegimeApproximation {
       "Use the small-enhancement pulsation response of Jain et al. Eq. (14) with an independently supplied Epstein-weighted mean force excess. TRGB stars and Cepheid zero-point calibrators remain screened in this approximation."
 }
 
-assumption stat.lee_95_percent_slice: StatisticalModel
+assumption stat.lee_95_percent_slice: statistical
     "Use only the published 95% Yukawa contour crossing at vacuum range 38.6 um. This slice tests an equivalent attractive torque amplitude against unity without interpolating or assigning a likelihood."
 
-assumption stat.lee_95_percent_unit_range: StatisticalModel
+assumption stat.lee_95_percent_unit_range: statistical
     "Use the published 95% upper range limit of Lee et al. at unit Yukawa strength, within the 5 um to 9 mm range considered in the fit."
 
-assumption stat.sabulsky_2019_gaussian: StatisticalModel
+assumption stat.sabulsky_2019_gaussian: statistical
     "Treat the published Eq. (4) statistical-noise-dominated 201 nm/s^2 width as one Gaussian scale of the background-subtracted estimate."
 
-assumption stat.jain_2013_empirical_scatter: StatisticalModel
+assumption stat.jain_2013_empirical_scatter: statistical
     "Use the published Table 3 one-sigma scale of 0.017, which includes systematic errors as stated in the caption. The authors estimated the extra galaxy scatter empirically. Plumb adds no further systematic term to this scale."
 
 release lee_2020_torques:

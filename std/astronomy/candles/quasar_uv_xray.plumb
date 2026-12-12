@@ -32,16 +32,16 @@ artifact lusso_quasar_fluxes: Table[deg, deg, Dimensionless, Dimensionless, Dime
   axes lusso_quasar_axes
   rows 2421
 
-assumption stat.quasar_intrinsic_dispersion: StatisticalModel
+assumption stat.quasar_intrinsic_dispersion: statistical
     "Use a positive intrinsic dispersion in log X-ray flux plus independent quoted UV and X-ray measurement uncertainties, with UV errors projected through the local slope."
 
-assumption calibration.quasar_flux_selection: CalibrationAndInstrument
+assumption calibration.quasar_flux_selection: calibration
     "Condition on selection with a fixed pre-fit expected 2 keV flux and a per-source 2 keV sensitivity, using the same catalogue band conversion and selection padding. The final flux catalogue alone contains no sensitivity column."
 
-assumption calibration.quasar_intercept: CalibrationAndInstrument
+assumption calibration.quasar_intercept: calibration
     "Use the absolute scale of a separately constrained cgs luminosity intercept, carrying the provenance of the cross-calibrating distance ladder."
 
-assumption stat.quasar_redshift_evolution: StatisticalModel
+assumption stat.quasar_redshift_evolution: statistical
     "Allow both slope and intercept to vary linearly in log10(1+z) about z=0. Setting either evolution coefficient to zero is an explicit model choice."
 
 -- Eq. (4) in cgs, so beta and its evolution keep Lusso's meaning.

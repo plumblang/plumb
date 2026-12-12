@@ -1,7 +1,7 @@
 -- Compare gravity-resonance spectroscopy at ILL with independently read local acceleration.
 import std.quantum.neutron_gravity
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.cronenberg_2018_grenoble_gravity
       "Use the independent local Grenoble acceleration cited by Cronenberg et al. at its published central value."
   calibration.cronenberg_2018_rabi_spectroscopy
@@ -12,14 +12,14 @@ assumptions CalibrationAndInstrument {
       "Use the published Ramsey fit to transmission versus drive frequency with interferometric monitoring."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.cronenberg_2018_marginal_frequencies
       "Use the quoted errors as marginal Gaussian scale estimates. Both frequencies are outputs of one fit for g."
   stat.micko_2021_frequency_fit
       "Use the quoted Ramsey frequency fit error as the statistical standard error."
 }
 
-assumption regime.micko_2021_statistical_only_comparison: RegimeApproximation
+assumption regime.micko_2021_statistical_only_comparison: regime
     "Test the nominal stationary spectrum against the fitted Ramsey frequency within the quoted statistical budget. The apparatus shift budget is a separate model input."
 
 -- Cronenberg et al., Nat. Phys. 14 (2018) 1022–1026, doi:10.1038/s41567-018-0205-x.

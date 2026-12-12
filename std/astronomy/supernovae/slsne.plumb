@@ -28,19 +28,19 @@ artifact inserra_400_photometry: Table[Dimensionless, Dimensionless, mag, mag, m
   axes inserra_400_axes
   rows 20
 
-assumption regime.slsn_fast_unclassified: RegimeApproximation
+assumption regime.slsn_fast_unclassified: regime
     "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
 
-assumption calibration.slsn_rest_photometry: CalibrationAndInstrument
+assumption calibration.slsn_rest_photometry: calibration
     "Milky Way extinction correction, negligible host extinction, phase-dependent cross-filter K corrections to synthetic 400 and 520 nm bands and Matern-3/2 light-curve interpolation"
 
-assumption ontology.slsn_distance_scale: PhysicalOntology
+assumption ontology.slsn_distance_scale: ontology
     "Absolute magnitudes calibrated in flat LCDM with H0 = 72 km/s/Mpc, Omega_m = 0.27 and Omega_Lambda = 0.73"
 
-assumption stat.slsn_linear_population: StatisticalModel
+assumption stat.slsn_linear_population: statistical
     "Affine conditional mean in latent decline with intrinsic dispersion and measurement error in both coordinates"
 
-assumption stat.slsn_coefficient_marginal: StatisticalModel
+assumption stat.slsn_coefficient_marginal: statistical
     "Gaussian approximation for one published regression coefficient using its quoted marginal uncertainty"
 
 inference inserra_peak_decline_fit: slsn.calibration_sample {

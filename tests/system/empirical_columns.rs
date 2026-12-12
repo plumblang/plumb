@@ -12,8 +12,8 @@ def reading = sum(row in samples, row["v"])
 def duplicate = sum(row in samples, row["v"])
 def copied = sum(row in mirror, row["v"])
 def independent = sum(row in samples, row["z"])
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Independent calibration noise."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Independent calibration noise."
 inference anchor: lab.signal = reading +- 10 {
   assuming stat.fit
   conditioned on physical_model requires ontology.instrument
@@ -400,8 +400,8 @@ artifact ax: Axes from "axes.json" release run
 artifact samples: FITS[Dimensionless] from "observations.fits" hdu "OPTICAL" axes ax labels "id" objects "object"
 artifact copy: FITS[Dimensionless] from "observations.fits" hdu 2 axes ax labels "id" objects "object"
 artifact other: FITS[Dimensionless] from "observations.fits" hdu 3 axes ax labels "id" objects "object"
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.fit: StatisticalModel "Independent calibration noise."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.fit: statistical "Independent calibration noise."
 inference anchor: lab.signal = sum(row in samples, row["flux"]) +- 10 {
   assuming stat.fit
   conditioned on physical_model requires ontology.instrument
@@ -480,7 +480,7 @@ fn warm_locked_audits_follow_the_current_pin_for_the_mirrored_column() {
     let referee = FIT.replace(
         "scope frozen {",
         r#"
-assumption math.identity: MathematicalPremise "Identity." states 1 == 1
+assumption math.identity: mathematical "Identity." states 1 == 1
 claim identity_proof: 1 == 1 discharges math.identity by exact_rational
 theory reference { predict lab.signal = 0 }
 scope frozen { baseline reference

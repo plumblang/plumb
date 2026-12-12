@@ -2,7 +2,7 @@
 -- https://doi.org/10.1086/178173
 import std.cosmology.cmb.firas
 
-assumption stat.firas_1996_frequency_noise: StatisticalModel
+assumption stat.firas_1996_frequency_noise: statistical
     "Approximate FIRAS detector-noise covariance from the rounded Fixsen et al. (1996) frequency correlations and monopole sigmas."
 
 -- Lag is the absolute difference of zero-based channel indices on the native

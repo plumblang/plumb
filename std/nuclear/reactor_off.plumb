@@ -8,10 +8,10 @@ roles reactor_off {
       "Double Chooz far-detector DCII background events per live day."
 }
 
-assumption calibration.double_chooz_dcii: CalibrationAndInstrument
+assumption calibration.double_chooz_dcii: calibration
     "2011–12 far-detector DCII prompt-delayed selection and muon veto live time."
 
-assumption regime.double_chooz_dcii_residual_point: RegimeApproximation
+assumption regime.double_chooz_dcii_residual_point: regime
     "Adopt the published central estimate of residual detected antineutrino candidates for Table I central-value reconstruction."
 
 -- Prompt 0.7–12.2 MeV, delayed 6.0–12.0 MeV, delay 2–100 us, with the DCII vetoes.

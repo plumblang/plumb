@@ -9,10 +9,10 @@ import std.leptons (m_mu_energy)
 role particle.besiii_pipi_delta_alpha_mz_e4
     "BESIII π+π−(γ) contribution, 0.600–0.900 GeV, to time-like Δα_had(M_Z²) × 10⁴"
 
-assumption stat.besiii_window_gaussian_normalization: StatisticalModel
+assumption stat.besiii_window_gaussian_normalization: statistical
     "One Gaussian relative normalization is independent of statistical errors and loads on the released central spectrum"
 
-assumption regime.besiii_running_midpoint: RegimeApproximation
+assumption regime.besiii_running_midpoint: regime
     "Midpoint weights on the released 5 MeV bins, with fixed Thomson-limit alpha and LEP Z mass"
 
 -- Eqs. (1.5) and (1.8) act on the same bare cross section. Below M_Z the running weight is positive;
@@ -359,7 +359,7 @@ scope std.particle.hvp_running.checks {
       window_da_stat_upper
 }
 
-assumption regime.besiii_flat_bins: RegimeApproximation
+assumption regime.besiii_flat_bins: regime
     "Cross section held constant inside each released bin for the quadrature-error test"
 
 -- For fixed cross section K(s) is convex because Eq. (1.6) integrates positive reciprocals of affine functions of s.

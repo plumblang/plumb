@@ -18,10 +18,10 @@ roles star {
   lithium_retention "Surface Li-7/H divided by primordial Li-7/H for the selected sample."
 }
 
-assumption calibration.sbordone_2010_3d_nlte: CalibrationAndInstrument
+assumption calibration.sbordone_2010_3d_nlte: calibration
     "Use the VLT/UVES halo dwarf sample with [Fe/H] >= -2.8 on the 3D temperature scale and the 3D non-LTE Li I 670.8 nm analysis."
 
-assumption stat.spite_sample_dispersion: StatisticalModel
+assumption stat.spite_sample_dispersion: statistical
     "Use the reported star-to-star dispersion (0.086 dex) as the scale of a Gaussian residual diagnostic. It is a sample dispersion, not a standard error on the mean or a likelihood for the stellar population."
 
 -- Sbordone et al., A&A 522, A26 (2010), §7.3 and Table 6.
@@ -42,10 +42,10 @@ table sbordone_2010_surface_ratio_summary(abundance_dex, ratio)
   | centre => 2.199, 1.58e-10
   | upper_dispersion => 2.285, 1.93e-10
 
-assumption ontology.lithium_stellar_depletion: PhysicalOntology
+assumption ontology.lithium_stellar_depletion: ontology
     "Apply the declared sample-level survival factor D_Li to Li-7/H, taking it as the Li abundance measured in the stars, with no Galactic enrichment, other isotope contribution or independent changes in hydrogen."
 
-assumption regime.pitrou_2018_local_lithium: RegimeApproximation
+assumption regime.pitrou_2018_local_lithium: regime
     "Use the local linear PRIMAT response about omega_b=0.02225 at fixed neutron lifetime 879.5 s and three species, with Table V central rates and no quantified remainder away from the pivot."
 
 -- Pitrou et al., Phys. Rep. 754, 1 (2018), arXiv:1801.08023,
@@ -66,10 +66,10 @@ rule spite_lithium_from_primordial: (bbn.li7_over_h, star.lithium_retention) -> 
   valid when lithium_retention <= 1
   = 12 + ln(li7_over_h * lithium_retention) / ln(10)
 
-assumption stat.pitrou_2018_li7_quantiles: StatisticalModel
+assumption stat.pitrou_2018_li7_quantiles: statistical
     "Use the Table VII Monte Carlo median and central 68.27% reaction-rate and neutron-lifetime interval at fixed baryon density."
 
-prediction pitrou_2018_li7_at_reference_density: bbn.li7_over_h {
+benchmark pitrou_2018_li7_at_reference_density: bbn.li7_over_h {
   value 5.627e-10
   noise published_interval(
       lower = 5.392e-10,
@@ -80,10 +80,10 @@ prediction pitrou_2018_li7_at_reference_density: bbn.li7_over_h {
   conditioned on pitrou_2018_fixed_baryon_density requires ontology.standard_bbn_recombination
 }
 
-assumption stat.pitrou_2018_li7_cmb_marginal: StatisticalModel
+assumption stat.pitrou_2018_li7_cmb_marginal: statistical
     "Gaussian approximation to the Table VIII PRIMAT marginal with the Planck 2015 TT+TE+EE+lowP base-ΛCDM baryon-density prior 0.02225 ± 0.00016 and Monte Carlo nuclear and neutron-lifetime errors."
 
-prediction pitrou_2018_cmb_li7: bbn.li7_over_h = 5.627e-10 +- 0.259e-10 {
+benchmark pitrou_2018_cmb_li7: bbn.li7_over_h = 5.627e-10 +- 0.259e-10 {
   assuming stat.pitrou_2018_li7_cmb_marginal
   derived from benchmark.pitrou_2018_nuclear_network, benchmark.planck_hfi_high_ell_sky
   conditioned on pitrou_2018_planck_2015_density requires ontology.standard_bbn_recombination,
@@ -96,7 +96,7 @@ prediction pitrou_2018_cmb_li7: bbn.li7_over_h = 5.627e-10 +- 0.259e-10 {
 -- Alternative sensitivity projection from the Cooke D/H inversion. This
 -- inherits the shared bbn_nuclear_rates box through the baryon-density
 -- input. It does not assign a direct Li-7 loading to that rate-choice box.
-prediction pitrou_2018_cooke_li7_sensitivity: bbn.li7_over_h {
+benchmark pitrou_2018_cooke_li7_sensitivity: bbn.li7_over_h {
   value pitrou_2018_li7_linear(cooke_rate_envelope)
   derived from benchmark.pitrou_2018_nuclear_network
   conditioned on pitrou_2018_cooke_density requires ontology.standard_bbn_recombination,

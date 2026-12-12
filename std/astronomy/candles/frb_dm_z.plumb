@@ -51,28 +51,28 @@ artifact james_high_ism: Table[pc/cm^3, pc/cm^3, Dimensionless, Dimensionless]
   axes james_high_ism_axes
   rows 10
 
-assumption regime.frb_ionized_diffuse_gas: RegimeApproximation
+assumption regime.frb_ionized_diffuse_gas: regime
     "With a specified fully ionized H/He mixture and fixed flat expansion shape, use a constant diffuse fraction to test the Macquart mean normalization."
 
-assumption calibration.frb_baryons_and_diffuse_fraction: CalibrationAndInstrument
+assumption calibration.frb_baryons_and_diffuse_fraction: calibration
     "Supply independent Omega_b and diffuse fraction constraints before interpreting the mean normalization as H0."
 
-assumption calibration.frb_milky_way: CalibrationAndInstrument
+assumption calibration.frb_milky_way: calibration
     "Supply the line-of-sight Milky Way ISM and halo electron columns and their calibrated uncertainties."
 
-assumption stat.frb_host_dispersion: StatisticalModel
+assumption stat.frb_host_dispersion: statistical
     "Use a rest-frame lognormal host column, independent of intervening gas at fixed redshift. Declare the integration range in log host column if truncating the lognormal."
 
-assumption stat.frb_cosmic_dispersion: StatisticalModel
+assumption stat.frb_cosmic_dispersion: statistical
     "Use the Macquart alpha=beta=3 positive asymmetric distribution with sigma_DM=F/sqrt(z). Supply A and C0 from the normalization and unit-mean constraints at that z."
 
-assumption calibration.frb_detection_selection: CalibrationAndInstrument
+assumption calibration.frb_detection_selection: calibration
     "Supply survey-specific efficiencies and their normalizing integral. A conditional DM density can use efficiency at the observed DM and mean efficiency at fixed redshift after integrating the pulse-population variables."
 
-assumption ontology.frb_james_background: PhysicalOntology
+assumption ontology.frb_james_background: ontology
     "Use the James et al. flat background with physical baryon density fixed at Omega_b h^2=0.02242, their evolving diffuse fraction, and their fixed cosmic scatter F=0.32."
 
-assumption stat.frb_james_posterior: StatisticalModel
+assumption stat.frb_james_posterior: statistical
     "Use the James et al. Table 5 marginalized 95% H0 confidence interval constructed with the stated Feldman–Cousins prescription, FRB population, priors, SNR model and survey selection."
 
 -- James et al. Table 5, H0 = 73.0 -13/+29 km/s/Mpc (95%).

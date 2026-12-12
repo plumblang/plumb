@@ -3,13 +3,13 @@ import std.atomic.muonic_hydrogen
 
 role hydrogen.york_interval: Hz "Positive energy of H 2S1/2(F=0) minus 2P1/2(F=1), divided by h."
 
-assumption calibration.york_fosof: CalibrationAndInstrument
+assumption calibration.york_fosof: calibration
     "Frequency-offset separated oscillatory fields with the Table 1 corrections."
 
-assumption ontology.electronic_hydrogen_levels: PhysicalOntology
+assumption ontology.electronic_hydrogen_levels: ontology
     "Electronic hydrogen bound-state QED including recoil, hyperfine and proton finite-size corrections."
 
-assumption calibration.york_2014_inputs: CalibrationAndInstrument
+assumption calibration.york_2014_inputs: calibration
     "CODATA 2014 constants for the electronic 2S finite-size term."
 
 -- Bezginov et al., Science 365, 1007–1012 (2019), doi:10.1126/science.aau7807,
@@ -55,7 +55,7 @@ def york_transition(r: m): Hz = york_point_frequency + york_nuclear_shift(r)
 
 -- Thesis Eq. (5.5) and Horbatsch & Hessels Table VII. The 300 Hz already includes
 -- the CREMA radius. The tabulation also uses Parthey et al. (2011) 1S–2S in Eq. (30).
-prediction york_from_crema_2013: hydrogen.york_interval = 909874200 +- 300 Hz {
+benchmark york_from_crema_2013: hydrogen.york_interval = 909874200 +- 300 Hz {
   assuming ontology.common_em_radius,
       ontology.crema_2013_levels,
       ontology.crema_2013_structure,
@@ -75,7 +75,7 @@ inference bezginov_2019_radius: proton.charge_radius = 0.833e-15 +- 0.010e-15 m 
 -- hyperfine centroid. The 10 Hz uncertainty includes the empirical HFS correction.
 role hydrogen.one_s_two_s_centroid: Hz "Ordinary H 1S to 2S hyperfine centroid."
 
-assumption calibration.parthey_2011_clock: CalibrationAndInstrument
+assumption calibration.parthey_2011_clock: calibration
     "Two-photon beam spectroscopy referenced to the mobile caesium fountain and corrected to the hyperfine centroid."
 
 def parthey_centroid_frequency = 2466061413187035 Hz
@@ -89,7 +89,7 @@ measurement parthey_2011_centroid: hydrogen.one_s_two_s_centroid = parthey_centr
 
 -- Mohr, Taylor & Newell, Rev. Mod. Phys. 80, 633 (2008), Table XLV, adjustment 4.
 -- This 2006 adjustment uses H/D spectroscopy and scattering, predating the muonic line.
-assumption regime.codata_2006_adjustment: RegimeApproximation
+assumption regime.codata_2006_adjustment: regime
     "Hydrogen and deuterium bound-state QED and electron-scattering radius inputs in the 2006 least-squares adjustment."
 
 def codata_2006_proton_centre = 0.8768 * femtometre
@@ -105,7 +105,7 @@ inference codata_2006_proton_radius: proton.charge_radius = codata_2006_proton_c
 -- CODATA 2018, Tiesinga et al., JPCRD 50, 033105 (2021), Tables X, XVIII, XXXI.
 -- Among its inputs are Parthey A6, Beyer A9, Bezginov A29 and CREMA C1. The adjusted
 -- 2018 radius uses a different muonic theory from CREMA Eq. (7). PRad is outside its cutoff.
-assumption regime.codata_2018_adjustment: RegimeApproximation
+assumption regime.codata_2018_adjustment: regime
     "CODATA 2018 adjustment with the published 1.6 uncertainty expansion for the Rydberg and radius input block."
 
 def codata_2018_proton_centre = 0.8414 * femtometre
@@ -127,10 +127,10 @@ inference codata_2018_proton_radius: proton.charge_radius = codata_2018_proton_c
 -- under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 role hydrogen.six_p_centroid: Hz "Ordinary H 2S–6P fine-structure centroid."
 
-assumption calibration.six_p_frequency: CalibrationAndInstrument
+assumption calibration.six_p_frequency: calibration
     "Frequency comb referenced to a GNSS-referenced maser and caesium standard."
 
-assumption regime.six_p_hyperfine_centroid: RegimeApproximation
+assumption regime.six_p_hyperfine_centroid: regime
     "Use the 1:2 fine-structure weights and Eq. (16) hyperfine correction."
 
 -- Each line has its own reported statistical and systematic uncertainties in kHz:
@@ -179,7 +179,7 @@ def six_p_tabulated_total = 730690248610785.2 Hz
 
 def six_p_prediction_sigma = 230 Hz
 
-prediction six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_total +- six_p_prediction_sigma {
+benchmark six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_total +- six_p_prediction_sigma {
   assuming ontology.common_em_radius,
       ontology.crema_2013_levels,
       ontology.pachucki_2024_muonic_levels,
@@ -198,7 +198,7 @@ roles hydrogen {
   rydberg_per_metre "Electronic fit Rydberg wavenumber multiplied by one metre."
 }
 
-assumption stat.six_p_joint_gaussian: StatisticalModel
+assumption stat.six_p_joint_gaussian: statistical
     "Bivariate Gaussian approximation to the reported optical fit with correlation +0.94."
 
 artifact six_p_fit_axes: Axes
@@ -254,5 +254,5 @@ def leading_1s2s(x: Hz, y: Hz): Hz = (1 - 1 / 4) * x + (1 / 8 - 1) * y
 
 def leading_2s6p(x: Hz, y: Hz): Hz = (1 / 4 - 1 / 36) * x - y / 8
 
-assumption regime.leading_hydrogen_radius_response: RegimeApproximation
+assumption regime.leading_hydrogen_radius_response: regime
     "Retain the gross and leading finite-size coefficients to study identifiability locally."

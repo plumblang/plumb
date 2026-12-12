@@ -7,16 +7,16 @@ import std.cosmology.flrw (cosmo.redshift)
 role cluster.fgas_reference(z: cosmo.redshift)
     "X-ray gas mass fraction in the shell spanning 0.8–1.2 r2500, reduced in the Mantz reference geometry."
 
-assumption regime.mantz_fgas_reference: RegimeApproximation
+assumption regime.mantz_fgas_reference: regime
     "Mantz et al. Table 1 reduction in flat Lambda CDM with h = 0.7, Omega_m = 0.3. Use Eqs. (1)–(6) to express predictions in the reference geometry."
 
-assumption regime.mantz_relaxed_cluster_depletion: RegimeApproximation
+assumption regime.mantz_relaxed_cluster_depletion: regime
     "Use the relaxed-cluster shell depletion model with supplied Upsilon0, Upsilon1 and mass slope alpha."
 
-assumption calibration.mantz_shared_mass_scale: CalibrationAndInstrument
+assumption calibration.mantz_shared_mass_scale: calibration
     "Use one supplied lensing-to-X-ray mass ratio K(z) = K0 (1 + K1 z), shared by all clusters. Adopt supplied aperture slopes eta_f and eta_M."
 
-assumption stat.mantz_fgas_table1: StatisticalModel
+assumption stat.mantz_fgas_table1: statistical
     "Conditional comparison with the printed statistical fgas errors, treated as independent Gaussian widths at fixed reference masses and common calibration. It omits intrinsic scatter and the bivariate log-normal mass–fraction likelihood and shear profiles used for the published cosmology fit."
 
 artifact mantz_fgas_axes: Axes

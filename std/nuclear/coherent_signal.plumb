@@ -7,16 +7,16 @@ import std.detectors.germanium_ionization (bonhomme_2022_ge_calibration_origin)
 role conus_plus.run1_published_fit_centre
     "Reported central event yield from a CONUS+ Run 1 fit to the selected detector windows."
 
-assumption calibration.conus_plus_2025_ionization_windows: CalibrationAndInstrument
+assumption calibration.conus_plus_2025_ionization_windows: calibration
     "Use the printed active masses and reactor-on live times with detector-specific lower ionization cuts and a common 800 eVee upper edge."
 
-assumption calibration.conus_plus_2025_detector_response: CalibrationAndInstrument
+assumption calibration.conus_plus_2025_detector_response: calibration
     "Use the published germanium response with the Bonhomme Lindhard calibration, trigger efficiency and energy-scale correction."
 
-assumption regime.conus_plus_2025_signal_template: RegimeApproximation
+assumption regime.conus_plus_2025_signal_template: regime
     "Use the collaboration's detector-level signal and background spectral templates described in Methods."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.conus_plus_2025_separate_fits
       "Use the published fits of the binned on/off data, with a separate signal amplitude for each detector."
   stat.conus_plus_2025_joint_fit

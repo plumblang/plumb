@@ -11,7 +11,7 @@ roles acoustics {
       "Molar gas constant inferred on the stated temperature and molar-mass scales."
 }
 
-assumption regime.dilute_equilibrium_sound: RegimeApproximation
+assumption regime.dilute_equilibrium_sound: regime
     "The zero-density, zero-frequency limit obeys the equilibrium adiabatic ideal-gas sound law."
 
 def acoustic_gas_constant(intercept: m^2/s^2, mass_over_gamma: kg/mol, temperature: K): J/mol/K =

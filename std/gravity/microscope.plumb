@@ -3,18 +3,18 @@ import std.core
 
 role gravity.microscope_ti_pt_eta "Eötvös ratio for Ti-Al-V versus Pt-Rh in Earth's field."
 
-assumption calibration.microscope_suep: CalibrationAndInstrument
+assumption calibration.microscope_suep: calibration
     "The published SUEP in-flight calibration and glitch treatment apply."
 
 -- Rodrigues et al. (2022), CQG 39 204006, doi:10.1088/1361-6382/ac49f6, Table 15.
 -- The mission combines estimated contributions in quadrature to report an overall upper bound.
-assumption calibration.microscope_residual_envelope: CalibrationAndInstrument
+assumption calibration.microscope_residual_envelope: calibration
     "Adopt the mission's 1.5e-15 aggregate systematic estimate as an envelope for the absolute residual shift in this comparison."
 
-assumption regime.microscope_earth_signal: RegimeApproximation
+assumption regime.microscope_earth_signal: regime
     "The differential signal follows the mission's Earth-gravity template and the mean gravitational-to-inertial mass ratio is near unity."
 
-assumption stat.microscope_suep_gaussian: StatisticalModel
+assumption stat.microscope_suep_gaussian: statistical
     "Treat the published statistical error as one Gaussian standard deviation."
 
 -- Eq. (1), for accelerations toward the same source with nonzero mean.

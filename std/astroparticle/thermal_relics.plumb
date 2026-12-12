@@ -21,10 +21,10 @@ import std.particle.z_pole (
 role relic.temperature_ratio
     "Temperature of a decoupled relativistic relic divided by the standard neutrino temperature"
 
-assumption ontology.single_thermal_weyl: PhysicalOntology
+assumption ontology.single_thermal_weyl: ontology
     "A free-streaming massless fermion with two populated helicity states has a thermal distribution with vanishing chemical potential."
 
-assumption regime.separate_entropy_conservation: RegimeApproximation
+assumption regime.separate_entropy_conservation: regime
     "The visible bath conserves comoving entropy after instantaneous relic decoupling. Its entropy degrees of freedom exclude the relic."
 
 -- Equation (65) for g=2. The historical Planck likelihood defines delta relative to 3.046.

@@ -23,7 +23,7 @@ compare prem_calibration_as_independent_test: prem_mass_calibration ~ prem_integ
 
 -- At fixed shell radii, rounding each coefficient to the printed digit changes
 -- density by at most 0.5 kg/m³. This also covers the three-decimal surface layers.
-assumption math.prem_density_rounding: MathematicalPremise
+assumption math.prem_density_rounding: mathematical
     "Treat printed radial density coefficients as rounded to nearest and keep shell boundaries fixed."
 
 def density_rounding = 0.5 kg/m^3

@@ -14,21 +14,21 @@ roles astro {
       "Absolute HST/ACS F814W magnitude of the blue tip of the red giant branch."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.ngc4258_trgb_blue_halo
       "CCHP ACS F814W photometry and Sobel tip for blue RGB stars beyond SMA 14 arcmin, with F555W−F814W cut 1.3 to 2.3 mag at the tip."
   calibration.ngc4258_trgb_extinction
       "Jang et al. Table 5 foreground extinction estimate with residual internal halo extinction in its uncertainty."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.ngc4258_trgb_edge
       "Gaussian sampling uncertainty from the artificial-star tip detections, independent of the geometric maser data."
   stat.ngc4258_trgb_systematic_gaussian
       "Independent Gaussian approximations to the published photometry and extinction systematic scales."
 }
 
-assumption regime.ngc4258_trgb_maser_linearization: RegimeApproximation
+assumption regime.ngc4258_trgb_maser_linearization: regime
     "Local first-order Gaussian propagation through the maser modulus at 7.576 Mpc; local error assessed over 7.1 to 8.1 Mpc."
 
 -- Table 5 combines seven photometry systematic scales into 0.039 mag and reports

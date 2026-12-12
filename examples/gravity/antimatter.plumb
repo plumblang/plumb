@@ -88,7 +88,7 @@ compare clock_bound_without_free_fall_bridge: alpha_g_2023_antihydrogen_accelera
   expect blocked missing_bridge
   by gaussian_ldlt
 
-assumption ontology.antimatter_clock_free_fall_equality: PhysicalOntology
+assumption ontology.antimatter_clock_free_fall_equality: ontology
     "Hypothetical equality between the signed BASE solar clock excess and the fractional antihydrogen free-fall excess in Earth's field."
 
 theory equal_clock_and_free_fall_excess {

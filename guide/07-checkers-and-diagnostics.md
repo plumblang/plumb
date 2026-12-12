@@ -91,7 +91,7 @@ The claim holds when, for every parameter point in the box, the system has a uni
 | `unresolved work_limit` | A fixed work limit ran out: 4,096 cells (across all pieces, enclosing the residual or refining the Grönwall bound), 750,000 lowering steps, 4,096 definition calls, or the symbolic differentiation nesting limit (96 input levels, 128 output levels). Simplify the surrogate, shrink the box, or split into more pieces. |
 | `unresolved bound_too_loose` | The Grönwall bound reached `error` on some piece, or `exp(mu h)` could not be enclosed. Tighten the surrogate, split into more pieces, or declare a larger `error`. |
 
-Discharge a `NumericalApproximation` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
+Discharge a `numerical` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
 
 ### Use a certified solution downstream
 
@@ -118,7 +118,7 @@ Plumb replaces each read by the surrogate of the piece that contains `t`, plus a
 | `blocked domain_violation` | A time's enclosure leaves the `ode` interval or meets a gap between pieces, or a parameter range leaves the premise's box. |
 | `blocked unsupported` | A time has no enclosure over the claim's boxes, an error bound is not a nonnegative exact number, a parameter is neither a constant nor a `forall` variable, or a read sits under a binder. |
 
-Only an `ode_enclosure` claim can read a certified state, and such a claim must read at least one (`P0207`). A claim of this kind can discharge another `NumericalApproximation`, for example the error it propagates to an observable, which a `bounded` systematic then assumes.
+Only an `ode_enclosure` claim can read a certified state, and such a claim must read at least one (`P0207`). A claim of this kind can discharge another `numerical` premise, for example the error it propagates to an observable, which a `bounded` systematic then assumes.
 
 ### External solver certificates
 
@@ -182,10 +182,10 @@ Theory `where` clauses, including inherited clauses, become hypotheses of the Le
 | `blocked backend_unavailable` | Plumb could not find a usable Lean backend or required `PLUMB_LEAN_OLEAN_CACHE` library for a `Real` target, or Lean could not start inside the macOS sandbox (for example because `plumb` itself runs inside another sandbox). Run `plumb doctor --lean`. |
 | `unresolved timeout` | Verification ran out of time. Set `PLUMB_LEAN_TIMEOUT_SECS` to change the 120-second timeout. |
 
-Declare `assumption math.balance: MathematicalPremise states <proposition>`
+Declare `assumption math.balance: mathematical states <proposition>`
 and write `discharges math.balance` on the claim to use a
 verified claim as a premise (a refuted claim cannot discharge a premise). The
-proof must establish the same proposition. A `NumericalApproximation` that
+proof must establish the same proposition. A `numerical` premise that
 states its error bound can be discharged the same way. A claim that discharges
 one premise can leave out its proposition, `claim <name> discharges <premise>`,
 and proves exactly what the premise states. Use `plumb trace` or
@@ -222,17 +222,18 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0112` | `InvalidScaledUnit` | Write a scaled column unit as a positive decimal, a space and a unit, as in `1e-8 erg/cm^2/s`, and only among a `Table`, `CSV`, `FITS` or `Matrix` artifact's element types. |
 | `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `...` role, prediction target, or rule input must be a declared `role`. |
 | `P0121` | `DuplicateDefinition` | Rename the colliding symbol (watch out for `std.core` constants like `c`, `h`, `G` when `import std.core` is active — or use selective imports!), or keep one claim discharging each premise. |
+| `P0123` | `UnknownAssumptionKind` | Declare one of `ontology`, `regime`, `numerical`, `calibration`, `statistical` or `mathematical`. Plumb records tested parameter domains automatically. |
 | `P0124` | `UnknownUnit` | Use a symbol from the unit table in `plumb doc language`. For unlisted prefixes, write the scale explicitly, as in `1e-3 s`. |
 | `P0125` | `InvalidUnitDeclaration` | Only `std.core` declares units. Outside it, write the scale as a quantity, as in `201.168 m`. |
-| `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A discharging claim must prove the premise's exact proposition; standard library premises are discharged only inside the standard library. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `ode_enclosure` claims, which must contain at least one. |
+| `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). Only a `mathematical` or `numerical` premise may declare `states` or be discharged. A discharging claim must prove the premise's exact proposition; standard library premises are discharged only inside the standard library. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `ode_enclosure` claims, which must contain at least one. |
 | `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a prediction or rule arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
 | `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via an inline prediction. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an observable or fit axis manifest omits `role`, an arm is labelled with a role that is not a target, or a target has no arm. |
 | `P0303` | `InvalidArgument` | Pass a value the function accepts, such as a whole-number `chebyshev` degree from 0 to 64. |
 | `P0304` | `UnfilledHole` | Replace each `?` with an expression. Check the expected units and the physical meaning of any suggested local. |
 | `P0312` | `BoundedInCovariance` | Give bounded shifts their own `bounded` or `shared` stage and use `bounded_gaussian` or `consistency_graph`. |
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
-| `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
-| `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
+| `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `benchmark`. |
+| `P0322` | `OntologyInMeasurement` | Move `ontology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
 | `P0323` | `InvalidSupersession` | Declare `supersedes` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
 | `P0324` | `InvalidComposition` | Mark each replacement with `override` and name an existing member or predicted role. Use `relax` only for a premise granted by the parent or an active parent prediction. |
 | `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` or `camb.lens_potential_pp`, as `param tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |

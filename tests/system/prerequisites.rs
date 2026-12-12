@@ -45,7 +45,7 @@ fn audit(inputs: &Case, candidate: &str) -> Report {
 
 const PINNED: &str = r#"
 def reading = 4
-assumption stat.fit: StatisticalModel "Independent calibration noise."
+assumption stat.fit: statistical "Independent calibration noise."
 measurement anchor: lab.signal = reading +- 10 { assuming stat.fit }
 fit first: raw ~ linear(design)
   emit (shifted: lab.signal = q["p"] + reading, plain: lab.signal = q["p"])
@@ -136,7 +136,7 @@ fn a_passing_prerequisite_contributes_its_whole_ledger() {
     let checked = lab(r#"
 def reading = 4
 measurement reference: lab.signal = reading +- 1
-assumption stat.hold: StatisticalModel "Hold the calibration centre fixed."
+assumption stat.hold: statistical "Hold the calibration centre fixed."
 def nominal = reading fixed from reference assuming stat.hold
 fit calibrated: raw ~ linear(design)
   emit (shifted: lab.signal = q["p"] + nominal, plain: lab.signal = q["p"])
@@ -156,9 +156,9 @@ scope ordered { check calibrated check gated after calibrated }
 }
 
 const CALIBRATION: &str = r#"
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.hold: StatisticalModel "Condition on the calibration centre."
-assumption stat.local: StatisticalModel "Local reduction."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.hold: statistical "Condition on the calibration centre."
+assumption stat.local: statistical "Local reduction."
 def reading = 4
 inference anchor: lab.signal = reading +- 1 {
   conditioned on instrument requires ontology.instrument
@@ -578,8 +578,8 @@ fn a_conditioning_proof_supplied_by_the_referee_also_covers_fit_thresholds() {
     let calibration = CALIBRATION
         .replace("ontology.instrument", "math.unit")
         .replace(
-            "PhysicalOntology \"Sensor law.\"",
-            "MathematicalPremise \"One equals one.\" states 1 == 1",
+            "ontology \"Sensor law.\"",
+            "mathematical \"One equals one.\" states 1 == 1",
         );
     let inputs = lab(&format!(
         r#"
@@ -605,15 +605,15 @@ fn a_prediction_keeps_its_own_ontology_and_checks_its_calibration() {
     let checked = lab(&format!(
         r#"
 {CALIBRATION}
-assumption ontology.law: PhysicalOntology "Prediction model."
+assumption ontology.law: ontology "Prediction model."
 theory law {{ assume ontology.law def central = 2 }}
-prediction tabulated: lab.signal {{
+benchmark tabulated: lab.signal {{
   value law.central
   assuming ontology.law
   derived from law
 }}
-prediction variation: lab.signal {{ value law.central derived from tabulated }}
-prediction calibrated: lab.signal {{ value limit derived from tabulated }}
+benchmark variation: lab.signal {{ value law.central derived from tabulated }}
+benchmark calibrated: lab.signal {{ value limit derived from tabulated }}
 compare direct: raw ~ variation accept chi2 <= 9 by gaussian_ldlt
 compare missing: raw ~ calibrated accept chi2 <= 9 by gaussian_ldlt
 compare granted: raw ~ calibrated assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
@@ -746,9 +746,9 @@ compare conflict: second ~ trial accept chi2 <= 4 by gaussian_ldlt
 #[test]
 fn repeating_the_estimate_requires_its_premises_but_reusing_a_weight_does_not() {
     let source = r#"
-assumption ontology.instrument: PhysicalOntology "Sensor law."
-assumption stat.hold: StatisticalModel "Condition on the calibration centre."
-assumption stat.local: StatisticalModel "Local reduction."
+assumption ontology.instrument: ontology "Sensor law."
+assumption stat.hold: statistical "Condition on the calibration centre."
+assumption stat.local: statistical "Local reduction."
 def low = 3
 def high = 6
 def replacement = 3

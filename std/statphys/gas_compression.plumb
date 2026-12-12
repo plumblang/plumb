@@ -4,7 +4,7 @@
 -- Public-domain observations. Column A gives quarter-inches of trapped air. Column B
 -- gives added mercury head in inches. Compute absolute pressure using the common
 -- barometer (29 2/16 inches Hg); this also avoids printed arithmetic errors in column D.
-assumption regime.boyle_trapped_air: RegimeApproximation
+assumption regime.boyle_trapped_air: regime
     "Sealed air at a common temperature in a uniform bore with unchanged gravity and mercury density."
 
 def boyle_barometer = 29 + 2 / 16

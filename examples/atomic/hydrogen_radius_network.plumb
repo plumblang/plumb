@@ -36,7 +36,7 @@ compare york_frequency_with_muonic_input: bezginov_2019_h_interval ~ york_from_c
 
 -- Reproduce Pohl's 2010 comparison with the then-recommended CODATA 2006 radius.
 -- The historical quadrature convention assumes negligible cross-covariance.
-assumption stat.pohl_historical_contrast: StatisticalModel
+assumption stat.pohl_historical_contrast: statistical
     "Neglect cross-covariance in reproducing the published 2010 standardized difference."
 
 claim historical_pohl_five_sigma: 5^2

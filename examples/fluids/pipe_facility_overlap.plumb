@@ -17,7 +17,7 @@ table facility_overlap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi)
   | p750700 => 750700, 0.01249, 587500, 0.01313, 824200, 0.01244
   | p1024000 => 1024000, 0.01183, 824200, 0.01244, 1050000, 0.01198
 
-assumption regime.oregon_linear_interpolation: RegimeApproximation
+assumption regime.oregon_linear_interpolation: regime
     "Interpolate the published Oregon Darcy factors linearly in Reynolds number between adjacent observations."
 
 def relative_gap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi): Dimensionless =

@@ -10,13 +10,13 @@ roles annihilation {
   sigma_v: cm^3/s "Dwarf-halo average of the total annihilation cross section times relative speed."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.self_conjugate_halo_dm
       "The particle is its own antiparticle and accounts for the entire inferred dark matter density of each dwarf."
   ontology.pure_bb_annihilation "Every annihilation produces a bottom quark and antiquark."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.steady_s_wave_annihilation
       "Annihilation is steady with the same velocity-independent sigma v throughout all dwarf halos."
   regime.fermi_lat_2015_dwarf_bb_spectrum
@@ -25,10 +25,10 @@ assumptions RegimeApproximation {
       "Use the release's spatially extended Navarro–Frenk–White halo profiles and the stellar-kinematic J-factors in Table I, integrated within 0.5 degrees of each dwarf."
 }
 
-assumption calibration.fermi_dwarf_pass8: CalibrationAndInstrument
+assumption calibration.fermi_dwarf_pass8: calibration
     "Use the six-year Pass 8 LAT event selection, instrument response and fitted diffuse and point-source backgrounds."
 
-assumption stat.fermi_dwarf_profile_limit: StatisticalModel
+assumption stat.fermi_dwarf_profile_limit: statistical
     "At each fixed mass, profile the 15 J-factors with Eq. (3), using log-normal fits to the Martinez (2015) stellar-kinematic posteriors to approximate sampling distributions for the measured J-factors. The one-sided 95% endpoint uses a profile log-likelihood drop of 2.71/2. It includes statistical J-factor uncertainty. Changes of halo profile, diffuse background model and LAT response were assessed separately in the paper."
 
 artifact fermi_lat_2015_dwarf_bb_axes: Axes

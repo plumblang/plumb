@@ -3,13 +3,13 @@
 role dosimetry.npl_bipm_relative_water_dose
     "Fractional difference of the NPL absorbed-dose-to-water standard from the BIPM reference."
 
-assumption regime.npl_bipm_10mv_reference: RegimeApproximation
+assumption regime.npl_bipm_10mv_reference: regime
     "The NPL and BIPM 10 MV beams share TPR20,10 = 0.733 at reported precision. The report accounts for the different calibration depths in water (NPL 5 and BIPM 10 g/cm^2)."
 
-assumption calibration.npl_bipm_chamber_transfer: CalibrationAndInstrument
+assumption calibration.npl_bipm_chamber_transfer: calibration
     "The same two chambers transfer both laboratories' reference calibrations. The reported uncertainty retains each laboratory's common reference contribution to the chamber mean."
 
-assumption stat.npl_bipm_k6_gaussian_summary: StatisticalModel
+assumption stat.npl_bipm_k6_gaussian_summary: statistical
     "One Gaussian approximation to the published combined k = 1 standard uncertainty for the 10 MV comparison."
 
 -- Eq. (10) and section 7. At fixed corrected charge, the dose ratio equals the calibration coefficient ratio.

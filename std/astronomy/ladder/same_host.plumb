@@ -16,13 +16,13 @@ roles local_ladder {
   sample
 }
 
-assumption calibration.n4258_only: CalibrationAndInstrument
+assumption calibration.n4258_only: calibration
     "Use NGC 4258 as the sole geometric anchor for both indicators, as in R24 Table A1 and F25 §V. Put the Cepheid moduli on the F25 NGC 4258 reference. The shared geometric modulus cancels in each paired difference."
 
-assumption regime.paired_stellar_reduction: RegimeApproximation
+assumption regime.paired_stellar_reduction: regime
     "Subtract the released moduli for the same galaxy. Pair R24 Table A1 HST Cepheids with F25 Table 2 JWST F115W TRGB, counting each host once. For JAGB comparisons use the hosts whose JAGB luminosity-function mode converged with radius, as in F25 §VII.3."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.n4258_anchor_photometry_gaussian
       "Gaussian approximation to the reported NGC 4258 indicator zero-point uncertainties"
   stat.host_moduli_gaussian

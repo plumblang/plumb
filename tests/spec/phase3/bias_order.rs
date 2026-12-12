@@ -106,12 +106,12 @@ inference stacked_observation: hydrogen.four_p_f1_split {
   value beyer_2017_four_p_split
 }
 
-prediction stacked_split: hydrogen.four_p_f1_split {
+benchmark stacked_split: hydrogen.four_p_f1_split {
   value four_p_tabulation_sensitivity
   derived from four_p_tabulation_sensitivity
 }
 
-prediction central_only: hydrogen.four_p_f1_split {
+benchmark central_only: hydrogen.four_p_f1_split {
   value 1367433300 Hz
   derived from four_p_tabulation_sensitivity
 }

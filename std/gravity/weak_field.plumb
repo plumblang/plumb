@@ -4,17 +4,17 @@ import std.core
 role gravity.galileo_maser_redshift_alpha
     "Fractional deviation from the standard gravitational redshift for the Galileo passive hydrogen masers."
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.weak_field_stationary_clocks
       "Stationary clocks in a static weak field, at leading order in the gravitational potential divided by c squared."
   regime.galileo_redshift_only
       "A common constant alpha rescales only the Earth and solar/lunar tidal potential terms. The fitted orbit, time transfer, velocity correction and daily clock drift model are retained."
 }
 
-assumption stat.galileo_clock_noise: StatisticalModel
+assumption stat.galileo_clock_noise: statistical
     "Approximate the Monte Carlo statistical uncertainty of the combined clock fit by one Gaussian standard deviation."
 
-assumption calibration.galileo_systematic_envelopes: CalibrationAndInstrument
+assumption calibration.galileo_systematic_envelopes: calibration
     "Adopt the Table II combined orbit, temperature and magnetic field estimates as separate symmetric limits on shifts of the fitted alpha."
 
 bounded galileo_orbit: abs(delta) <= 0.70e-5 assuming calibration.galileo_systematic_envelopes

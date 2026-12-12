@@ -5,7 +5,7 @@ roles bell {
   chsh_s "CHSH combination S = E00 + E01 + E10 - E11 of binary-outcome correlations."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   -- P(a, b | x, y, lambda) = P(a | x, lambda) * P(b | y, lambda).
   -- The settings are independent of the hidden state lambda.
   ontology.bell_local_causality "Bell factorization and independent settings"
@@ -13,13 +13,13 @@ assumptions PhysicalOntology {
   ontology.bell_quantum_observables "Born expectations of commuting wing observables"
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   -- Storz et al. (2023): setting choice and readout fit within the light travel time
   -- of a 30 m cryogenic link, with no postselection.
   calibration.storz_2023_spacelike "Spacelike separation with all trials counted"
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.bell_trial_gaussian
       "Gaussian standard error of the mean CHSH value over the recorded trials."
 }

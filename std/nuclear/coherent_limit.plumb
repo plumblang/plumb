@@ -5,13 +5,13 @@ import std.core
 
 role conus.runs_1_2_signal_events "Selected CONUS runs 1–2 CEνNS signal events."
 
-assumption regime.conus_2021_signal_template: RegimeApproximation
+assumption regime.conus_2021_signal_template: regime
     "Vary only the normalization of the published signal template with modified Lindhard germanium quenching at k = 0.18."
 
-assumption stat.conus_2021_likelihood_ratio: StatisticalModel
+assumption stat.conus_2021_likelihood_ratio: statistical
     "Use the reported one-sided 90% confidence endpoint from the joint reactor-on/off likelihood ratio scan calibrated by toy simulations."
 
-assumption regime.conus_2021_reference_yield: RegimeApproximation
+assumption regime.conus_2021_reference_yield: regime
     "Use the published Standard Model detector yield as a fixed central reference."
 
 -- The fit covers the five detector/run regions of interest in Table I and includes

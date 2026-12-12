@@ -47,8 +47,8 @@ fn blocked(report: &Report, block: &str, assumption: &str) {
 }
 
 const DISTANCE_MIXINS: &str = r#"
-assumption regime.compressed : RegimeApproximation
-assumption calibration.split : CalibrationAndInstrument
+assumption regime.compressed : regime
+assumption calibration.split : calibration
 assumptions cal = calibration.split
 assumptions review.early = regime.compressed, cal, regime.compressed
 convention zero_point : mag = 40 mag
@@ -160,7 +160,7 @@ fn lean_lowering_sees_composed_members_and_expanded_claim_premises() {
     let source = SourceFile::new(
         "proof.plumb",
         r#"
-assumption premise.rational : MathematicalPremise
+assumption premise.rational : mathematical
 assumptions exact = premise.rational
 mixin correction { def value_at(x : Dimensionless) = normalization * x }
 theory calibrated {
@@ -188,7 +188,7 @@ claim identity : calibrated.value_at(3) == 6
 #[test]
 fn formatter_and_ir_are_deterministic_for_composition() {
     let text = r#"
-assumptions StatisticalModel { stat.gaussian }
+assumptions statistical { stat.gaussian }
 assumptions all.premises=stat.gaussian,stat.gaussian
 role test.signal:Dimensionless
 theory parent { assume all.premises }
@@ -232,7 +232,7 @@ theory child extends parent {
 #[test]
 fn composed_and_expanded_theories_have_the_same_conflicts() {
     let observations = r#"
-assumption regime.withheld : RegimeApproximation
+assumption regime.withheld : regime
 role test.first : Dimensionless
 role test.second : Dimensionless
 role test.sum : Dimensionless
@@ -290,7 +290,7 @@ theory model extends parent {
 #[test]
 fn invalid_compositions_fail_statically() {
     let common = r#"
-assumption regime.known : RegimeApproximation
+assumption regime.known : regime
 role test.value : s
 measurement reading : test.value = 1 +- 1 s
 scope referee { check signal: reading accept chi2 <= 4 }
@@ -542,8 +542,8 @@ compare removed : reference ~ withdrawn by gaussian_ldlt
 }
 
 const REFEREE: &str = r#"
-assumption regime.global : RegimeApproximation
-assumption regime.bridge : RegimeApproximation
+assumption regime.global : regime
+assumption regime.bridge : regime
 assumptions shared_grants = regime.global, regime.bridge
 assumptions bridge_grant = regime.bridge
 
@@ -771,7 +771,7 @@ fn mixin_predictions_lose_grants_on_member_and_role_replacement() {
     let role_precedence = REFEREE
         .replace(
             "assumptions bridge_grant",
-            "assumption regime.link : RegimeApproximation\nassumptions bridge_grant",
+            "assumption regime.link : regime\nassumptions bridge_grant",
         )
         .replace(
             "on link_fit requires bridge_grant",
@@ -800,7 +800,7 @@ fn captures_of_mixin_globals_fail_statically() {
     let library = r#"
 def helper = 10
 role signal.value : Dimensionless
-assumption regime.review : RegimeApproximation
+assumption regime.review : regime
 mixin model { predict signal.value = helper assuming regime.review }
 "#;
     let captured = check(
@@ -914,7 +914,7 @@ fn sibling_mixin_collision_and_explicit_replacement_of_an_inherited_mixin_member
 #[test]
 fn derived_comparison_carries_only_effective_bridge_grants() {
     let text = r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.a : Dimensionless
 role demo.b : Dimensionless
 mixin bridge {
@@ -970,8 +970,8 @@ compare incomplete : missing_role ~ child at x = 2 by gaussian_ldlt
 #[test]
 fn mixin_and_theory_box_checks_compare_converted_units() {
     let length = r#"
-assumption regime.review : RegimeApproximation
-assumption regime.model : RegimeApproximation
+assumption regime.review : regime
+assumption regime.model : regime
 role demo.length : m
 mixin bridge {
   param x in [0, 2] m
@@ -1023,7 +1023,7 @@ scope referee {
 
     let mismatch = check(
         r#"
-assumption regime.review : RegimeApproximation
+assumption regime.review : regime
 role demo.ratio : Dimensionless
 mixin bridge {
   param x : s in [0 s, 2 s]
@@ -1042,7 +1042,7 @@ compare checked : reading ~ test at x = 1 by gaussian_ldlt
 #[test]
 fn plain_extends_redeclaration_keeps_bridge_grants_only_when_it_narrows() {
     let source = r#"
-assumption regime.review : RegimeApproximation
+assumption regime.review : regime
 role demo.value : Dimensionless
 theory parent {
   param x in [0, 2]
@@ -1348,7 +1348,7 @@ convention offset : Dimensionless = 1
 #[test]
 fn sibling_mixin_replacement_strips_a_bridge_grant() {
     let text = r#"
-assumption regime.review : RegimeApproximation
+assumption regime.review : regime
 role demo.value : Dimensionless
 theory parent { def amplitude = 1 }
 mixin trusted_bridge { predict demo.value = amplitude assuming regime.review }
@@ -1382,7 +1382,7 @@ compare checked : sample ~ model by gaussian_ldlt
 #[test]
 fn derived_measurement_checks_effective_bridge_ontology_for_both_targets() {
     let text = r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.value : Dimensionless
 mixin bridge {
   param scale in [0, 2]
@@ -1437,7 +1437,7 @@ measurement downstream : demo.value = 1 +- 1 { derived from upstream }
 #[test]
 fn derived_measurement_checks_ontology_granted_by_a_conversion() {
     let upstream = r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.raw : Dimensionless
 role demo.converted : Dimensionless
 mixin source { predict demo.raw = 1 }
@@ -1474,7 +1474,7 @@ compare upstream : sample ~ model by gaussian_ldlt
 fn derived_measurement_checks_bridge_ontology_when_the_comparison_plan_is_missing() {
     let report = check(
         r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.raw : Dimensionless
 role demo.missing : Dimensionless
 mixin source { predict demo.raw = 1 assuming ontology.special }
@@ -1524,8 +1524,8 @@ scope referee {
 #[test]
 fn unusable_rule_cannot_prevent_routing_after_withholding() {
     let referee = r#"
-assumption sci.p : RegimeApproximation
-assumption sci.other : RegimeApproximation
+assumption sci.p : regime
+assumption sci.other : regime
 role demo.summary : Dimensionless
 role demo.raw : Dimensionless
 role demo.absent : Dimensionless
@@ -1575,8 +1575,8 @@ scope referee {
 }
 
 const ROUTED_SCOPE: &str = r#"
-assumption sci.p : RegimeApproximation
-assumption sci.q : RegimeApproximation
+assumption sci.p : regime
+assumption sci.q : regime
 role demo.summary : Dimensionless
 role demo.raw : Dimensionless
 role demo.intermediate : Dimensionless
@@ -1628,8 +1628,8 @@ rule conversion : (demo.raw) -> demo.converted grants sci.p = raw
 #[test]
 fn incomplete_plans_use_comparison_premises_and_preserve_usable_ambiguity() {
     let text = r#"
-assumption sci.p : RegimeApproximation
-assumption sci.q : RegimeApproximation
+assumption sci.p : regime
+assumption sci.q : regime
 role demo.raw : Dimensionless
 role demo.intermediate : Dimensionless
 role demo.converted : Dimensionless
@@ -1697,7 +1697,7 @@ fn routed_baseline_and_empty_extension_have_zero_price() {
 #[test]
 fn relax_rejects_a_premise_the_parent_already_lost() {
     let text = r#"
-assumption sci.old : RegimeApproximation
+assumption sci.old : regime
 role demo.value : Dimensionless
 mixin reviewed {
   param x in [0, 2]
@@ -1723,7 +1723,7 @@ theory model extends parent { relax sci.old }
 #[test]
 fn allowed_regrant_counts_for_pricing_even_when_the_role_is_unused() {
     let referee = r#"
-assumption sci.old : RegimeApproximation
+assumption sci.old : regime
 role demo.unused : Dimensionless
 role demo.observed : Dimensionless
 mixin restore { def restored = 1 }
@@ -1763,7 +1763,7 @@ scope referee {
 #[test]
 fn unchanged_proposal_keeps_a_restored_grant_on_an_unused_role() {
     let referee = r#"
-assumption sci.p : RegimeApproximation
+assumption sci.p : regime
 role demo.unused : Dimensionless
 role demo.observed : Dimensionless
 theory root {
@@ -1796,7 +1796,7 @@ scope referee {
 #[test]
 fn ir_hash_tracks_an_own_grant_that_restores_authority_after_a_mixin_override() {
     let referee = r#"
-assumption sci.p : RegimeApproximation
+assumption sci.p : regime
 role demo.value : Dimensionless
 mixin reviewed { def amplitude = 1 }
 mixin update { def amplitude = 1 }
@@ -1836,7 +1836,7 @@ scope referee {
 #[test]
 fn ir_hash_tracks_override_provenance_even_for_identical_definitions() {
     let text = r#"
-assumption sci.review : RegimeApproximation
+assumption sci.review : regime
 role demo.value : Dimensionless
 mixin reviewed {
   def amplitude = 1
@@ -1955,7 +1955,7 @@ rule q : (demo.raw) -> demo.summary grants sci.q = raw
 #[test]
 fn derived_measurement_checks_ontology_read_by_selected_plan_expressions() {
     let prefix = r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.raw : Dimensionless
 role demo.converted : Dimensionless
 theory physics { assume ontology.special def gain = 1 }
@@ -2121,7 +2121,7 @@ theory proposal extends baseline { predict demo.intermediate = 1 assuming sci.q 
 #[test]
 fn incomplete_plan_preserves_theory_ontology_when_routing() {
     let referee = format!(
-        "assumption ont.o : PhysicalOntology\n{}",
+        "assumption ont.o : ontology\n{}",
         ROUTED_SCOPE
             .replace("requires sci.p", "requires sci.p, sci.q")
             .replace("conditioned on compression", "derived from upstream conditioned on compression")
@@ -2147,7 +2147,7 @@ fn incomplete_plan_preserves_theory_ontology_when_routing() {
 #[test]
 fn incomplete_plan_preserves_prediction_ontology_when_routing() {
     let referee = format!(
-        "assumption ont.o : PhysicalOntology\n{}",
+        "assumption ont.o : ontology\n{}",
         ROUTED_SCOPE
             .replace("requires sci.p", "requires sci.p, sci.q")
             .replace("conditioned on compression", "derived from upstream conditioned on compression")
@@ -2177,7 +2177,7 @@ fn incomplete_plan_preserves_prediction_ontology_when_routing() {
 #[test]
 fn incomplete_plan_preserves_independent_upstream_ontology_when_routing() {
     let referee = format!(
-        "assumption ont.o : PhysicalOntology\n{}",
+        "assumption ont.o : ontology\n{}",
         ROUTED_SCOPE
             .replace("requires sci.p", "requires sci.p, sci.q")
             .replace("conditioned on compression", "derived from upstream conditioned on compression")
@@ -2206,9 +2206,9 @@ fn incomplete_plan_preserves_independent_upstream_ontology_when_routing() {
 #[test]
 fn dropping_a_carried_ontology_grant_costs_one_at_every_routing_tier() {
     let referee = r#"
-assumption ont.o : PhysicalOntology
-assumption sci.p : RegimeApproximation
-assumption sci.q : RegimeApproximation
+assumption ont.o : ontology
+assumption sci.p : regime
+assumption sci.q : regime
 role demo.summary : Dimensionless
 role demo.raw : Dimensionless
 role demo.intermediate : Dimensionless
@@ -2304,7 +2304,7 @@ fn shadowing_a_rule_that_grants_a_routing_premise_costs_one() {
 #[test]
 fn a_sibling_block_does_not_exclude_carried_ontology_from_pricing() {
     let referee = ROUTED_SCOPE
-        .replace("assumption sci.p", "assumption ont.o : PhysicalOntology\nassumption sci.p")
+        .replace("assumption sci.p", "assumption ont.o : ontology\nassumption sci.p")
         .replace("measurement raw_data : demo.raw = 10", "inference upstream : demo.intermediate = 1 +- 1 { assuming ont.o }\ninference raw_data : demo.raw = 1")
         .replace("supersedes compressed", "derived from upstream supersedes compressed")
         .replace("predict demo.raw = 1", "predict demo.raw = 1 predict demo.summary = 1 assuming sci.p predict demo.intermediate = 1 predict demo.converted = 1 assuming ont.o")
@@ -2408,8 +2408,8 @@ fn disabled_rules_do_not_hide_a_grant_from_an_independent_prediction() {
 #[test]
 fn baseline_pricing_respects_its_own_proof_dependencies() {
     let referee = r#"
-assumption sci.p : RegimeApproximation
-assumption sci.q : MathematicalPremise
+assumption sci.p : regime
+assumption sci.q : mathematical
   states 1 == 1
 role demo.anchor : Dimensionless
 role demo.raw : Dimensionless
@@ -2457,7 +2457,7 @@ theory proposal extends baseline {
 #[test]
 fn derived_measurement_checks_ontology_read_by_default_parameter_boxes() {
     let prefix = r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.signal : Dimensionless
 theory physics { assume ontology.special def gain = 1 }
 "#;
@@ -2512,7 +2512,7 @@ theory physics { assume ontology.special def gain = 1 }
 fn derived_measurement_ignores_unread_theory_and_mixin_defs() {
     let report = check(
         r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.signal : Dimensionless
 theory physics { assume ontology.special def gain = 1 }
 mixin source {
@@ -2542,7 +2542,7 @@ measurement downstream : demo.signal = 1 +- 1 { derived from upstream }
 fn missing_bridge_preserves_theory_ontology_on_the_ledger() {
     let report = check(
         r#"
-assumption ontology.special : PhysicalOntology
+assumption ontology.special : ontology
 role demo.raw : Dimensionless
 role demo.missing : Dimensionless
 theory model { assume ontology.special predict demo.raw = 1 }
@@ -2599,8 +2599,8 @@ fn routing_premise_pricing_is_independent_of_how_the_grant_was_dropped() {
 #[test]
 fn surviving_prediction_grants_are_priced_equally_in_joint_and_split_blocks() {
     let referee = r#"
-assumption sci.p : RegimeApproximation
-assumption sci.q : RegimeApproximation
+assumption sci.p : regime
+assumption sci.q : regime
 role demo.a : Dimensionless
 role demo.b : Dimensionless
 role demo.c : Dimensionless
@@ -2770,9 +2770,9 @@ role demo.spare : Dimensionless"#,
 #[test]
 fn joint_supersession_prices_ontology_carried_from_a_replaced_root() {
     let referee = r#"
-assumption ont.o : PhysicalOntology
-assumption sci.p : RegimeApproximation
-assumption sci.q : RegimeApproximation
+assumption ont.o : ontology
+assumption sci.p : regime
+assumption sci.q : regime
 role demo.a : Dimensionless
 role demo.b : Dimensionless
 role demo.c : Dimensionless

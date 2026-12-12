@@ -10,7 +10,7 @@ roles growth {
   s8 "Present-day sigma_8 times (Omega_m / 0.3)^(1/2), the conventional galaxy-shear pivot."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.gr_flat_lcdm_lensing "Flat Lambda CDM with GR growth and lensing."
   regime.act_dr6_lensing_only
       "Qu et al. use 40 < L < 763, a 60 meV neutrino, tau = 0.055, and Gaussian priors n_s = 0.96 ± 0.02 and Omega_b h^2 = 0.0223 ± 0.0005."
@@ -22,14 +22,14 @@ assumptions RegimeApproximation {
       "Madhavacheril et al. Table 1 uses a fixed 60 meV neutrino, n_s = 0.96 ± 0.02, and the Mossa BBN prior omega_b = 0.02233 ± 0.00036."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.act_dr6_cmb_lensing
       "Use the fiducial ACT DR6 reconstruction. ACT DR4 plus Planck primary CMB spectra calibrate the uncertainty in its normalization."
   calibration.des_y3_cosmic_shear
       "DES Y3 metacalibration and image-simulation shear calibration, plus source-redshift shift priors from photometry and clustering."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.act_dr6_s8_width
       "Qu et al. report a symmetric marginal error on the ACT lensing amplitude coordinate."
   stat.des_y3_s8_interval
@@ -135,7 +135,7 @@ inference des_y3_bao_s8: growth.s8 {
       calibration.des_y3_cosmic_shear
 }
 
-assumption regime.s8_reduction: RegimeApproximation
+assumption regime.s8_reduction: regime
     "Published flat LCDM S8 reduction with GR Weyl potential and survey nonlinear response"
 
 -- DES Y6 arXiv:2601.14559, fiducial 3x2pt marginal, including shear.

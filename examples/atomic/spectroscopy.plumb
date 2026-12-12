@@ -24,7 +24,7 @@ compare fine_structure_only_leaves_f1_split_uncovered: beyer_2017_four_p_split ~
   expect blocked missing_bridge
   by gaussian_ldlt
 
-assumption regime.omit_four_p_hyperfine: RegimeApproximation
+assumption regime.omit_four_p_hyperfine: regime
     "Approximate the F=1 energies by their respective fine-structure energies before hyperfine shifts."
 
 theory hydrogen_four_p_omit_hyperfine extends hydrogen_four_p_fine_structure {
@@ -39,10 +39,10 @@ compare zero_hyperfine_correction_conflicts: beyer_2017_four_p_split ~ hydrogen_
 
 -- Sensitivity calculation around the same Table IV central value, using the uncertainty
 -- scale quoted after Beyer Eq. (8). The chosen interval has no coverage interpretation.
-assumption regime.four_p_theory_sensitivity: RegimeApproximation
+assumption regime.four_p_theory_sensitivity: regime
     "Sweep the tabulated prediction by 300 Hz in either direction."
 
-prediction four_p_tabulation_sensitivity: hydrogen.four_p_f1_split {
+benchmark four_p_tabulation_sensitivity: hydrogen.four_p_f1_split {
   value hydrogen_four_p_hyperfine.fine_structure_split
       + hydrogen_four_p_hyperfine.differential_shift
   bounded theory_variation: abs(delta) <= 300 Hz along 1

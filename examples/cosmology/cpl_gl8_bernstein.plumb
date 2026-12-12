@@ -62,7 +62,7 @@ claim ellipse_tile_cover: sum(k in range(0, 8), abs(ellipse_tiles[k]["index"] - 
   expect conditional_result
   by exact_rational
 
-assumption math.cpl_gl8_ellipse: MathematicalPremise
+assumption math.cpl_gl8_ellipse: mathematical
     "The flat late-time CPL inverse expansion is analytic on the radius-1.9 Bernstein ellipse for [1,3.33] and has modulus below six throughout the historical parameter box."
   states forall i in ellipse_tiles,
       forall j in ellipse_tiles,

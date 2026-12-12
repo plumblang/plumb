@@ -8,10 +8,10 @@ use std::fs;
 use std::process::Command;
 use tempfile::tempdir;
 
-const MODULE: &str = r#"assumption ontology.steady : PhysicalOntology "The signal does not vary."
-assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
-assumption numeric.series_cutoff : NumericalApproximation "Three series terms suffice."
-assumption math.sum : MathematicalPremise "One and one make two."
+const MODULE: &str = r#"assumption ontology.steady : ontology "The signal does not vary."
+assumption stat.gaussian_readings : statistical "Gaussian reading errors."
+assumption numeric.series_cutoff : numerical "Three series terms suffice."
+assumption math.sum : mathematical "One and one make two."
   states 1 + 1 == 2
 
 claim sum_is_two : 1 + 1 == 2
@@ -259,7 +259,7 @@ fn receipts_and_reports_carry_the_axiom_summary() {
     for line in [
         "plumb axioms main.plumb\nassumptions  discharged=1  postulates=1  empirical_floor=1  open_premises=1  tested_domain=0\n",
         "Open Premises (1)",
-        "[NumericalApproximation] numeric.series_cutoff",
+        "[numerical] numeric.series_cutoff",
         "by sum_is_two (exact_rational)\n",
     ] {
         assert!(text.contains(line), "{text}");
@@ -293,8 +293,8 @@ fn an_assumption_without_a_statement_prints_no_dash() {
     }
 }
 
-const BOXED: &str = r#"assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
-assumption regime.linear : RegimeApproximation "The response is linear."
+const BOXED: &str = r#"assumption stat.gaussian_readings : statistical "Gaussian reading errors."
+assumption regime.linear : regime "The response is linear."
 
 role demo.signal : Dimensionless
 measurement reading : demo.signal = 2 +- 1 {
@@ -499,7 +499,7 @@ fn axioms_no_cache_reads_and_writes_no_cached_module_results() {
     let cache = tempdir().unwrap();
     fs::write(
         dir.path().join("up.plumb"),
-        "claim sum_is_two : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational\n\nassumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + 1 == 2\n",
+        "claim sum_is_two : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational\n\nassumption math.sum : mathematical \"One and one make two.\"\n  states 1 + 1 == 2\n",
     )
     .unwrap();
     fs::write(

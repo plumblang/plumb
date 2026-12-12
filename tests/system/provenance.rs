@@ -146,7 +146,7 @@ fn warmed_module_rechecks_a_provenance_edit() {
                 r#"
 {TABLE}
 {declaration}
-assumption math.q: MathematicalPremise "Count." states counts[0]["count"] == 3
+assumption math.q: mathematical "Count." states counts[0]["count"] == 3
 claim certified discharges math.q by exact_rational
 "#
             ),

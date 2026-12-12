@@ -1,16 +1,16 @@
 import std.core (N_A)
 
-assumption regime.constant_radioactive_decay: RegimeApproximation
+assumption regime.constant_radioactive_decay: regime
     "The selected nuclide in the closed specimen follows a single constant total decay rate."
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.f18_lcms_response
       "LC–MS/MS peak-area fractions track the labeled isotopologue fraction over the time series."
   calibration.f18_radiometric_response
       "The published combined decay fit uses ionization chambers, Ge detectors and fast-scintillator coincidence."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.f18_lcms_mean_repeatability
       "Treat the six fitted half-lives as independent, equally precise runs. Use a Gaussian approximation for the repeatability of their mean, with shared LC–MS/MS calibration held fixed."
   stat.f18_radiometric_summary "Use the reported combined standard uncertainty as a Gaussian scale."

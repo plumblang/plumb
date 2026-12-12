@@ -31,7 +31,7 @@ roles cmb {
   plik_lite_calibration "Planck 2018 overall map calibration y_P (A_planck)"
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.plik_lite_lensed_spectra
       "Supply lensed TT, TE and EE D_ell at every multipole from 30 to 2508 from a specified recombination, radiative-transfer and lensing model with a specified primordial spectrum. A compressed acoustic angle or density vector supplies no bandpowers."
   -- §§3.3.1–3.3.2 and the §3.4 prior table, including D_kSZ + 1.6 D_tSZ = 9.5 +- 3 uK^2.
@@ -41,16 +41,16 @@ assumptions RegimeApproximation {
 
 -- §3.3.4 applies 1/y_P^2 to the model; the §3.5.2 formula divides the data
 -- instead. This follows Cobaya's planck_pliklite.py and planck-lite-py.
-assumption calibration.plik_lite_response: CalibrationAndInstrument
+assumption calibration.plik_lite_response: calibration
     "Weight C_ell = 2 pi D_ell / (ell (ell + 1)) with the released per-multipole weights over each band, then divide TT, TE and EE by A_planck^2."
 
-assumption stat.plik_lite_marginal: StatisticalModel
+assumption stat.plik_lite_marginal: statistical
     "Use the released Gaussian Plik-lite covariance, which marginalizes the foreground and residual nuisance parameters by Gibbs sampling, conditional on the supplied A_planck."
 
-assumption stat.plik_lite_external_calibration: StatisticalModel
+assumption stat.plik_lite_external_calibration: statistical
     "Use the Gaussian overall calibration prior y_P = 1 +- 0.0025 of §3.3.4 at the same supplied A_planck."
 
-assumption stat.plik_lite_calibration_factorized: StatisticalModel
+assumption stat.plik_lite_calibration_factorized: statistical
     "The Plik-lite covariance is conditional on A_planck, and the likelihood multiplies in its calibration prior as an independent Gaussian factor. Both rest on the Planck HFI maps, so the prior has zero covariance with the bandpowers only through this factorization."
 
 artifact plik_lite_calibration_axes: Axes

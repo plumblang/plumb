@@ -1,17 +1,17 @@
 -- DESI DR2 data pinned to CobayaSampler/bao_data@b7b8a36e9bccb063081f811f323cada21ab5fbdd (Ly-alpha DH_over_rd precedes DM_over_rd).
 import std.cosmology.recombination
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.template_near_fiducial
       "Template-based BAO fits are valid only near the fiducial cosmology."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.supplied_ruler "r_d treated as a supplied comoving sound-horizon ruler."
 }
 
 -- Abdul Karim et al., Phys. Rev. D 112, 083514, Eqs. (9)–(12).
-assumption stat.desi_dr2_lya_bao_shift: StatisticalModel
+assumption stat.desi_dr2_lya_bao_shift: statistical
     "Independent Gaussian dilation shifts with width 0.003 on the radial and transverse DR2 Ly-alpha BAO scales."
 
 nuisance desi_dr2_lya_radial_shift: Dimensionless ~ gaussian(

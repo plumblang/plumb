@@ -24,7 +24,7 @@ roles bbn {
   baryon_density_residual "Physical baryon density from absorption and BBN minus the CMB inference."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.conserved_baryon_photon_ratio
       "Use the standard thermal history to identify the baryon density of nucleosynthesis with that inferred at recombination."
   regime.mossa_2020_rates
@@ -37,10 +37,10 @@ assumptions RegimeApproximation {
       "Compare only two published standard-radiation D/H prescriptions at the stated baryon density. Pisanti Appendix B uses N_eff = 3.045 and 879.4 s. PRIMAT September 2024 uses N_eff = 3.044 and 878.4 s. Both use LUNA proton-capture data, with different deuteron-transfer evaluations."
 }
 
-assumption stat.independent_bbn_marginals: StatisticalModel
+assumption stat.independent_bbn_marginals: statistical
     "Within each residual use Gaussian approximations to the published one-sigma widths. Treat absorber spectroscopy, CMB or CMB-plus-BAO data, and laboratory rate measurements as independent inputs, conditional on the fixed BBN helium prescription in the CMB likelihood. Use the authors' propagated width for each release."
 
-assumption stat.bbn_two_release_hull: StatisticalModel
+assumption stat.bbn_two_release_hull: statistical
     "Use the convex hull of the two central D/H prescriptions as a deterministic sensitivity to release choice. Score with Cooke observational noise only. The hull covers these releases at their own standard inputs and cannot bound other prescriptions or laboratory rate uncertainty."
 
 bounded bbn_dh_prescription: abs(delta) <= 1 assuming stat.bbn_two_release_hull
@@ -66,7 +66,7 @@ def bbn_release_dh_half_spread(b, primat_dh) = (pisanti_2021_dh(b, 0) - primat_d
 def bbn_release_dh_fit_bound(b) =
     pisanti_2021_dh(b, 0) * pisanti_dh_fit_error / (1 - pisanti_dh_fit_error)
 
-prediction bbn_release_dh_at_0224: bbn.deuterium_ratio {
+benchmark bbn_release_dh_at_0224: bbn.deuterium_ratio {
   value bbn_release_dh_midpoint(0.0224, primat_2024_dh_at_0224)
   shared bbn_dh_prescription along bbn_release_dh_half_spread(0.0224, primat_2024_dh_at_0224)
   bounded appendix_b_residual: abs(delta) <= bbn_release_dh_fit_bound(0.0224) along 1
@@ -74,7 +74,7 @@ prediction bbn_release_dh_at_0224: bbn.deuterium_ratio {
   conditioned on bbn_release_dh_standard_0224 requires regime.bbn_two_release_dh
 }
 
-prediction bbn_release_dh_at_0228: bbn.deuterium_ratio {
+benchmark bbn_release_dh_at_0228: bbn.deuterium_ratio {
   value bbn_release_dh_midpoint(0.0228, primat_2024_dh_at_0228)
   shared bbn_dh_prescription along bbn_release_dh_half_spread(0.0228, primat_2024_dh_at_0228)
   bounded appendix_b_residual: abs(delta) <= bbn_release_dh_fit_bound(0.0228) along 1
@@ -82,7 +82,7 @@ prediction bbn_release_dh_at_0228: bbn.deuterium_ratio {
   conditioned on bbn_release_dh_standard_0228 requires regime.bbn_two_release_dh
 }
 
-prediction bbn_release_dh_at_0250: bbn.deuterium_ratio {
+benchmark bbn_release_dh_at_0250: bbn.deuterium_ratio {
   value bbn_release_dh_midpoint(0.025, primat_2024_dh_at_0250)
   shared bbn_dh_prescription along bbn_release_dh_half_spread(0.025, primat_2024_dh_at_0250)
   bounded appendix_b_residual: abs(delta) <= bbn_release_dh_fit_bound(0.025) along 1
@@ -132,7 +132,7 @@ scope std.cosmology.bbn.baryon_density {
 -- from TT,TE,EE+lowE. The 0.02237 ± 0.00015 Planck entry above uses the same
 -- CMB spectra and adds the lensing reconstruction (Planck 2018 VI, Table 2).
 -- The two propagated standard errors are from the CMB density and nuclear rates.
-prediction mossa_2020_cmb_dh: bbn.deuterium_ratio {
+benchmark mossa_2020_cmb_dh: bbn.deuterium_ratio {
   value 2.52e-5
   noise gaussian(sigma = sqrt(0.03e-5^2 + 0.06e-5^2)) assuming stat.independent_bbn_marginals
   derived from planck_2018_cmb_likelihood, benchmark.luna_mossa_2020_deuterium_burning
@@ -147,7 +147,7 @@ prediction mossa_2020_cmb_dh: bbn.deuterium_ratio {
 -- Pitrou et al., MNRAS 502 (2021) 2474, arXiv:2011.11320v3, Table 2 and
 -- Eqs. (4), (10). The Monte Carlo width already includes the CMB+BAO density
 -- (0.02242 ± 0.00014), neutron lifetime and nuclear uncertainties.
-prediction primat_2021_cmb_bao_dh: bbn.deuterium_ratio = 2.439e-5 +- 0.037e-5 {
+benchmark primat_2021_cmb_bao_dh: bbn.deuterium_ratio = 2.439e-5 +- 0.037e-5 {
   assuming stat.gaussian_compressed
   derived from planck_2018_cmb_likelihood,
       planck_2018_bao_distances,

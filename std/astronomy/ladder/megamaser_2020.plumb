@@ -18,16 +18,16 @@ roles maser {
   ngc4258_recession: km/s "Recession velocity cz in the CMB frame for NGC 4258."
 }
 
-assumption calibration.mcp2020_disks: CalibrationAndInstrument
+assumption calibration.mcp2020_disks: calibration
     "Infer host angular-diameter distance and recession velocity from orbital disk fits to maser positions, line velocities and accelerations. Use the CMB frame and optical redshift convention."
 
-assumption stat.mcp2020_fiducial_flow: StatisticalModel
+assumption stat.mcp2020_fiducial_flow: statistical
     "Pesce et al. Eq. (4) and Table 2 method (1). Each host has an independent zero-mean Gaussian peculiar velocity with the same 250 km/s dispersion. Use a diagonal flow covariance and no reconstructed-flow correction."
 
-assumption stat.mcp2020_equal_tails: StatisticalModel
+assumption stat.mcp2020_equal_tails: statistical
     "Use the tabulated marginal 16th and 84th posterior percentiles for interval membership."
 
-assumption regime.mcp2020_flat_series: RegimeApproximation
+assumption regime.mcp2020_flat_series: regime
     "Use the flat Lambda-CDM low-redshift series of Pesce et al. Eq. (1) at Omega_m = 0.315. The disk host and its central black hole share the same distance and redshift."
 
 -- Table 1, in publication order. Distance endpoints are the printed median

@@ -1,6 +1,6 @@
 -- Dynamic work per core volume and cycle, with signed H (A/m) and B (T).
 -- A closed, time-ordered polygon integrates H dB exactly on each straight chord.
-assumption calibration.magnet_bh_cycle: CalibrationAndInstrument
+assumption calibration.magnet_bh_cycle: calibration
     "Use the released synchronised B and H channels, winding polarities, core geometry and measured cycle frequency."
 
 def magnetic_chord(h_start: A/m, h_end: A/m, b_start: T, b_end: T): J/m^3 =

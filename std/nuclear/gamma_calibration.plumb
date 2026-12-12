@@ -3,10 +3,10 @@ roles k40 {
   gamma_1461_probability "Number of 1461 keV de-excitation photons emitted per K-40 decay."
 }
 
-assumption ontology.k40_four_decay_branches: PhysicalOntology
+assumption ontology.k40_four_decay_branches: ontology
     "Normalize the K-40 beta-minus, beta-plus, excited-state electron-capture and ground-state electron-capture partial rates."
 
-assumption calibration.k40_published_central_values: CalibrationAndInstrument
+assumption calibration.k40_published_central_values: calibration
     "Use the published partial rates, capture and beta-plus ratios, and de-excitation coefficients at their nominal values."
 
 def k40_excited_capture_fraction(beta_minus_rate: Hz, excited_capture_rate: Hz, ground_to_excited, beta_plus_to_minus): Dimensionless =

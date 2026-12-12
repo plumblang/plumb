@@ -623,7 +623,7 @@ compare bad_domain: edge ~ candidate
 
 const MASK_SOURCE: &str = r#"
 role demo.reading: Dimensionless
-assumption stat.tabulated_ordinate: StatisticalModel "Use each synthetic profile ordinate as the fixed value tabulated at its scan coordinate."
+assumption stat.tabulated_ordinate: statistical "Use each synthetic profile ordinate as the fixed value tabulated at its scan coordinate."
 artifact bins: Axes from "bins.json" rows 60
 artifact scan: Table[km, Dimensionless] from "readings.json" axes bins rows 60
 artifact alias: Table[km, Dimensionless] from "alias.json" axes bins rows 60
@@ -860,7 +860,7 @@ fn model_coordinate_checks_box_domains_rule_guards_and_endpoint_premises() {
         "{f:?}"
     );
 
-    let condition = MODEL_SCAN.replace("role demo.distance: m", "role demo.distance: m\nassumption regime.reviewed: RegimeApproximation \"This endpoint needs a reviewed calibration.\"").replace("  value scan", "  conditioned on calibration_model requires regime.reviewed\n  value scan").replace("predict demo.distance = my_length","predict demo.distance = my_length assuming regime.reviewed");
+    let condition = MODEL_SCAN.replace("role demo.distance: m", "role demo.distance: m\nassumption regime.reviewed: regime \"This endpoint needs a reviewed calibration.\"").replace("  value scan", "  conditioned on calibration_model requires regime.reviewed\n  value scan").replace("predict demo.distance = my_length","predict demo.distance = my_length assuming regime.reviewed");
     let report = fixture.check(&condition);
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let f = &report.findings["matches_request"];
@@ -902,7 +902,7 @@ fn model_coordinate_refuses_a_same_hash_alias_of_the_response() {
 fn model_coordinate_requires_scope_authority_for_its_own_reduction() {
     let fixture = Fixture::new();
     let (declarations, _) = MODEL_SCAN.split_once("theory base").unwrap();
-    let referee = format!("{declarations}\nrole demo.input: m\nassumption regime.reviewed: RegimeApproximation\nrule scale_distance: (demo.input) -> demo.distance requires regime.reviewed = input\nscope frozen {{ check selected: edge accept chi2 <= 1 }}")
+    let referee = format!("{declarations}\nrole demo.input: m\nassumption regime.reviewed: regime\nrule scale_distance: (demo.input) -> demo.distance requires regime.reviewed = input\nscope frozen {{ check selected: edge accept chi2 <= 1 }}")
         .replace("published_limit(confidence = 0.90)", "gaussian(sigma = 1)");
     let candidate = SourceFile::new(
         "entry.plumb",

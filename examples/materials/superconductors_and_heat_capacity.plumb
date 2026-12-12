@@ -3,7 +3,7 @@ import std.materials
 
 -- The two separate Pb and Sn film measurements in Figs. 5 and 6 are compared under a
 -- diagonal-noise approximation. Pb alone suffices to reject the common weak-coupling limit.
-assumption stat.sn_pb_separate_films: StatisticalModel
+assumption stat.sn_pb_separate_films: statistical
     "Treat the marginal errors on the two distinct junctions as independent in this joint check."
 
 compare tin_and_lead_gaps_vs_bcs_weak: giaever_megerle_1961_sn, giaever_megerle_1961_pb ~ bcs_weak
@@ -48,7 +48,7 @@ claim aluminium_strong_coupling_ratio: 0 < bcs_strong_coupling.gap_ratio / 3.53 
   by interval_enclosure
 
 -- Einstein (1907) repaired Dulong-Petit for diamond with one quantised mode at Theta_E = 1320 K.
-assumption ontology.einstein_single_mode: PhysicalOntology
+assumption ontology.einstein_single_mode: ontology
     "Every lattice mode has the one frequency k_B * Theta_E / hbar."
 
 theory einstein_solid extends classical_dulong_petit {

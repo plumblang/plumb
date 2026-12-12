@@ -6,13 +6,13 @@ roles lepton {
   muon_decay_michel_rho "Michel rho coefficient of the isotropic positron spectrum"
 }
 
-assumption ontology.muon_decay_ll_lr_vectors: PhysicalOntology
+assumption ontology.muon_decay_ll_lr_vectors: ontology
     "Only the LL and LR vector amplitudes contribute, with a nonzero LL amplitude and a real ratio"
 
-assumption regime.muon_decay_contact: RegimeApproximation
+assumption regime.muon_decay_contact: regime
     "Local lepton-number-conserving four-fermion interaction with negligible neutrino masses"
 
-assumption regime.muon_decay_massless_born_shape: RegimeApproximation
+assumption regime.muon_decay_massless_born_shape: regime
     "Angle-integrated Born spectrum with negligible positron and neutrino masses"
 
 -- Gagliardi et al., Phys. Rev. D 72 (2005) 073002, doi:10.1103/PhysRevD.72.073002,
@@ -29,13 +29,13 @@ rule muon_decay_rho_from_vector_ratio: (
 -- Unit-area density in x = E_e / E_max on [0, 1] in the muon rest frame.
 def muon_decay_born_shape(x, rho): Dimensionless = 12 * x^2 * (1 - x + 2 / 9 * rho * (4 * x - 3))
 
-assumption regime.twist_2012_rho_templates: RegimeApproximation
+assumption regime.twist_2012_rho_templates: regime
     "TWIST's fixed-eta momentum-angle fit, including its detector response and Standard Model radiative templates, applies"
 
-assumption stat.twist_2012_rho_noise: StatisticalModel
+assumption stat.twist_2012_rho_noise: statistical
     "Gaussian approximation to the reported statistical error of the scalar rho fit"
 
-assumption regime.twist_2012_rho_systematic_envelope: RegimeApproximation
+assumption regime.twist_2012_rho_systematic_envelope: regime
     "For this sensitivity check, the aggregate rho systematic shift stays within the adopted half-width of 0.00023"
 
 -- Hillairet et al. (TWIST), Phys. Rev. D 85 (2012) 092013, doi:10.1103/PhysRevD.85.092013,

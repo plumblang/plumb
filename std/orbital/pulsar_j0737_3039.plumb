@@ -2,19 +2,19 @@
 -- Phys. Rev. X 11, 041050, doi:10.1103/PhysRevX.11.041050 (CC BY 4.0).
 import std.orbital.pulsar_timing
 
-assumption calibration.j0737_tdb_timing: CalibrationAndInstrument
+assumption calibration.j0737_tdb_timing: calibration
     "Kramer et al. Table IV: modified Tempo/DDS with higher-order propagation and aberration, DE436 barycentring in TDB, 30-second arrival-time data, and Monte Carlo over astrometry and dispersion."
 
-assumption calibration.j0737_galactic_correction: CalibrationAndInstrument
+assumption calibration.j0737_galactic_correction: calibration
     "Kramer et al. Eqs. (39)–(41): combined timing and VLBA distance distribution and McMillan Galactic potential; the two kinematic corrections share the distance."
 
-assumption ontology.j0737_spin_down_mass_loss: PhysicalOntology
+assumption ontology.j0737_spin_down_mass_loss: ontology
     "Kramer et al. Eqs. (20) and (43): rotational energy loss contributes to orbital expansion with the adopted pulsar-A moment-of-inertia distribution derived from neutron-star radius constraints."
 
-assumption ontology.j0737_gr_mass_calibration: PhysicalOntology
+assumption ontology.j0737_gr_mass_calibration: ontology
     "Kramer et al. Eqs. (36)–(37), (45)–(48): GR masses from periastron advance and Shapiro shape with post-Newtonian and spin-orbit terms, and 2.5PN plus 3.5PN GR damping as the reference; orbital decay is excluded from that mass calibration."
 
-assumption stat.j0737_joint_ratio_marginal: StatisticalModel
+assumption stat.j0737_joint_ratio_marginal: statistical
     "Scalar Gaussian approximation to the ratio marginal in Eq. (48), with the paper's simultaneous Monte Carlo over timing parameters, masses, corrections, and moment of inertia."
 
 -- Table IV point summaries in TDB, with Pdot in s/s. The period,

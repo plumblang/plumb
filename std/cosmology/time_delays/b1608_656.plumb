@@ -8,19 +8,19 @@ roles lens {
   b1608_log_distance "Shifted log distance ln(D_delta_t / Mpc - 4000) for B1608+656."
 }
 
-assumption ontology.b1608_lensing_gravity: PhysicalOntology
+assumption ontology.b1608_lensing_gravity: ontology
     "Use the general-relativistic relation between the lens mass potential, stellar dynamics, image deflections and photon time delays."
 
-assumption regime.b1608_lens_profile: RegimeApproximation
+assumption regime.b1608_lens_profile: regime
     "Use two thin-lens power-law ellipsoids and external shear with the ACS imaging prior on the common density slope (2.08 ± 0.03)."
 
-assumption regime.b1608_stellar_kinematics: RegimeApproximation
+assumption regime.b1608_stellar_kinematics: regime
     "Model the G1 aperture dispersion with spherical Jeans dynamics, Hernquist light, and Osipkov-Merritt anisotropy with radius uniform from 0.5 to 5 effective radii."
 
-assumption calibration.b1608_external_convergence: CalibrationAndInstrument
+assumption calibration.b1608_external_convergence: calibration
     "Use the OBS external-convergence prior from flat Lambda-CDM Millennium ray tracing at the observed relative galaxy count (1.95 to 2.05 times the mean). This assumes the simulated count-to-convergence relation applies to this sightline."
 
-assumption stat.b1608_shifted_lognormal: StatisticalModel
+assumption stat.b1608_shifted_lognormal: statistical
     "Use the published shifted-lognormal distance likelihood relative to its mode, including the inverse shifted-distance prefactor."
 
 def b1608_lens_redshift = 0.6304

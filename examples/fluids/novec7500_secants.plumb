@@ -35,10 +35,10 @@ def molar_cp: J/mol/K =
 
 def mass_cp: J/kg/K = molar_cp / 414.11 g/mol
 
-assumption regime.hfe7500_secants: RegimeApproximation
+assumption regime.hfe7500_secants: regime
     "Treat the pressure and temperature stencils as isothermal and isobaric respectively, use their slopes at the reference point, and transfer interpolated ambient-pressure Cp to 1.08 MPa."
 
-assumption regime.hfe7500_state_transfer: RegimeApproximation
+assumption regime.hfe7500_state_transfer: regime
     "Compare Prague batch 21375 at 303.16 K and 1.08 MPa to degassed Chemnitz batch 21543 at 303.02 K and 1.33 MPa, treating the 5 MHz speed as adiabatic."
 
 def beta_T(slope: kg/m^3/Pa): Pa^-1 = slope / rho_0

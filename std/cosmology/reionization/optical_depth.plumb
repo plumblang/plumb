@@ -6,10 +6,10 @@ roles reion {
   hydrogen_midpoint "Redshift at half hydrogen ionization in the declared history."
 }
 
-assumption stat.planck_2018_tau_interval: StatisticalModel
+assumption stat.planck_2018_tau_interval: statistical
     "Use the asymmetric 68% marginalized TT,TE,EE+lowE interval in Planck 2018 VI §3.3, Eq. (15)."
 
-assumption regime.planck_2018_tau_transfer: RegimeApproximation
+assumption regime.planck_2018_tau_transfer: regime
     "Use the Planck VI §3.3 optical-depth marginal, conditioned on the footnote 15 tanh history with Δz=0.5 and helium double ionization at z=3.5, as a conditional check on the stated late electron history. This assumes that replacing the original history at fixed optical depth preserves the CMB compression. Verify changes to the polarization transfer against the spectra themselves."
 
 inference planck_2018_tau: reion.optical_depth {
@@ -57,7 +57,7 @@ def reion_thomson_segment(z0, z1, h, omega_m, electrons0: m^-3, electrons1: m^-3
         * (reion_hubble_over_h100(z1, h, omega_m) - reion_hubble_over_h100(z0, h, omega_m))
         * integral(t in range(0, 1), (1 - t) * electrons0 + t * electrons1)
 
-assumption regime.reion_matter_lambda_expansion: RegimeApproximation
+assumption regime.reion_matter_lambda_expansion: regime
     "Use a flat matter plus cosmological-constant H(z) over the ionized redshifts, treating all matter as pressureless and neglecting radiation. The quadrature is exact for this background and for the stated piecewise-linear comoving electron density."
 
 -- H I and He I ionize together over [z_h_lo,z_h_hi]. The second

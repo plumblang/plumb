@@ -28,7 +28,7 @@ roles horizon {
       "Fractional Kerr-calibrated mass-to-distance discrepancy theta_g/theta_dyn minus one, EHT Paper VI Eq. (31)."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.gwtc4_single_dispersion
       "LVK DCC P2500066-v9, Sec. 3.1, Eqs. (11)–(13), Table 5: one frequency-dependent propagation term, weak dispersion and group velocity, with a common amplitude across events. Keep the GR binary-generation model and the selected BBH waveform validity cuts."
   regime.gwtc4_dispersion_distance
@@ -43,14 +43,14 @@ assumptions RegimeApproximation {
       "Test a common multiplicative scale shift relative to the separate reference geometries, at fixed dynamical mass-to-distance ratios, plasma calibrations and inclinations. This is a restricted phenomenological deformation across M87* and Sgr A*."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.gw250114_imr_kerr_reference
       "Use the redshifted mass and spin from the NRSur7dq4 GR IMR analysis for the Kerr reference, and its peak for the ringdown start. See the area-law Letter, PRL 135, 111403 (2025), doi:10.1103/kw5g-d732, and the spectroscopy Letter, PRL 136, 041403 (2026), doi:10.1103/6c61-fm1n, LVK P2500461 (arXiv:2509.08099)."
   calibration.eht_m87_kerr_plasma
       "EHT M87 Paper VI, ApJL 875, L6 (2019), doi:10.3847/2041-8213/ab1141, Sec. 9.2 and Fig. 21. Keep the Kerr GRMHD conversion from observed emission structure to angular gravitational radius. A geometric scale deformation can use this compression only if that emission calibration remains adequate."
 }
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.gwtc4_massive_graviton
       "A_0 = (m_g c^2)^2 is positive in the massive-graviton branch of the propagation-only dispersion model."
   ontology.m87_stellar_dynamics
@@ -59,7 +59,7 @@ assumptions PhysicalOntology {
       "Use the Walsh et al. gas-dynamical prior from EHT Paper VI Table 9, theta_dyn = 2.05 (+0.48, -0.16) uas."
 }
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.gwtc4_mass_prior
       "Use the GWTC-4.0 Table 5 90% upper credible limit after transforming to the uniform graviton-mass prior."
   stat.gwtc4_dispersion_credible

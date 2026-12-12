@@ -14,13 +14,13 @@ convention juno_2018_radius: km = 71492 km "Iess et al. Table 1 reference equato
 release juno_pj3_pj6:
     "Juno gravity tracking, 11 December 2016 and 19 May 2017, joint orbit solution."
 
-assumption calibration.juno_2018_orbit: CalibrationAndInstrument
+assumption calibration.juno_2018_orbit: calibration
     "Use the joint Doppler reduction including the orbit, tides and pole solution of Iess et al., with the Table 1 pole at J2017.0."
 
-assumption regime.juno_zonal_field: RegimeApproximation
+assumption regime.juno_zonal_field: regime
     "Use stationary zonal moments about the center of mass with potential GM/r times [1 − sum J_n (R/r)^n P_n(cos colatitude)], R = 71492 km, north along the spin axis."
 
-assumption stat.juno_2018_marginal_scale: StatisticalModel
+assumption stat.juno_2018_marginal_scale: statistical
     "Use each quoted realistic uncertainty (three times the formal standard error) as the full Gaussian comparison scale. This is a marginal sensitivity test without a calibrated tail probability or a diagonal joint likelihood."
 
 -- Equal masses at opposite latitudes and equal radii cancel from the axial

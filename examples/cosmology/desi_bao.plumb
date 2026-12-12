@@ -1,15 +1,15 @@
 -- Compressed BAO distance ratios: D_M / r_d, D_H / r_d, D_V / r_d on a pinned 13-row axis (Ly-alpha D_H precedes D_M).
 import std.cosmology.flrw
 
-assumption ontology.cold_dark_matter: PhysicalOntology
+assumption ontology.cold_dark_matter: ontology
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.flat_flrw_background
   regime.template_near_fiducial
       "Template-based BAO fits are valid only near the fiducial cosmology."
 }
 
-assumption calibration.supplied_ruler: CalibrationAndInstrument
+assumption calibration.supplied_ruler: calibration
     "r_d is a free ruler, not a recombination-physics prediction."
 
 artifact desi_axes: Axes
@@ -38,7 +38,7 @@ inference desi_bao: Vector[desi_axes, Dimensionless] {
       regime.template_near_fiducial valid when abs(predicted / fiducial - 1) <= 0.1
 }
 
-prediction desi_synthetic_lcdm: Vector[desi_axes, Dimensionless] {
+benchmark desi_synthetic_lcdm: Vector[desi_axes, Dimensionless] {
   value desi_lcdm_template["value"]
   derived from benchmark.synthetic_flat_lcdm_template
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter,

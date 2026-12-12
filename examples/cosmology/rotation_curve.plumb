@@ -1,12 +1,12 @@
 -- Synthetic NGC 3198-inspired Doppler speeds and a synthetic stellar disk for comparing model syntax.
 import std.astronomy.galaxies.rotation
 
-assumptions PhysicalOntology {
+assumptions ontology {
   ontology.cold_dark_matter
   ontology.mond_dynamics
 }
 
-assumption stat.gaussian_velocities: StatisticalModel
+assumption stat.gaussian_velocities: statistical
 
 artifact ngc3198_axes: Axes
   from "data/ngc3198.axes.json"

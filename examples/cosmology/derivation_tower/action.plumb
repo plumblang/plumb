@@ -2,7 +2,7 @@
 -- arXiv:1409.7048v3, Sec. 4.1: rho_Lambda(H) = rho_Lambda0 + 3 nu M_P^2 (H^2 - H0^2) / (8 pi).
 -- Eq. 4.5 with alpha = 0 (xi = 1 - nu) gives E^2(z) = 1 + Omega_m [(1 + z)^(3 (1 - nu)) - 1] / (1 - nu).
 -- Flat, radiation neglected; states the background expansion and linear matter-growth equation.
-assumption ontology.cand.running_vacuum: PhysicalOntology
+assumption ontology.cand.running_vacuum: ontology
     "Vacuum energy density runs as rho_Lambda0 + 3 nu M_P^2 (H^2 - H0^2) / (8 pi) and exchanges energy with pressureless matter in a flat universe without radiation."
 
 def rvm_e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
@@ -11,7 +11,7 @@ def rvm_e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
 claim rvm_normalized: forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(0, om, nu) == 1
   by exact_symbolic
 
-assumption math.cand.rvm_expansion_positive: MathematicalPremise
+assumption math.cand.rvm_expansion_positive: mathematical
     "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
   states forall z in [0, 2],
       forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
@@ -19,7 +19,7 @@ assumption math.cand.rvm_expansion_positive: MathematicalPremise
 -- Linear growth, Sec. 5.1: synchronous gauge, unperturbed vacuum, Psi theta_m dropped (Eqs. 5.3–5.6).
 -- Eqs. 4.2–4.4 give Psi = 3 nu H for model A1. With m = 8 pi G rho_m / (3 H^2)
 -- and f = d ln D / d ln a (Eq. 6.26), Eq. 5.6 becomes df / d ln a = rvm_growth_flow(f, m, nu).
-assumption regime.cand.rvm_linear_growth: RegimeApproximation
+assumption regime.cand.rvm_linear_growth: regime
     "Matter perturbations grow linearly in the synchronous gauge with a homogeneous vacuum, Psi theta_m dropped as second order in nu, and redshift-space distortions read f = d ln D / d ln a."
 
 def rvm_growth_flow(f, m, nu) =
@@ -27,7 +27,7 @@ def rvm_growth_flow(f, m, nu) =
 
 def rvm_growth_flow_slope(f, m, nu) = 3 / 2 * m - 2 - 3 * nu - 2 * f
 
-assumption math.cand.rvm_matter_era_growth: MathematicalPremise
+assumption math.cand.rvm_matter_era_growth: mathematical
     "In matter domination, m = 1 - nu, the growth rate 1 - 3 nu (D ∝ a^(1 - 3 nu), the early limit of Eq. 5.14) is a fixed point of the growth equation that attracts nearby rates."
   states forall nu in (-inf, 1],
       rvm_growth_flow(1 - 3 * nu, 1 - nu, nu) == 0

@@ -12,16 +12,16 @@ roles cosmo {
   cmb_temperature_j1047: K "CMB temperature at the SDSS J104705+205734 CO absorber"
 }
 
-assumption regime.co_cmb_dominated_excitation: RegimeApproximation
+assumption regime.co_cmb_dominated_excitation: regime
     "The diffuse gas CO rotational populations are dominated by CMB pumping. Local radiation and collisional excitation are negligible at the accuracy of the reported intervals."
 
-assumption calibration.co_uv_continuum: CalibrationAndInstrument
+assumption calibration.co_uv_continuum: calibration
     "The optical-depth fit uses the normalized quasar continuum and a single absorbing velocity component. Treat the continuum as fully covered by that component for this comparison."
 
-assumption regime.co_absorber_redshift: RegimeApproximation
+assumption regime.co_absorber_redshift: regime
     "Use the tabulated absorption redshifts as cosmological redshifts, neglecting peculiar velocities."
 
-assumption stat.co_excitation_contour: StatisticalModel
+assumption stat.co_excitation_contour: statistical
     "Use the reported one-standard-deviation excitation interval as a membership criterion."
 
 def j0857_redshift: Dimensionless = 1.7293

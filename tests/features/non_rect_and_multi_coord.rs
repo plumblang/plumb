@@ -204,7 +204,7 @@ fn where_can_name_a_parameter_and_point_methods_name_missing_bindings() {
 #[test]
 fn a_where_dependency_cannot_pass_ontology_into_a_raw_measurement() {
     let source = r#"
-assumption ontology.model : PhysicalOntology
+assumption ontology.model : ontology
 role demo.sum : Dimensionless
 inference ontology_cap : demo.sum = 1 +- 1 {
   conditioned on model requires ontology.model
@@ -776,7 +776,7 @@ fn audit(candidate: &str, library: &str, fixed: Option<&BTreeMap<String, String>
 #[test]
 fn an_inherited_where_reference_stays_lexical_and_keeps_its_origin() {
     let library = r#"
-assumption calibration.reviewed : CalibrationAndInstrument
+assumption calibration.reviewed : calibration
 def cap = 0
 role demo.reading : Dimensionless
 inference reading : demo.reading = 0 +- 1 {
@@ -842,7 +842,7 @@ scope frozen {
 #[test]
 fn narrowing_a_parameter_read_by_where_preserves_inherited_authority() {
     let library = r#"
-assumption calibration.reviewed : CalibrationAndInstrument
+assumption calibration.reviewed : calibration
 role demo.reading : Dimensionless
 inference reading : demo.reading = 0 +- 1 {
   conditioned on calibration requires calibration.reviewed
@@ -1147,7 +1147,7 @@ fn audit_fixed_and_witness_bindings_respect_the_coupled_domain() {
 #[test]
 fn an_inherited_prediction_grant_depends_on_the_reviewed_where_clauses() {
     let library = r#"
-assumption calibration.reviewed : CalibrationAndInstrument
+assumption calibration.reviewed : calibration
 role demo.reading : Dimensionless
 inference reading : demo.reading = 2 +- 1 {
   conditioned on calibration requires calibration.reviewed
@@ -1197,7 +1197,7 @@ scope frozen {
 #[test]
 fn qualified_where_definitions_revoke_an_inherited_grant_when_a_bound_widens() {
     let library = r#"
-assumption calibration.reviewed : CalibrationAndInstrument
+assumption calibration.reviewed : calibration
 role demo.reading : Dimensionless
 inference reading : demo.reading = 2 +- 1 {
   conditioned on calibration requires calibration.reviewed
@@ -1312,7 +1312,7 @@ fn axis_rows_check_units_of_theory_parameter_and_at_binders() {
 #[test]
 fn observation_validity_follows_the_where_feasible_domain() {
     let source = r#"
-assumption calibration.reviewed : CalibrationAndInstrument
+assumption calibration.reviewed : calibration
 role demo.reading : Dimensionless
 inference reading : demo.reading = 1/2 +- 1 {
   conditioned on calibration requires calibration.reviewed valid when predicted >= 0

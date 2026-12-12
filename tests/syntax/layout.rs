@@ -235,9 +235,9 @@ fn layout_hangs_long_lists_and_statements() {
     );
     assert_eq!(
         canonical(
-            "assumption regime.long_named_assumption_for_layout: RegimeApproximation \"A statement that is long enough to push the declaration beyond the width.\""
+            "assumption regime.long_named_assumption_for_layout: regime \"A statement that is long enough to push the declaration beyond the width.\""
         ),
-        "assumption regime.long_named_assumption_for_layout: RegimeApproximation
+        "assumption regime.long_named_assumption_for_layout: regime
     \"A statement that is long enough to push the declaration beyond the width.\"
 "
     );

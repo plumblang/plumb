@@ -6,7 +6,7 @@
 import std.cosmology.cmb.firas (firas_external_calibrator_observations)
 import std.thermo (cosmo.cmb_temperature)
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.firas_external_thermometry
       "External calibrator matched to the sky, with its germanium thermometer readings corrected for high-current self-heating."
   calibration.firas_color_frequency_scale
@@ -15,14 +15,14 @@ assumptions CalibrationAndInstrument {
       "WMAP maps calibrated in v/c, convolved with the FIRAS beam, and fit with the foreground templates and 15% sky cut of Fixsen (2009)."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.firas_color_blackbody
       "Color temperature fitted with a Planck spectrum on the calibrated frequency scale."
   regime.firas_linear_doppler
       "Blackbody Doppler response to first order in the line-of-sight velocity divided by c."
 }
 
-assumption stat.firas_thermometry_gaussian: StatisticalModel
+assumption stat.firas_thermometry_gaussian: statistical
     "Approximate the published temperature and calibration standard uncertainties by Gaussian response terms."
 
 -- The thermometer and color estimates use the external-calibrator observations.

@@ -26,7 +26,7 @@ audit further: light_time against std.gravity.cassini {
 
 const REFEREE: &str = r#"
 role lab.reading : Dimensionless
-assumption calibration.current : CalibrationAndInstrument "Original reference."
+assumption calibration.current : calibration "Original reference."
 def original = 2
 measurement reading : lab.reading {
   value original

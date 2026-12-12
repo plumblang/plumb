@@ -1,5 +1,5 @@
 -- Free axial expansion from strain referred to a fixed length.
-assumptions RegimeApproximation {
+assumptions regime {
   regime.free_thermal_equilibrium
       "Uniform equilibrium temperature with negligible mechanical restraint."
 }
@@ -10,7 +10,7 @@ def thermal_length_change(reference_length: m, start_strain, end_strain): m =
 
 -- NIST SRM 736, 7 October 1990, pp. 1 and 3 (U.S. government certificate).
 -- https://tsapps.nist.gov/srmext/certificates/archives/736.pdf
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.srm736_1990_spline
       "NIST's Fizeau interferometer spline for annealed SRM 736 copper, normalized to its length at 293 K."
 }

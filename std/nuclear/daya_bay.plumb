@@ -4,13 +4,13 @@
 role daya_bay.far_ibd_rate_ratio
     "Far-hall observed inverse beta decay signal over its weighted near-hall no-oscillation expectation"
 
-assumption calibration.daya_bay_2012_rate_corrections: CalibrationAndInstrument
+assumption calibration.daya_bay_2012_rate_corrections: calibration
     "Use the first-run inverse beta decay selection, detector efficiencies and background subtraction."
 
-assumption regime.daya_bay_2012_near_to_far_transfer: RegimeApproximation
+assumption regime.daya_bay_2012_near_to_far_transfer: regime
     "Use the published no-oscillation transfer from the two near halls to the far hall, with weights set by baselines and thermal powers."
 
-assumptions StatisticalModel {
+assumptions statistical {
   stat.daya_bay_2012_counting
       "Gaussian approximation to the published statistical error of the far rate ratio."
   stat.daya_bay_2012_systematic_pull

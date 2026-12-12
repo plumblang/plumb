@@ -16,19 +16,19 @@ release psp_spc_l3i_20181106_v01: "SWEAP SPC L3i v01, 2018-11-06, doi:10.48322/4
 role psp_solar_wind.mean_field_magnitude: T
     "Arithmetic mean of the magnetic-field magnitude at co-sampled SPC midpoint epochs."
 
-assumption calibration.psp_fields_mag_rtn: CalibrationAndInstrument
+assumption calibration.psp_fields_mag_rtn: calibration
     "Use the nominal calibrated FIELDS fluxgate survey vectors with no FIELDS quality bits set. The radial axis is Sun to spacecraft, tangential is the solar spin axis cross radial, and normal completes the right-handed basis."
 
-assumption calibration.psp_sweap_spc_rtn: CalibrationAndInstrument
+assumption calibration.psp_sweap_spc_rtn: calibration
     "Use good-quality SWEAP SPC L3i zeroth and first proton moments, finite and within CDF validity bounds. The bulk velocity is in inertial RTN. The released moments retain sensitivity to floating potential and angular acceptance."
 
-assumption regime.psp_window_compression: RegimeApproximation
+assumption regime.psp_window_compression: regime
     "Use paired interval means as states. Pair each SPC integration midpoint with the nearest FIELDS TT2000 tag within 2 ms. Time series and boundary gradients are outside this compression."
 
-assumption regime.psp_proton_mass_density: RegimeApproximation
+assumption regime.psp_proton_mass_density: regime
     "Approximate mass density by proton number density times the proton mass, omitting alpha particles and heavier ions. Adopt the CODATA 2022 central values of proton mass and vacuum permeability."
 
-assumption regime.psp_isotropic_walen: RegimeApproximation
+assumption regime.psp_isotropic_walen: regime
     "Test the positive branch of the ideal isotropic Walén jump using one fixed reference density per baseline. Neglect the parallel-minus-perpendicular pressure correction in Krasnoselskikh et al. §1."
 
 artifact psp_solar_wind_axes: Axes

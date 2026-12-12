@@ -3,7 +3,7 @@ roles surface_wave {
   water_air_tension_at_25c: N/m "Surface tension of a clean water–air interface at 25 °C."
 }
 
-assumptions RegimeApproximation {
+assumptions regime {
   regime.deep_water_linear_waves
       "Small-amplitude waves on a quiescent, effectively deep free surface. Neglect viscous and gas-inertia corrections to the real dispersion."
   regime.water_air_tension_transfer
@@ -14,7 +14,7 @@ assumptions RegimeApproximation {
       "Måløy, Feder and Jøssang (1989), Eqs. (7), (10), (11) and (21). Fit a complex wavenumber with finite gas viscosity and normalize to 25 °C."
 }
 
-assumptions CalibrationAndInstrument {
+assumptions calibration {
   calibration.nikolic_nesic_2012_diffraction
       "Drive-frequency readout and a CCD image of diffraction maxima from mechanically excited waves on distilled water."
   calibration.nikolic_nesic_2012_readout
@@ -52,7 +52,7 @@ table nikolic_nesic_2012_wave_readings(f, x, k)
   | row_14 => 375, 0.02231, 4246.84
   | row_15 => 400, 0.02314, 4430.17
 
-assumption stat.wave_tension_reported_scales: StatisticalModel
+assumption stat.wave_tension_reported_scales: statistical
     "For the summary comparison, treat each published ± scale as one Gaussian standard deviation. The papers use different reductions and these scales supply no full calibration or model-error covariance."
 
 -- Nikolić and Nešić (2012), p. 1682, §4, water sample at 25 °C, in N/m.

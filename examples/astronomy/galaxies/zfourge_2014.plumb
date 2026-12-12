@@ -15,7 +15,7 @@ claim published_total_per_decade: sum(
 -- component contributes ln(10) Phi* exp(-t) t^(1+alpha) per decade.
 -- Evaluate the published fit at bin centers and score with Benson's covariance.
 -- The resulting quadratic differs from the reduced chi-square in Table 2.
-assumption regime.zfourge_bin_centers: RegimeApproximation
+assumption regime.zfourge_bin_centers: regime
     "Evaluate the continuous double-Schechter curve at each reported bin center."
 
 def tomczak_total_per_decade(log_mass): Mpc^-3 =
@@ -82,7 +82,7 @@ compare missing_halo_covariance_model: zfourge_2014_total_smf_z020_z050 ~ zfourg
 -- vector would count those galaxies twice, even with a different error prescription.
 role galaxy.log10_low_mass_phi_dex
 
-assumption stat.tomczak_total_marginal: StatisticalModel
+assumption stat.tomczak_total_marginal: statistical
     "Use the reported one-sigma log-density limits from Tomczak Eq. (1), including SED scatter."
 
 inference tomczak_first_bin: galaxy.log10_low_mass_phi_dex {

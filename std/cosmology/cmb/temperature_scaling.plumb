@@ -1,5 +1,5 @@
 -- CMB monopole temperature under adiabatic cosmological redshift.
-assumption regime.cmb_adiabatic_redshift: RegimeApproximation
+assumption regime.cmb_adiabatic_redshift: regime
     "After photon decoupling, frequencies scale with 1 + z and photon production, absorption and energy exchange are negligible."
 
 -- Klimenko et al., Astronomy Letters 46 (2020), Eq. (1), doi:10.1134/S1063773720110031.

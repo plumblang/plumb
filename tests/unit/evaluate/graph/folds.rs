@@ -21,7 +21,7 @@ inference twin: signal = 0 +- 1 { derived from folded }
 measurement direct: Vector[bx, Dimensionless] { value tb["v"] noise gaussian(sigma = 1) }
 inference stack: signal { value summary + twin }
 theory fixed { predict signal = 0 }
-prediction calibrated: signal { value 0 derived from folded }
+benchmark calibrated: signal { value 0 derived from folded }
 theory calibrated_model { predict signal = calibrated }
 compare pair: summary, direct ~ fixed accept chi2 <= 1 by gaussian_ldlt
 compare stacked: stack ~ fixed by gaussian_ldlt

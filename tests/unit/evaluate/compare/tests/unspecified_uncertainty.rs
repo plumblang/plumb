@@ -4,14 +4,14 @@ use super::*;
 fn empirical_centres_need_uncertainty_on_both_sides_and_through_value_edges() {
     let src = r#"
 role field: T
-assumption stat.fixed_reference: StatisticalModel
-assumption stat.hypothetical_repeatability: StatisticalModel
+assumption stat.fixed_reference: statistical
+assumption stat.hypothetical_repeatability: statistical
 def published_centre: T = 3.17e-3 T
 inference raw: field { value published_centre }
 measurement observed: field = 3.40e-3 +- 0.02e-3 T
 inference affine: field { value 2 * raw - 3.17e-3 T }
 inference nonlinear: field { value (raw / (1 T))^2 * (1 T) }
-prediction stacked: field { value affine derived from raw }
+benchmark stacked: field { value affine derived from raw }
 inference local_noise: field = 3.17e-3 +- 0.17e-3 T {
   assuming stat.hypothetical_repeatability
   derived from raw
@@ -20,9 +20,9 @@ inference late_noise: field {
   value affine
   noise gaussian(sigma = 0.17e-3 T) assuming stat.hypothetical_repeatability
 }
-prediction exact_curve: field { value 3.17e-3 T derived from benchmark.illustration }
+benchmark exact_curve: field { value 3.17e-3 T derived from benchmark.illustration }
 measurement covariate: field { value 3.17e-3 T noise none assuming stat.fixed_reference }
-prediction from_fixed: field { value (covariate / (3.17e-3 T))^2 * (3.17e-3 T) derived from covariate }
+benchmark from_fixed: field { value (covariate / (3.17e-3 T))^2 * (3.17e-3 T) derived from covariate }
 inference late_exact: field { value affine noise none assuming stat.fixed_reference }
 theory fixed { predict field = 3.17e-3 T }
 compare rhs: observed ~ raw accept chi2 <= 1 by gaussian_ldlt
@@ -76,7 +76,7 @@ fn published_limit_and_gaussian_graph_refuse_unmodelled_counts() {
 role count: Dimensionless
 measurement tally: count { value 8 }
 measurement endpoint: count { value 10 noise published_limit(confidence = 0.95) }
-assumption regime.positive: RegimeApproximation
+assumption regime.positive: regime
 inference guarded: count = 9 +- 1 { conditioned on calibration requires regime.positive valid when predicted > 10 }
 inference guarded_limit: count {
   value 10

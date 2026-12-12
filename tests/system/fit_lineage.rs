@@ -119,14 +119,14 @@ fit via_emit: raw ~ linear(design) as coords
 const REFERENCE: &str = r#"
 def central = 4
 measurement anchor: lab.signal = central +- 1
-assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+assumption stat.hold: statistical "Condition on the calibration centre."
 def reading = central fixed from anchor assuming stat.hold
 "#;
 
 const NOISY_CALIBRATION: &str = r#"
 def reading = 4
-assumption stat.fit: StatisticalModel "Independent calibration noise."
-assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.fit: statistical "Independent calibration noise."
+assumption ontology.instrument: ontology "Sensor law."
 inference anchor: lab.signal = reading +- 10 {
   assuming stat.fit
   conditioned on instrument requires ontology.instrument
@@ -237,7 +237,7 @@ compare siblings: via_emit.plain, via_emit.out ~ zero_model by gaussian_ldlt
 }
 
 const HARDWARE: &str = r#"
-assumption ontology.acquisition: PhysicalOntology "Sensor law."
+assumption ontology.acquisition: ontology "Sensor law."
 theory instrument {
   assume ontology.acquisition
   def estimate = 4
@@ -295,9 +295,9 @@ compare separate: via_emit.direct ~ trial accept chi2 <= 9 by gaussian_ldlt
 fn a_proofs_premises_follow_only_the_emissions_that_need_it() {
     let checked = case(&format!(
         r#"
-assumption math.one: MathematicalPremise "One equals one."
+assumption math.one: mathematical "One equals one."
   states 1 == 1
-assumption calibration.read: CalibrationAndInstrument "Exact reference."
+assumption calibration.read: calibration "Exact reference."
 claim prove_one: 1 == 1
   assuming calibration.read
   discharges math.one
@@ -601,7 +601,7 @@ fn recomputing_a_published_column_does_not_make_an_uncertain_fit_view_exact() {
         r#"
 artifact samples: Table[Dimensionless, Dimensionless] from "samples.json" axes rows_axis
 artifact mirror: Table[Dimensionless, Dimensionless] from "mirror.json" axes rows_axis
-assumption stat.instrument: StatisticalModel "Independent calibration at unit gain."
+assumption stat.instrument: statistical "Independent calibration at unit gain."
 def reading = sum(row in samples, row["v"])
 measurement calibration: lab.signal = reading +- 10 assuming stat.instrument
 def duplicate = sum(s in samples, s["v"])
@@ -659,7 +659,7 @@ compare propagated: raw ~ calibration accept chi2 <= 9 by gaussian_ldlt
 fn fit_views_and_chained_pins_retain_the_stochastic_source_of_their_inputs() {
     let checked = case(
         r#"
-assumption stat.hold: StatisticalModel "Use the measured centre as a fixed reference."
+assumption stat.hold: statistical "Use the measured centre as a fixed reference."
 def nominal = level fixed from raw assuming stat.hold
 artifact later_axis: Axes from "later.json"
 artifact later_design: CSV layout matrix from "later.csv" axes parameters, later_axis

@@ -571,7 +571,7 @@ fn systematic_source() -> String {
     FITS.replace(
         "measurement magnitudes",
         r#"
-assumption calib.zero: CalibrationAndInstrument
+assumption calib.zero: calibration
 nuisance zp: mag ~ gaussian(sigma=1 mag) assuming calib.zero
 bounded drift: abs(delta) <= 0.1 mag assuming calib.zero
 artifact response: FITS from "response.fits" axes rows_axis
@@ -818,7 +818,7 @@ fn pin_stacking_gates() {
     let conditioned = src
         .replace(
             "measurement magnitudes",
-            "assumption regime.base: RegimeApproximation\ninference magnitudes",
+            "assumption regime.base: regime\ninference magnitudes",
         )
         .replace(
             "cov = covariance) }",
@@ -993,7 +993,7 @@ fn a_theory_shift_on_a_mixed_unit_fit_view_uses_the_row_unit() {
     let r = mixed_unit_case(
         &(mixed_unit_source()
             + r#"
-assumption numeric.length_model: NumericalApproximation "The length surrogate stays within its error."
+assumption numeric.length_model: numerical "The length surrogate stays within its error."
 bounded near_error: abs(delta) <= 100 m assuming numeric.length_model
 bounded far_error: abs(delta) <= 2500 m assuming numeric.length_model
 bounded open_error: abs(delta) <= inf assuming numeric.length_model
@@ -1043,7 +1043,7 @@ compare wrapped_opposite: wrapped ~ opposite accept chi2 < 1 by gaussian_ldlt
         "shared drift along 1 noise gaussian(sigma = 1 mag)",
     ) + &theories("1.3 mag", " predict geo.length = 0 m")
         + r#"
-assumption calib.zero: CalibrationAndInstrument
+assumption calib.zero: calibration
 bounded drift: abs(delta) <= 0.1 mag assuming calib.zero
 compare view_same: ladder.summary ~ same accept chi2 < 1 by gaussian_ldlt
 compare view_opposite: ladder.summary ~ opposite accept chi2 < 1 by gaussian_ldlt

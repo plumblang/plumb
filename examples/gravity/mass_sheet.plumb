@@ -4,7 +4,7 @@ import std.gravity.mass_sheet
 -- Wyithe, Webster & Turner's Q2237+0305 model inputs, MNRAS 309 (1999) 261–272,
 -- Sec. 6.2, https://academic.oup.com/mnras/article/309/1/261/1156353.
 -- Rounded convergence and shear amplitude at each image; these are local model values.
-assumption regime.q2237_bar_model: RegimeApproximation
+assumption regime.q2237_bar_model: regime
     "Use the published barred-galaxy macro-model inputs adopted by Wyithe et al., before stellar microlensing."
 
 table q2237_images(kappa, gamma)

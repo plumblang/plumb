@@ -8,13 +8,13 @@ import std.cosmology.cmb.temperature_scaling (cmb_temperature_from_redshift)
 role cosmo.cmb_temperature_tsz(z: cosmo.redshift): K
     "Cluster-rest-frame blackbody temperature inferred from the stacked thermal SZ spectrum in a redshift bin"
 
-assumption regime.tsz_cluster_spectral_fit: RegimeApproximation
+assumption regime.tsz_cluster_spectral_fit: regime
     "Use the Planck-cluster stack and its relativistic thermal SZ template with effective electron temperature, dust cleaning and radio contamination treatment from Hurier et al. The fit treats the incident spectrum as a blackbody."
 
-assumption calibration.planck_tsz_bandpass: CalibrationAndInstrument
+assumption calibration.planck_tsz_bandpass: calibration
     "Propagate the Planck channel bandpass response into one common stochastic temperature shift across the redshift bins. Follow the paper in neglecting the smaller dipole-calibration error."
 
-assumption stat.tsz_temperature_covariance: StatisticalModel
+assumption stat.tsz_temperature_covariance: statistical
     "Approximate the tabulated first and second likelihood moments by a Gaussian. The printed statistical errors are independent across stacks and bandpass standard uncertainties are fully positively correlated."
 
 catalogue hurier_2014_redshift_bins: "Populated cluster redshift bins in Hurier et al. Table 4"

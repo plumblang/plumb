@@ -10,10 +10,10 @@ roles ew {
       "Qweak (sigma_+ - sigma_-) / (sigma_+ + sigma_-) at its central kinematics"
 }
 
-assumption ontology.low_energy_semileptonic_vector_current: PhysicalOntology
+assumption ontology.low_energy_semileptonic_vector_current: ontology
     "A common local axial-electron, vector-quark interaction determines the zero-momentum weak charges via the proton and neutron net quark numbers"
 
-assumption regime.cesium_133_nuclear_matching: RegimeApproximation
+assumption regime.cesium_133_nuclear_matching: regime
     "Use the 2016 PDG spin-independent nuclear matching with fixed radiative terms for 55 protons and 78 neutrons"
 
 convention weak_charge_inverse_alpha: Dimensionless = 137.035999177
@@ -41,16 +41,16 @@ rule cesium_133_weak_charge_from_nucleons: (
   = (55 * (proton_weak_charge - 0.0001) + 78 * (neutron_weak_charge - 0.00012))
       * cesium_apv_qed_factor
 
-assumption calibration.qweak_elastic_acceptance: CalibrationAndInstrument
+assumption calibration.qweak_elastic_acceptance: calibration
     "Qweak Eq. (8) applies, including polarimetry, backgrounds, bremsstrahlung, detector acceptance and the Run 2 momentum-transfer normalization using the global fit slope"
 
-assumption regime.qweak_low_q_interference: RegimeApproximation
+assumption regime.qweak_low_q_interference: regime
     "Use Qweak Eqs. (2)–(3) at low spacelike momentum transfer, with the energy-dependent photon–Z box correction separated from the intercept"
 
-assumption regime.qweak_pves_form_factors: RegimeApproximation
+assumption regime.qweak_pves_form_factors: regime
     "Use the PVES world fit with electromagnetic form factors, fitted strangeness and isovector axial normalization, and the constrained isoscalar axial normalization"
 
-assumption stat.qweak_gaussian_summary: StatisticalModel
+assumption stat.qweak_gaussian_summary: statistical
     "Use the published total one-standard-deviation uncertainty of each Qweak summary as a scalar Gaussian"
 
 -- Eq. (8) and Methods, 'Determination of A_ep'. The quoted 9.3 ppb combines
@@ -72,16 +72,16 @@ inference qweak_2018_proton_charge: ew.proton_weak_charge = 0.0719 +- 0.0045 {
       regime.qweak_pves_form_factors
 }
 
-assumption regime.dzuba_2012_atomic_structure: RegimeApproximation
+assumption regime.dzuba_2012_atomic_structure: regime
     "Use the Dzuba et al. cesium atomic many-body amplitude, transition polarizability, neutron skin and radiative treatment"
 
-assumption regime.dzuba_2012_density_transfer: RegimeApproximation
+assumption regime.dzuba_2012_density_transfer: regime
     "Apply the scalar cesium extraction with its fixed neutron-skin correction across the tested quark currents, despite differing electron overlap with proton and neutron densities"
 
-assumption stat.dzuba_2012_experimental_gaussian: StatisticalModel
+assumption stat.dzuba_2012_experimental_gaussian: statistical
     "Gaussian approximation to the reported cesium experimental uncertainty"
 
-assumption regime.dzuba_2012_atomic_envelope: RegimeApproximation
+assumption regime.dzuba_2012_atomic_envelope: regime
     "Assume the cesium weak-charge shift from atomic theory is within the adopted sensitivity interval of plus or minus 0.32"
 
 -- Wood et al., Science 275 (1997) 1759–1763, doi:10.1126/science.275.5307.1759;
