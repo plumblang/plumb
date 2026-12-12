@@ -432,6 +432,8 @@ pub struct GaussianReading {
     pub unit: Option<UnitExpr>,
 }
 
+pub const VALIDITY_LOCALS: [&str; 2] = ["predicted", "fiducial"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stage {
     Value(Expr),

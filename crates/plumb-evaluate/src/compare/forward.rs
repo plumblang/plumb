@@ -3427,22 +3427,16 @@ impl<'a> Kernel<'a> {
             let ev = Ev::root(ctx, Some(&run.rows[i]), run.row_unit(i));
             for &(on, cond) in &conds {
                 let mut env = Env::new();
-                for (name, operand) in [
-                    ("observed", run),
-                    ("fiducial", fiducials.get(on).unwrap_or(run)),
-                ] {
-                    if cond.reads(name) {
-                        if operand.vals.is_empty() {
-                            return Err(Halt::Blocked(
-                                RefusalReason::DomainViolation,
-                                Some(operand.name.clone()),
-                                format!(
-                                    "the validity premise reads `{name}` but the published interval has no central value"
-                                ),
-                            ));
-                        }
-                        env.insert(name.to_string(), V::new(validity_value(operand, i)?));
+                if cond.reads("fiducial") {
+                    let operand = fiducials.get(on).unwrap_or(run);
+                    if operand.vals.is_empty() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(operand.name.clone()),
+                            "the validity premise reads `fiducial` but the published interval has no central value".into(),
+                        ));
                     }
+                    env.insert("fiducial".to_string(), V::new(validity_value(operand, i)?));
                 }
                 if let Some(p) = preds.and_then(|p| p.get(a)) {
                     env.insert(

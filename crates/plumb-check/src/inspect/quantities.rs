@@ -382,7 +382,7 @@ impl Build<'_> {
                         id,
                         e,
                         none,
-                        &["observed", "predicted", "fiducial"],
+                        &plumb_syntax::ast::VALIDITY_LOCALS,
                         Relation::Validity,
                     );
                 }

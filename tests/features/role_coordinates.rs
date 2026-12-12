@@ -1089,3 +1089,49 @@ artifact readings:"#,
         );
     }
 }
+
+#[test]
+fn validity_guards_resolve_declared_observed_in_its_own_units() {
+    let source = r#"
+role lab.length: m
+def observed = TIME s
+assumption regime.valid: RegimeApproximation
+inference distance: lab.length {
+ value 1 m
+ noise gaussian(sigma = 1 m)
+ conditioned on calibration requires regime.valid valid when observed >= 0.5 s
+}
+theory model { predict lab.length = PRED m }
+compare point: distance ~ model assuming regime.valid accept chi2 <= 1 by gaussian_ldlt
+compare bound: distance ~ model assuming regime.valid accept chi2 <= 1 by bounded_gaussian
+compare graph: distance ~ model assuming regime.valid accept chi2 <= 1 by consistency_graph
+"#;
+    for name in ["observed", "elapsed"] {
+        for (time, prediction, expected) in [
+            ("1", "1", "compared"),
+            ("1", "3", "conflict"),
+            ("0", "1", "blocked"),
+            ("0", "3", "blocked"),
+        ] {
+            let study = source
+                .replace("observed", name)
+                .replace("TIME", time)
+                .replace("PRED", prediction);
+            let report = run(&study, ["z=0", "z=1"]);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            for id in ["point", "bound", "graph"] {
+                let f = &report.findings[id];
+                assert_eq!(f.disposition.class_key(), expected, "{f:?}");
+                if expected == "blocked" {
+                    assert!(matches!(
+                        f.disposition,
+                        Disposition::Blocked {
+                            reason: RefusalReason::DomainViolation,
+                            ..
+                        }
+                    ));
+                }
+            }
+        }
+    }
+}

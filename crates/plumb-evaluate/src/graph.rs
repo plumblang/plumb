@@ -225,10 +225,8 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     }
 }
 
-pub(crate) use plumb_syntax::ast::free_names;
 use plumb_syntax::ast::interval_endpoints;
-
-pub(crate) const VALIDITY_LOCALS: [&str; 3] = ["predicted", "fiducial", "observed"];
+pub(crate) use plumb_syntax::ast::{VALIDITY_LOCALS, free_names};
 
 pub(crate) fn shared_expression<'p>(
     p: &'p ResolvedProgram,

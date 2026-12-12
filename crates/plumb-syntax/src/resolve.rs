@@ -3239,10 +3239,9 @@ impl<'a> Resolver<'a> {
                 } => {
                     self.require_all(requires, Reference::Assumption);
                     if let Some(predicate) = valid_when {
-                        let locals = Locals::from([
-                            ("predicted", BindingKind::Value),
-                            ("fiducial", BindingKind::Value),
-                        ]);
+                        let locals = Locals::from(
+                            crate::ast::VALIDITY_LOCALS.map(|name| (name, BindingKind::Value)),
+                        );
                         self.expr(predicate, &locals, Position::Plain);
                     }
                 }

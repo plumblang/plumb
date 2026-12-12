@@ -1090,7 +1090,7 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
         Stage::Conditioned {
             valid_when: Some(predicate),
             ..
-        } => vec![(predicate, vec!["predicted", "fiducial"])],
+        } => vec![(predicate, crate::ast::VALIDITY_LOCALS.to_vec())],
         Stage::Conditioned {
             valid_when: None, ..
         }
@@ -4685,7 +4685,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 valid_when: Some(expr),
                 ..
             } => {
-                for name in ["predicted", "fiducial"] {
+                for name in crate::ast::VALIDITY_LOCALS {
                     scope.push(name, Bind::Val(od.clone()));
                 }
                 self.infer(expr, &mut scope);
