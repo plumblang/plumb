@@ -1,17 +1,25 @@
 use super::*;
 
+#[derive(Default)]
+pub(crate) struct CalculusTheories<'p> {
+    pub lexical: Option<&'p ResolvedTheory>,
+    pub instance: Option<&'p ResolvedTheory>,
+    pub selected: Option<&'p ResolvedTheory>,
+}
+
 pub(crate) fn calculus<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
-    (lexical, active): (Option<&'p ResolvedTheory>, Option<&'p ResolvedTheory>),
+    theories: CalculusTheories<'p>,
     expr: &Expr,
     locals: CalculusLocals,
     ranges: BTreeMap<String, Interval>,
 ) -> Result<Scalar, Option<(bool, String)>> {
     let mut scope = locals.scope(program, Rc::new(ranges)).ok_or(None)?;
-    scope.theory = lexical;
-    scope.parameters = active.map(|decl| Theory {
+    scope.theory = theories.lexical;
+    scope.instance = theories.instance;
+    scope.parameters = theories.selected.map(|decl| Theory {
         decl,
         params: Rc::default(),
     });
@@ -732,7 +740,11 @@ pub fn effective_parameters<'p>(
         program,
         None,
         None,
-        (Some(active), Some(active)),
+        CalculusTheories {
+            lexical: Some(active),
+            selected: Some(active),
+            ..Default::default()
+        },
         expr,
         CalculusLocals {
             names: binders.map(|n| (n.clone(), n)).collect(),

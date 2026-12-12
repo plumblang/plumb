@@ -3052,3 +3052,50 @@ scope referee {{
         }
     }
 }
+
+#[test]
+fn sibling_derivatives_can_explicitly_return_to_the_selected_branch() {
+    for cap in ["5", "3 + t"] {
+        for (expr, score) in [
+            ("live.helper", "0"),
+            ("deriv(z, z * live.helper)", "0"),
+            ("deriv(z, z * indirect())", "0"),
+            ("deriv(z, z * root.helper)", "4"),
+            ("deriv(z, z * (root.helper - live.helper))", "9"),
+        ] {
+            let source = format!(
+                r#"
+role lab.signal
+measurement observed: lab.signal = 5 +- 1
+theory root {{ param gain in [0, 9] def helper = gain }}
+theory live extends root {{}}
+def indirect() = live.helper
+theory side extends root {{ override def gain = 7 def pick(z) = {expr} }}
+theory model extends live {{
+    param t in [1, 3]
+    override def gain = {cap}
+    predict lab.signal = side.pick(1)
+}}
+compare graph: observed ~ model at t = 2 accept chi2 <= 1 by consistency_graph
+compare point: observed ~ model at t = 2 accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed ~ model at t = 2 accept chi2 <= 1 by bounded_gaussian
+"#
+            );
+            let report = check(&source, &[]);
+            clean(&report);
+            for name in ["graph", "point", "bound"] {
+                let f = &report.findings[name];
+                assert_eq!(
+                    f.disposition.class_key(),
+                    if score == "0" { "compared" } else { "conflict" },
+                    "{name} {cap} {expr}: {f:?}"
+                );
+                if let Some(value) = f.measures.get("chi2") {
+                    assert_eq!(value, score, "{name} {cap} {expr}: {f:?}");
+                } else {
+                    assert_eq!(f.measures["chi2_min"].as_interval().unwrap().lo, score);
+                }
+            }
+        }
+    }
+}

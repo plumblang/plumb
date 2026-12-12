@@ -2445,14 +2445,6 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
     }
 
-    fn calculus_globals<'b>(&'b self, unbound: &'b Env<'b, T>) -> &'b Env<'b, T> {
-        if self.ev.reads_root() {
-            self.globals()
-        } else {
-            unbound
-        }
-    }
-
     fn at<'b>(&self, ev: Ev<'b>) -> GraphEval<'b, T>
     where
         'a: 'b,
@@ -2535,15 +2527,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     &self.ev,
                     expr,
                     env,
-                    Some(self.calculus_globals(&Env::new())),
+                    Some(self.globals()),
                 ))
             }
-            ExprKind::Deriv { .. } => super::eval_calculus(
-                &self.ev,
-                expr,
-                env,
-                Some(self.calculus_globals(&Env::new())),
-            ),
+            ExprKind::Deriv { .. } => {
+                super::eval_calculus(&self.ev, expr, env, Some(self.globals()))
+            }
             ExprKind::If { guard, yes, no } => super::piecewise(
                 self.ev.cx,
                 guard,
@@ -2570,12 +2559,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 if !expr.contains_derivative() {
                     return fallback();
                 }
-                let result = super::eval_calculus(
-                    &self.ev,
-                    expr,
-                    env,
-                    Some(self.calculus_globals(&Env::new())),
-                );
+                let result = super::eval_calculus(&self.ev, expr, env, Some(self.globals()));
                 if !self.ev.cx.guard_scan() {
                     return result;
                 }

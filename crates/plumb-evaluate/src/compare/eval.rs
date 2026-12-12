@@ -34,7 +34,7 @@ pub(super) fn eval_calculus<T: Field>(
     } else {
         BTreeMap::new()
     };
-    if track_ranges {
+    if track_ranges && ev.reads_root() {
         for (name, value) in env.refined_parameters(ev.theory) {
             if let Some(range) = value.guard_range() {
                 ranges.insert(format!("@param:{owner}.{name}"), range.iv());
@@ -55,7 +55,11 @@ pub(super) fn eval_calculus<T: Field>(
         program,
         Some(&ev.cx.program.typed_tables),
         Some(&ev.cx.program.artifacts),
-        (ev.theory, ev.instance.or_else(|| ev.parameter_theory())),
+        crate::claims::derivative::CalculusTheories {
+            lexical: ev.theory,
+            instance: ev.instance,
+            selected: ev.parameter_theory(),
+        },
         expr,
         locals,
         ranges,
@@ -87,7 +91,9 @@ pub(super) fn eval_calculus<T: Field>(
             {
                 return Err(unbound_parameter(owner, member));
             }
-            if let Some(value) = env.free_refinements.get(member) {
+            if ev.reads_root()
+                && let Some(value) = env.free_refinements.get(member)
+            {
                 return Ok(Some(value.clone()));
             }
             match globals {

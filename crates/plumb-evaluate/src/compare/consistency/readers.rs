@@ -950,7 +950,10 @@ impl Row<'_> {
             &self.ev.cx.program.resolved,
             None,
             None,
-            (None, Some(self.theory)),
+            crate::claims::derivative::CalculusTheories {
+                selected: Some(self.theory),
+                ..Default::default()
+            },
             body,
             locals,
             BTreeMap::new(),
