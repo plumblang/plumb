@@ -890,6 +890,39 @@ pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> Assu
     }
 }
 
+/// Only reads satisfied entirely by certified projections may use their narrower
+/// evidence. An explicit `after` requires the whole finding, even for a pin.
+pub fn projected_fits<'a>(
+    program: &ElaboratedProgram,
+    name: &str,
+    compare: Option<&ResolvedCompare>,
+    factors: &'a crate::compare::Factors,
+) -> BTreeMap<String, Vec<&'a plumb_domain::Factor>> {
+    let p = &program.resolved;
+    let mut projections: BTreeMap<_, _> = crate::graph::upstreams(program, name, compare)
+        .into_iter()
+        .filter(|(fit, keys)| !keys.is_empty() && !keys.contains(fit))
+        .filter_map(|(fit, keys)| {
+            let selected = keys
+                .iter()
+                .map(|key| factors.get(key).filter(|f| f.fit == fit).map(AsRef::as_ref))
+                .collect::<Option<Vec<_>>>()?;
+            Some((fit, selected))
+        })
+        .collect();
+    if !projections.is_empty() {
+        let owner = p.fit_target(name).map_or(name, |(key, _, _)| key);
+        for (target, after) in p.active_scopes().flat_map(|scope| scope.dependencies()) {
+            if target == owner {
+                for dep in after {
+                    projections.remove(&dep.dotted());
+                }
+            }
+        }
+    }
+    projections
+}
+
 /// A fit's finding covers every emitted axis. A consumer of one projection
 /// inherits the evidence of that projection, including the fit's common inputs.
 pub fn inherited_ledger<'a>(
@@ -899,20 +932,15 @@ pub fn inherited_ledger<'a>(
     factors: &crate::compare::Factors,
     upstream: impl IntoIterator<Item = &'a plumb_domain::Finding>,
 ) -> AssumptionLedger {
-    let projections = std::cell::LazyCell::new(|| crate::graph::upstreams(program, name, compare));
+    let projections = std::cell::LazyCell::new(|| projected_fits(program, name, compare, factors));
     let mut ledger = AssumptionLedger::default();
     for finding in upstream {
         let id = &finding.obligation_id;
         if program.resolved.fits.contains_key(id)
-            && let Some(keys) = projections.get(id)
-            && !keys.is_empty()
+            && let Some(selected) = projections.get(id)
         {
-            for key in keys {
-                ledger.extend_from(
-                    factors
-                        .get(key)
-                        .map_or(&finding.assumptions, |f| &f.assumptions),
-                );
+            for factor in selected {
+                ledger.extend_from(&factor.assumptions);
             }
         } else {
             ledger.extend_from(&finding.assumptions);

@@ -1264,8 +1264,9 @@ fn upstream_evidence<'a>(
     findings: &BTreeMap<String, Finding>,
 ) -> (AssumptionLedger, Option<(String, &'static str)>) {
     let mut blocker: Option<(String, &'static str)> = None;
-    let projections =
-        std::cell::LazyCell::new(|| plumb_evaluate::graph::upstreams(program, name, compare));
+    let projections = std::cell::LazyCell::new(|| {
+        plumb_evaluate::ledger::projected_fits(program, name, compare, factors)
+    });
     let upstream = deps.into_iter().filter_map(|dep| {
         let previous = findings.get(dep);
         let state = match previous {
@@ -1278,13 +1279,7 @@ fn upstream_evidence<'a>(
                         reason: RefusalReason::UnspecifiedUncertainty,
                         ..
                     }
-                ) && program.resolved.fits.contains_key(dep)
-                    && projections.get(dep).is_some_and(|keys| {
-                        !keys.is_empty()
-                            && keys.iter().all(|key| {
-                                key != dep && factors.get(key).is_some_and(|f| f.fit == *dep)
-                            })
-                    }) =>
+                ) && projections.contains_key(dep) =>
             {
                 None
             }
