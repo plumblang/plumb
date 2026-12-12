@@ -2922,3 +2922,79 @@ fn replaced_qualified_parameters_follow_the_active_definition_dependencies() {
     assert_eq!(finding.observed[0].name, "obs");
     assert_eq!(finding.measures["chi2_min.lo"], "400");
 }
+
+#[test]
+fn differentiate_the_replacement_of_an_ancestor_parameter() {
+    let referee = r#"
+role lab.signal
+measurement observed : lab.signal = 3 +- 0.1 {}
+theory root {
+  param cap in [0, 0]
+  def helper = cap
+  predict lab.signal = cap
+}
+scope referee { baseline root check test: observed accept chi2 <= 1 }
+"#;
+    for member in ["cap", "root.cap", "root.helper"] {
+        let run = |body: &str| {
+            let candidate = format!(
+                "import referee\ntheory proposal extends root {{
+                  param v in [0, 3]
+                  override def cap = v
+                  override predict lab.signal = deriv(v, {body})
+                }}"
+            );
+            audit(&candidate, referee)
+        };
+        let product = run(&format!("v * {member}"));
+        let finding = &product.findings["referee::test"];
+        assert_eq!(finding.disposition.class_key(), "compared", "{member}");
+        assert_eq!(finding.measures["witness.v"], "3/2");
+        assert_eq!(finding.measures["chi2"], "0");
+        let summary = product.audit_summary.unwrap();
+        assert_eq!(summary.status, AuditStatus::Accommodation);
+        assert!(summary.unused_parameters.is_empty());
+        let constant = run(member);
+        let finding = &constant.findings["referee::test"];
+        assert_eq!(finding.disposition.class_key(), "conflict", "{member}");
+        assert_eq!(
+            finding.measures["chi2_min"].as_interval().unwrap().lo,
+            "400"
+        );
+        assert_eq!(constant.audit_summary.unwrap().unused_parameters.len(), 1);
+    }
+}
+
+#[test]
+fn foreign_derivatives_cannot_capture_an_ancestor_parameter_replacement() {
+    for slope in ["deriv(t, t * root.k)", "root.slope(t)"] {
+        let source = format!(
+            r#"
+role lab.signal
+measurement observed : lab.signal = 3 +- 0.1 {{}}
+theory root {{
+  param k in [0, 3]
+  def slope(t) = deriv(t, t * k)
+}}
+theory foreign extends root {{ def other(t) = {slope} }}
+theory active extends root {{
+  override def k = 3
+  predict lab.signal = foreign.other(1)
+}}
+compare test: observed ~ active accept chi2 <= 1 by consistency_graph
+"#
+        );
+        let report = check(&source, &[]);
+        clean(&report);
+        let finding = &report.findings["test"];
+        assert!(
+            !finding.measures.contains_key("chi2"),
+            "{slope}: {finding:?}"
+        );
+        assert_eq!(
+            finding.disposition.class_key(),
+            "unresolved",
+            "{slope}: {finding:?}"
+        );
+    }
+}

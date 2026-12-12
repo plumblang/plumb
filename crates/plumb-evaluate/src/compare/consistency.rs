@@ -2558,6 +2558,13 @@ impl<'a, T: Field> GraphEval<'a, T> {
         self.instance.map(|t| &t.name) == self.root.map(|t| &t.name)
     }
 
+    fn calculus_ev(&self) -> Ev<'a> {
+        Ev {
+            parameter_theory: self.instance,
+            ..self.ev
+        }
+    }
+
     fn calculus_globals<'b>(&'b self, unbound: &'b Env<'b, T>) -> &'b Env<'b, T> {
         if self.reads_root() {
             self.globals()
@@ -2647,14 +2654,14 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 let mut errors = GuardScan::new(true);
                 errors.visit(self.eval(body, env))?;
                 errors.finish(super::eval_calculus(
-                    &self.ev,
+                    &self.calculus_ev(),
                     expr,
                     env,
                     Some(self.calculus_globals(&Env::new())),
                 ))
             }
             ExprKind::Deriv { .. } => super::eval_calculus(
-                &self.ev,
+                &self.calculus_ev(),
                 expr,
                 env,
                 Some(self.calculus_globals(&Env::new())),
@@ -2686,7 +2693,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     return fallback();
                 }
                 let result = super::eval_calculus(
-                    &self.ev,
+                    &self.calculus_ev(),
                     expr,
                     env,
                     Some(self.calculus_globals(&Env::new())),

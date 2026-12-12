@@ -154,6 +154,7 @@ struct Scope<'a> {
     rows: BTreeMap<String, BoundRow<'a>>,
     theories: BTreeMap<String, &'a ResolvedTheory>,
     theory: Option<&'a ResolvedTheory>,
+    instance: Option<&'a ResolvedTheory>,
     intervals: Rc<BTreeMap<String, Interval>>,
     bridge: Option<&'a ResolvedBridge>,
     parameters: Option<Theory<'a>>,
@@ -165,6 +166,7 @@ impl<'a> Scope<'a> {
             formal_readings: self.formal_readings,
             statistic: self.statistic,
             parameters: self.parameters.clone(),
+            instance: self.instance,
             ranges: self.ranges.clone(),
             intervals: self.intervals.clone(),
             ..Self::default()
@@ -1418,6 +1420,7 @@ impl<'a> Expand<'a> {
                     let (value, captured) = binding.as_ref();
                     let mut scope = captured.scope(self.program, caller.ranges.clone())?;
                     scope.theory = caller.theory;
+                    scope.instance = caller.instance;
                     scope.parameters = caller.parameters.clone();
                     self.expr(value, &scope, depth)
                 }
@@ -1492,16 +1495,33 @@ impl<'a> Expand<'a> {
             );
         }
         if let Some(theory) = theory {
+            // Definitions are lexical. An inherited parameter, however, may now
+            // denote a definition on the instance whose values we are expanding.
+            let active = caller.parameters.as_ref().map(|t| t.decl);
+            let instance = [caller.instance, active]
+                .into_iter()
+                .flatten()
+                .find(|t| self.program.theory_chain_contains(t, theory))
+                .unwrap_or(theory);
+            let theory = if instance.name != theory.name
+                && self.program.reads_parameter(
+                    theory,
+                    name,
+                    matches!(arguments, Arguments::Call(_)),
+                ) {
+                instance
+            } else {
+                theory
+            };
             if let Some(param) = theory.params.iter().find(|param| param.name.text == name) {
                 let frame = caller
                     .parameters
                     .as_ref()
-                    .filter(|f| self.program.supplies_parameter(f.decl, theory, name));
-                let owner = frame.map_or(theory, |f| f.decl);
+                    .filter(|f| f.decl.name == theory.name);
                 if matches!(arguments, Arguments::Call(_)) && type_is(&param.ty, "Function") {
                     let args = self.call_args(args, caller, depth)?;
                     return Some(Scalar::Call(
-                        Function::Parameter(owner.name.clone(), name.into()),
+                        Function::Parameter(theory.name.clone(), name.into()),
                         args,
                     ));
                 }
@@ -1511,7 +1531,7 @@ impl<'a> Expand<'a> {
                     if let Some(value) = frame.and_then(|f| f.params.get(name)) {
                         return self.clone_scalar(value);
                     }
-                    return Some(Scalar::Variable(format!("@param:{}.{name}", owner.name)));
+                    return Some(Scalar::Variable(format!("@param:{}.{name}", theory.name)));
                 }
             }
             if let Some(def) = theory.defs.get(name) {
@@ -1541,6 +1561,7 @@ impl<'a> Expand<'a> {
                     &Scope {
                         locals,
                         theory: Some(theory),
+                        instance: Some(instance),
                         ..caller.global()
                     },
                     depth,
