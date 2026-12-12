@@ -235,6 +235,7 @@ fn init_templates_check_without_lockfiles_and_refuse_clobbering() {
                 .contains(&format!("plumb check {template}/main.plumb"))
         );
         let project = dir.path().join(template);
+        ok(&project, &["fmt", "--check", "main.plumb"]);
         let mut check = vec!["--json", "check", "main.plumb", "--out", "attempt"];
         if template == "lean" {
             check.extend(["--deny", "conflict"]);

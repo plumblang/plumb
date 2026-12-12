@@ -1537,8 +1537,15 @@ fn init_command(json: bool, dir: &Path, template: Template, force: bool) -> Resu
     const DATA: &str = r#"
 role demo.length: m
 
-artifact samples: Axes from "axes.json" rows 2
-artifact readings: CSV from "data.csv" axes samples labels "id" rows 2
+artifact samples: Axes
+  from "axes.json"
+  rows 2
+
+artifact readings: CSV
+  from "data.csv"
+  axes samples
+  labels "id"
+  rows 2
 
 measurement measured: Vector[samples, m] {
   value readings["length"]
@@ -1566,7 +1573,8 @@ compare lengths_agree: measured ~ same_length
 }
 "#;
     const AUDIT: &str = "theory starter {
-  predict gravity.ppn_gamma_minus_one = 0 assuming regime.ppn_metric
+  predict gravity.ppn_gamma_minus_one = 0
+    assuming regime.ppn_metric
 }
 
 audit starter against std.gravity.cassini
