@@ -479,11 +479,17 @@ fn gw170817_timing_audits_local_tensor_propagation() {
         .report;
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         let block = report.findings["std.gravity.gw_propagation::arrival_lag"].clone();
-        (report.audit_summary.unwrap().status, block)
+        let summary = report.audit_summary.unwrap();
+        if theory == "luminal_tensor" {
+            // Equal speeds cancel the propagation delay at every path length.
+            assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Agreement);
+            assert_eq!(summary.unused_parameters, ["path_mpc"]);
+        }
+        (summary.status, block)
     };
 
     let (status, luminal) = audit("luminal_tensor");
-    assert_eq!(status, AuditStatus::Consistent);
+    assert_eq!(status, AuditStatus::Unaffected);
     assert_eq!(luminal.disposition.class_key(), "compared");
     assert_eq!(
         luminal.measures["at.source_lag"].as_interval().unwrap().lo,
