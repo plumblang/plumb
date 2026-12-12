@@ -391,6 +391,14 @@ measurement magnitudes"#,
         .emitted
         .get("ladder.h")
         .expect("projected fit emits factor");
+    assert_eq!(
+        f.measures["projection.sha256"],
+        emitted.inputs["projection.sha256"]
+    );
+    assert_ne!(
+        emitted.inputs["projection.sha256"],
+        emitted.inputs["emission.sha256"]
+    );
     assert!(
         emitted.assumptions.contains("ladder::projected_by.basis"),
         "emitted factor must carry projection assumption"

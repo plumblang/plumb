@@ -577,7 +577,17 @@ pub fn evaluate_fit(
         evaluate_with_kernel(prog, &cmp, memo, factors, Default::default(), |k, _| {
             k.gls(fit, &mut output)
         });
-    factors.extend(output);
+    if !output.is_empty()
+        && let Some(inputs) = &finding.comparison_inputs
+    {
+        let empirical = identity::digest(inputs);
+        for (name, mut factor) in output {
+            std::sync::Arc::make_mut(&mut factor)
+                .inputs
+                .insert("comparison_inputs.sha256".into(), empirical.clone());
+            factors.insert(name, factor);
+        }
+    }
     finding.assumptions = crate::ledger::own_obligation_ledger(prog, &cmp.name);
     finding
 }

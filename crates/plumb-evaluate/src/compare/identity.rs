@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 // Stream typed sequences into the digest. Exact rationals, pi powers and enclosure
 // endpoints must survive even when display rounding gives the same reported score.
-fn digest(value: impl Serialize) -> String {
+pub(super) fn digest(value: impl Serialize) -> String {
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, &value).expect("comparison inputs serialize");
     format!("{:x}", hash.finalize())

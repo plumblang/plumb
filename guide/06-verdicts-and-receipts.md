@@ -537,7 +537,10 @@ same standard library lock, method, metric and score unit. The finding's
   chi-square can describe measurements in metres or kilometres.
 - `rows_sha256` covers the roles, coordinates, axis order and selections.
 - `data_sha256` covers the measured values and their lineage, including
-  inputs that cancel in a difference.
+  inputs that cancel in a difference. A fit view also identifies its
+  upstream inputs, affine offset and signed nonzero parameter weights.
+  Changing the view can change a downstream comparison even when the
+  original fit and the reported mean and variance stay the same.
 - `uncertainty_sha256` covers statistical noise, covariance, shared responses
   and bounded shifts. A shift on a prediction also names its theory in
   `active_biases`.

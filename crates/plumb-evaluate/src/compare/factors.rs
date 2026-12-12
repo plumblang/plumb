@@ -193,6 +193,7 @@ impl Kernel<'_> {
         let mut means = Vec::new();
         let mut t = Vec::new();
         let mut offsets = Vec::new();
+        let mut projections = Vec::new();
         for e in &labels {
             let (offset, weights) = super::fit::emission(self.prog, f, e, params)
                 .ok_or_else(|| Halt::Failed("invalid affine emission".into()))?;
@@ -215,6 +216,14 @@ impl Kernel<'_> {
                     s.add(&b.mul(&Interval::point(a.clone())))
                 });
             means.push(bound(&mean));
+            // Equal marginal moments need not have the same signed response to the data.
+            let terms = params
+                .iter()
+                .zip(&weights)
+                .enumerate()
+                .filter(|(_, (_, weight))| !weight.is_zero())
+                .collect::<Vec<_>>();
+            projections.push(identity::digest((&e.label.text, &offset, terms)));
             t.push(weights);
             offsets.push(offset);
         }
@@ -353,6 +362,11 @@ impl Kernel<'_> {
                 lo: "0".into(),
                 hi: q_canonical(solution.defect),
             });
+            let mut view_inputs = inputs.clone();
+            view_inputs.insert(
+                "emission.sha256".into(),
+                identity::digest(ids.iter().map(|&i| &projections[i]).collect::<Vec<_>>()),
+            );
             let value = Factor {
                 fit: f.name.text.clone(),
                 view,
@@ -374,7 +388,7 @@ impl Kernel<'_> {
                 validity_domain,
                 omitted_validity_coordinates,
                 gaussianity_defect_bound,
-                inputs: inputs.clone(),
+                inputs: view_inputs,
                 identity: crate::graph::fit_identity(self.prog, &key),
                 conditioning: runs
                     .iter()

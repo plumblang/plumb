@@ -12,9 +12,13 @@ compare score: obs ~ point accept chi2 <= 100 by gaussian_ldlt
 "#;
 
 fn save(server: &mut Session, root: &Path, name: &str, source: &str) -> Value {
+    save_body(server, root, name, source)["findings"]["score"].take()
+}
+
+fn save_body(server: &mut Session, root: &Path, name: &str, source: &str) -> Value {
     fs::write(root.join("model.plumb"), source).unwrap();
     lock_dir(root).unwrap();
-    let result = server.call(
+    let mut result = server.call(
         1,
         "check",
         json!({
@@ -22,7 +26,7 @@ fn save(server: &mut Session, root: &Path, name: &str, source: &str) -> Value {
         }),
     );
     assert_eq!(result["exit_code"], 0, "{name}: {result}");
-    result["result"]["body"]["findings"]["score"].clone()
+    result["result"]["body"].take()
 }
 
 fn compare(server: &mut Session, old: &str, new: &str, expected: &str) -> Value {
@@ -845,5 +849,140 @@ fit score: obs ~ linear(design) as q accept chi2 <= 20 by validated_gls
             compare(&mut server, "base", name, "refused");
         }
     }
+    server.finish();
+}
+
+#[test]
+fn emitted_views_preserve_their_signed_projection_and_input_identity_through_pins() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let axis = |file: &str, ids: &[&str]| {
+        let items: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                json!({
+                    "id": id, "role": "signal", "unit": "1", "coordinate": ""
+                })
+            })
+            .collect();
+        fs::write(
+            root.join(file),
+            json!({
+                "schema_version": "plumb.axis_manifest/v1", "id": file, "items": items
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    axis("rows.json", &["a", "b"]);
+    axis("params.json", &["left", "right"]);
+    axis("later.json", &["later"]);
+    axis("single.json", &["p"]);
+    fs::write(root.join("design.csv"), "1,0\n0,1\n").unwrap();
+    fs::write(root.join("later.csv"), "1\n").unwrap();
+    let source = r#"
+role signal
+measurement a: signal = 2 +- 1
+measurement b: signal = 2 +- 1
+measurement later: signal = 2 +- 1
+artifact grid: Axes from "rows.json"
+artifact pars: Axes from "params.json"
+artifact d: CSV layout matrix from "design.csv" axes pars, grid
+artifact newdata: Axes from "later.json"
+artifact single: Axes from "single.json"
+artifact again: CSV layout matrix from "later.csv" axes single, newdata
+fit reduced: a, b ~ linear(d) as q
+  emit (valuefit: signal = q["left"], untouched: signal = q["right"])
+  view chosen(valuefit)
+  accept chi2 <= 90 by validated_gls
+fit pinned: later ~ linear(again)
+  pin p from reduced.chosen
+  emit (result: signal = q["p"])
+  by validated_gls
+theory point { predict signal = 0 }
+compare score: reduced.valuefit ~ point accept chi2 <= 90 by gaussian_ldlt
+compare control: reduced.untouched ~ point accept chi2 <= 90 by gaussian_ldlt
+compare chained: pinned.result ~ point accept chi2 <= 90 by gaussian_ldlt
+"#;
+    let base = save_body(&mut server, root, "base", source);
+    let status = |server: &mut Session, before: &str, after: &str, refused: &[&str]| {
+        let verdict = server.call(1, "compare", json!({"left": before, "right": after}));
+        let checks = verdict["result"].as_array().unwrap();
+        let failures: Vec<_> = checks
+            .iter()
+            .filter(|check| {
+                let name = check["obligation_id"].as_str().unwrap();
+                let reject = refused.contains(&name);
+                assert_eq!(
+                    check["status"],
+                    if reject { "refused" } else { "comparable" },
+                    "{after}: {checks:?}"
+                );
+                reject
+            })
+            .collect();
+        assert_eq!(refused.len(), failures.len());
+        let diff = server.call(2, "diff", json!({"old": before, "new": after}));
+        assert_eq!(diff["result"]["comparison_refusals"], json!(failures));
+    };
+    let axis = "reduced.valuefit";
+    let original = &base["emitted"][axis];
+    assert_eq!(
+        base["findings"]["score"]["measures"]["chi2"],
+        json!({"lo":"4","hi":"4"})
+    );
+    for (name, expression, changed) in [
+        ("other", r#"q["right"]"#, true),
+        ("signed", r#"4 - q["left"]"#, true),
+        ("zero", r#"q["left"] + 0*q["right"]"#, false),
+        ("cancelled", r#"q["left"] + q["right"] - q["right"]"#, false),
+    ] {
+        let body = save_body(
+            &mut server,
+            root,
+            name,
+            &source.replace(r#"q["left"]"#, expression),
+        );
+        let factor = &body["emitted"][axis];
+        for field in ["mean", "cov_stat", "identity"] {
+            assert_eq!(original[field], factor[field], "{name}");
+        }
+        assert_eq!(
+            original["inputs"]["emission.sha256"] != factor["inputs"]["emission.sha256"],
+            changed
+        );
+        let refused: &[&str] = if changed {
+            &["score", "pinned", "chained"]
+        } else {
+            &[]
+        };
+        status(&mut server, "base", name, refused);
+    }
+
+    fs::write(root.join("design.csv"), "1,1\n").unwrap();
+    let common = source
+        .replace("axes pars, grid", "axes single, grid")
+        .replace(r#"q["left"]"#, r#"q["p"]"#)
+        .replace(r#"q["right"]"#, r#"q["p"]"#)
+        .replace("a: signal = 2", "a: signal = levels.low")
+        .replace("b: signal = 2", "b: signal = levels.high");
+    let pair = |lo, hi| format!("theory levels {{ def low = {lo} def high = {hi} }}\n{common}");
+    let left = save_body(&mut server, root, "ordered", &pair(2, 3));
+    let right = save_body(&mut server, root, "swapped", &pair(3, 2));
+    assert_eq!(
+        left["emitted"][axis]["mean"],
+        right["emitted"][axis]["mean"]
+    );
+    assert_ne!(
+        left["emitted"][axis]["inputs"]["comparison_inputs.sha256"],
+        right["emitted"][axis]["inputs"]["comparison_inputs.sha256"]
+    );
+    status(
+        &mut server,
+        "ordered",
+        "swapped",
+        &["reduced", "score", "control", "pinned", "chained"],
+    );
     server.finish();
 }
