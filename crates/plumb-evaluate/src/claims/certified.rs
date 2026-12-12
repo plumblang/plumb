@@ -455,8 +455,22 @@ impl<'a> Tube<'_, 'a> {
             inputs.push(value);
         }
         let (time, at) = self.time(&name, &time.value, &caller)?;
-        inputs.insert(0, time);
-        let inputs: Rc<[Scalar]> = inputs.into();
+        // Only the key is normalized. Both original expressions are checked and
+        // evaluated, including domain guards and any piece selection.
+        let mut uncertain = false;
+        time.visit_while(&mut |s| {
+            uncertain |= s.uncertain_interpolation();
+            !uncertain
+        });
+        let inputs = (!uncertain).then(|| {
+            let time = if at.0 == at.1 {
+                Scalar::Number(at.0.clone())
+            } else {
+                Ratio::of(&time).map_or(time, |r| r.expression())
+            };
+            inputs.insert(0, time);
+            Rc::<[Scalar]>::from(inputs)
+        });
         let readings = self.pieces(read.ode, read.state, &at, &name, &premise)?;
         let own: Vec<_> = coordinates(read).map(|(_, var)| var).collect();
         let mut captured = None;
@@ -489,12 +503,12 @@ impl<'a> Tube<'_, 'a> {
         let mut terms = Vec::new();
         let mut offsets = Vec::with_capacity(readings.len());
         for reading in &readings {
-            let key = ReadKey {
+            let key = inputs.as_ref().map(|args| ReadKey {
                 premise: &read.premise.name,
                 state: read.state,
-                args: Rc::clone(&inputs),
+                args: Rc::clone(args),
                 piece: reading.piece,
-            };
+            });
             let label = match readings.len() {
                 1 => label.clone(),
                 _ => format!(
@@ -503,7 +517,7 @@ impl<'a> Tube<'_, 'a> {
                     q_canonical(&reading.span.1)
                 ),
             };
-            let id = self.offset(key, &label, reading, span);
+            let id = self.offset(key, read.state, &label, reading, span);
             offsets.push(id);
             let offset = self.offsets[id].0.text.clone();
             let callee = format!("@surrogate:{}", self.inputs.len());
@@ -562,14 +576,14 @@ impl<'a> Tube<'_, 'a> {
     /// The offset bounding one read on one piece; equal reads share it.
     fn offset(
         &mut self,
-        key: ReadKey<'a>,
+        key: Option<ReadKey<'a>>,
+        state: &str,
         label: &str,
         reading: &Reading<'_>,
         span: Span,
     ) -> usize {
         let next = self.offsets.len();
-        let state = key.state;
-        let k = *self.keys.entry(key).or_insert(next);
+        let k = key.map_or(next, |key| *self.keys.entry(key).or_insert(next));
         if k == next {
             self.reads.push(format!(
                 "{label} within {}",
@@ -683,7 +697,8 @@ impl<'a> Tube<'_, 'a> {
         let above = if *lo_closed { lo >= plo } else { lo > plo };
         let below = if *hi_closed { hi <= phi } else { hi < phi };
         if above && below {
-            return Ok((value, (plo, phi)));
+            let key = if lo == hi { Scalar::Number(lo) } else { value };
+            return Ok((key, (plo, phi)));
         }
         Err(Box::new(blocked(
             RefusalReason::DomainViolation,

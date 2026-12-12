@@ -324,3 +324,35 @@ claim physical: forall q in [0,1], numeric.level.y(q) >= q+0.5 by ode_enclosure
         .lo;
     assert!(q_from_str(lower).unwrap() > q_from_str("0.500001").unwrap());
 }
+
+#[test]
+fn equivalent_clock_arguments_share_a_state_after_domain_checks() {
+    let result = report(
+        r#"
+assumption numeric.clock: numerical "A unit clock."
+  states forall p in [0,1], ode t in [0,1] { y' = 1 from p approx t+p }
+    residual <= 1e-8, error <= 1e-6
+claim proof discharges numeric.clock by ode_residual
+claim neutral: forall q in [0.5,0.50000001], numeric.clock.y(q,0) == numeric.clock.y(q+0,0) by ode_enclosure
+claim scaled: forall q in [0.25,0.75], numeric.clock.y(q,0) == numeric.clock.y(2*q/2,0) by ode_enclosure
+claim product: forall q in [0,1], numeric.clock.y(q,0) == numeric.clock.y(1*q,0) by ode_enclosure
+claim point: forall q in [0.5,0.5], numeric.clock.y(q,q) == numeric.clock.y(1/2,1/2) by ode_enclosure
+claim later: forall q in [0.5,0.50000001], numeric.clock.y(q,0) == numeric.clock.y(q+0.001,0) by ode_enclosure
+claim pole: forall q in [0,0.5], numeric.clock.y(q,0) == numeric.clock.y(q*q/q,0) by ode_enclosure
+table grid(x, y)
+  | lo => 0, 0
+  | hi => 1, 1
+def uncertain_time = interp_monotone(grid, "x", "y", 1/2)
+claim uncertain: numeric.clock.y(uncertain_time,0) == numeric.clock.y(uncertain_time,0) by ode_enclosure
+"#,
+    );
+    expect(&result, "proof", "conditional_result");
+    for id in ["neutral", "scaled", "product", "point"] {
+        expect(&result, id, "conditional_result");
+        assert!(!result.findings[id].measures.contains_key("read.1"));
+    }
+    expect(&result, "later", "conflict");
+    refused(&result, "pole", RefusalReason::Unsupported);
+    too_loose(&result, "uncertain");
+    assert!(result.findings["uncertain"].measures.contains_key("read.1"));
+}
