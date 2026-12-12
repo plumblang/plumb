@@ -103,9 +103,7 @@ inference crex_weak_form_factor: ew.crex_weak_form_factor = crex_weak_form_facto
 def prex_ii_charge_form_factor = 0.409
 
 inference prex_ii_charge_minus_weak: ew.prex_ii_charge_minus_weak {
-  value prex_ii_charge_form_factor - prex_ii_weak_form_factor_central
-  bounded prex_ii_form_factor_shift: abs(delta) <= 0.001 along -1
-  noise gaussian(sigma = 0.013) assuming stat.nuclear_pves_gaussian
+  value prex_ii_charge_form_factor - prex_ii_weak_form_factor
   derived from prex_ii_weak_form_factor
   conditioned on prex_ii_form_factor_extraction requires calibration.prex_ii_asymmetry,
       regime.prex_ii_weak_form_factor,

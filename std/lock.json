@@ -3434,10 +3434,10 @@
     },
     "std.weak.nuclear_form_factors": {
       "path": "weak/nuclear_form_factors.plumb",
-      "sha256": "66be9c87fc2eb83e6083251a630d6f4990d5cc811401a1dfdf81d0845911f7c5",
-      "byte_length": 6841,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "14f9a116d58d27edf7e837b33a602acec6dc507ac85b30b924c27dccdbbd11d0",
+      "byte_length": 6699,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.particle.proton_weak_charge"
       ],
