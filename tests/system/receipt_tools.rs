@@ -505,6 +505,70 @@ fn replay_checks_all_pins_including_unused_modules_and_the_exact_lock() {
 }
 
 #[test]
+fn replay_rejects_positional_records_even_with_matching_pins() {
+    use plumb::evidence::sha256_hex;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("model.plumb"),
+        "role demo.reading\nartifact ax: Axes from \"axes.json\"\nclaim truth: 1 == 1 by exact_rational",
+    )
+    .unwrap();
+    let axes = root.join("axes.json");
+    let manifest = json!({
+        "schema_version": "plumb.axis_manifest/v1",
+        "id": "rows",
+        "items": [{"id":"a", "role":"demo.reading", "unit":"1", "coordinate":0}]
+    });
+    fs::write(&axes, manifest.to_string()).unwrap();
+    let original: plumb::domain::Receipt = serde_json::from_value(check(root, "first")).unwrap();
+    assert_eq!(run(root, &["replay", "first"])["status"], "reproduced");
+    let path = root.join("plumb.lock");
+    let lock: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let reject = |bad: Value| {
+        let bytes = serde_json::to_vec(&bad).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let mut receipt = original.clone();
+        receipt.envelope.workspace_lock_sha256 = Some(sha256_hex(&bytes));
+        rehashed(&root.join("edited.json"), receipt);
+        replay_error(root, &["edited.json"], "expected a JSON object");
+        assert!(lock_dir(root).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    };
+    reject(json!([
+        lock["schema_version"],
+        lock["modules"],
+        lock["artifacts"]
+    ]));
+    let mut bad = lock.clone();
+    let module = &lock["modules"]["model"];
+    bad["modules"]["model"] = json!([
+        module["path"],
+        module["sha256"],
+        module["byte_length"],
+        module["revision"],
+        null,
+        module["imports"],
+        module["artifacts"]
+    ]);
+    reject(bad);
+    let mut bad = lock.clone();
+    let pin = &lock["artifacts"]["axes.json"];
+    bad["artifacts"]["axes.json"] = json!([pin["path"], pin["sha256"], pin["byte_length"]]);
+    reject(bad);
+
+    let mut bad = lock;
+    let mut positional = manifest;
+    positional["items"][0] = json!(["a", "demo.reading", "1", 0]);
+    let bytes = serde_json::to_vec(&positional).unwrap();
+    fs::write(axes, &bytes).unwrap();
+    let pin = &mut bad["artifacts"]["axes.json"];
+    pin["sha256"] = sha256_hex(&bytes).into();
+    pin["byte_length"] = bytes.len().into();
+    reject(bad);
+}
+
+#[test]
 fn replay_rechecks_a_custom_standard_library_and_ignores_parent_packaging() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("experiment");

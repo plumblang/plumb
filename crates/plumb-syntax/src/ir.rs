@@ -552,19 +552,19 @@ fn optional_string<'de, D: serde::Deserializer<'de>>(
     String::deserialize(deserializer).map(Some)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AxesArtifact {
-    pub schema_version: String,
-    pub id: String,
-    pub items: Vec<AxesItem>,
-    #[serde(
-        rename = "$schema",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_string"
-    )]
-    pub json_schema: Option<String>,
+plumb_domain::json_object! {
+    pub struct AxesArtifact {
+        pub schema_version: String,
+        pub id: String,
+        pub items: Vec<AxesItem>,
+        #[serde(
+            rename = "$schema",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_string"
+        )]
+        pub json_schema: Option<String>,
+    }
 }
 
 impl AxesArtifact {
@@ -579,28 +579,28 @@ impl AxesArtifact {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AxesItem {
-    pub id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_string"
-    )]
-    pub role: Option<String>,
-    /// Populated only for axes generated from resolved fit emissions.
-    #[serde(skip)]
-    pub(crate) role_key: Option<String>,
-    #[serde(skip)]
-    pub(crate) role_module: Option<String>,
-    pub unit: String,
-    #[serde(deserialize_with = "plumb_domain::json::exact_text")]
-    pub coordinate: String,
-    #[serde(skip)]
-    pub(crate) typed_coordinates: Option<Vec<crate::coordinates::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object: Option<String>,
+plumb_domain::json_object! {
+    pub struct AxesItem {
+        pub id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_string"
+        )]
+        pub role: Option<String>,
+        /// Populated only for axes generated from resolved fit emissions.
+        #[serde(skip)]
+        pub(crate) role_key: Option<String>,
+        #[serde(skip)]
+        pub(crate) role_module: Option<String>,
+        pub unit: String,
+        #[serde(deserialize_with = "plumb_domain::json::exact_text")]
+        pub coordinate: String,
+        #[serde(skip)]
+        pub(crate) typed_coordinates: Option<Vec<crate::coordinates::Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub object: Option<String>,
+    }
 }
 
 impl AxesItem {
@@ -609,34 +609,34 @@ impl AxesItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TableArtifact {
-    pub schema_version: String,
-    pub id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "axis_digest"
-    )]
-    pub axis_manifest_sha256: Option<String>,
-    pub columns: Vec<String>,
-    pub rows: Vec<TableRow>,
-    #[serde(
-        rename = "$schema",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_string"
-    )]
-    pub json_schema: Option<String>,
+plumb_domain::json_object! {
+    pub struct TableArtifact {
+        pub schema_version: String,
+        pub id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "axis_digest"
+        )]
+        pub axis_manifest_sha256: Option<String>,
+        pub columns: Vec<String>,
+        pub rows: Vec<TableRow>,
+        #[serde(
+            rename = "$schema",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_string"
+        )]
+        pub json_schema: Option<String>,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TableRow {
-    pub label: String,
-    #[serde(deserialize_with = "table_values")]
-    pub values: BTreeMap<String, String>,
+plumb_domain::json_object! {
+    pub struct TableRow {
+        pub label: String,
+        #[serde(deserialize_with = "table_values")]
+        pub values: BTreeMap<String, String>,
+    }
 }
 
 /// Exact numeric columns in the pinned axis order, with units from the declaration.
@@ -647,29 +647,29 @@ pub struct TypedTable {
     pub nrows: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MatrixArtifact {
-    pub schema_version: String,
-    pub id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "axis_digest"
-    )]
-    pub axis_manifest_sha256: Option<String>,
-    pub labels: Vec<String>,
-    #[serde(default)]
-    pub includes: Vec<String>,
-    #[serde(deserialize_with = "matrix_entries")]
-    pub entries: Vec<Vec<String>>,
-    #[serde(
-        rename = "$schema",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_string"
-    )]
-    pub json_schema: Option<String>,
+plumb_domain::json_object! {
+    pub struct MatrixArtifact {
+        pub schema_version: String,
+        pub id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "axis_digest"
+        )]
+        pub axis_manifest_sha256: Option<String>,
+        pub labels: Vec<String>,
+        #[serde(default)]
+        pub includes: Vec<String>,
+        #[serde(deserialize_with = "matrix_entries")]
+        pub entries: Vec<Vec<String>>,
+        #[serde(
+            rename = "$schema",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_string"
+        )]
+        pub json_schema: Option<String>,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

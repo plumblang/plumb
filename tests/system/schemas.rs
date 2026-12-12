@@ -163,6 +163,35 @@ fn data_artifact_schema_metadata_round_trips() {
 }
 
 #[test]
+fn data_artifact_deserializers_require_objects_even_when_called_directly() {
+    use plumb::loader::Lockfile;
+    use serde::Deserialize;
+    let lock = json!({"schema_version":"plumb.lock/v1","modules":{}});
+    assert!(Lockfile::deserialize(lock).is_ok());
+    assert!(Lockfile::deserialize(json!(["plumb.lock/v1", {}, {}])).is_err());
+    assert!(AxesArtifact::deserialize(json!(["plumb.axis_manifest/v1", "axes", []])).is_err());
+}
+
+#[test]
+fn numeric_artifacts_preserve_raw_digits_and_array_order() {
+    let number = "9007199254740993.00000000000000001e-12";
+    let axes: AxesArtifact =
+        parse_json_strict(LOOKUP_AXES.replace(r#""x=1""#, number).as_bytes(), "axes").unwrap();
+    assert_eq!(axes.items[0].coordinate, number);
+    let table: TableArtifact =
+        parse_json_strict(TABLE.replace(r#""1""#, number).as_bytes(), "table").unwrap();
+    assert_eq!(table.rows[0].values["reading"], number);
+    let raw = format!(
+        r#"{{
+        "schema_version":"plumb.matrix/v1","id":"cov","labels":["a","b"],
+        "entries":[[{number},"1/3"],[0,2]]
+    }}"#
+    );
+    let matrix: MatrixArtifact = parse_json_strict(raw.as_bytes(), "matrix").unwrap();
+    assert_eq!(matrix.entries, [[number, "1/3"], ["0", "2"]]);
+}
+
+#[test]
 fn plumb_checks_data_artifacts_with_schema_metadata() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -309,6 +338,32 @@ artifact mat : Matrix from "matrix.json" axes ax
 
         for pointer in std::iter::once("").chain(nested) {
             let object = valid.pointer(pointer).unwrap().as_object().unwrap();
+            // Serde's positional order, including fields that may be omitted at the end.
+            let order: &[&str] = match (name, pointer) {
+                ("axis_manifest", "") => &["schema_version", "id", "items"],
+                ("axis_manifest", "/items/0") => &["id", "role", "unit", "coordinate"],
+                ("table", "") => &[
+                    "schema_version",
+                    "id",
+                    "axis_manifest_sha256",
+                    "columns",
+                    "rows",
+                ],
+                ("table", "/rows/0") => &["label", "values"],
+                ("matrix", "") => &[
+                    "schema_version",
+                    "id",
+                    "axis_manifest_sha256",
+                    "labels",
+                    "includes",
+                    "entries",
+                ],
+                _ => unreachable!(),
+            };
+            let mut positional = valid.clone();
+            *positional.pointer_mut(pointer).unwrap() =
+                Value::Array(order.iter().map(|&field| object[field].clone()).collect());
+            check(&positional, "expected a JSON object");
             for key in object.keys() {
                 let field_pointer = format!("{pointer}/{key}");
                 if optional.contains(&field_pointer.as_str()) {

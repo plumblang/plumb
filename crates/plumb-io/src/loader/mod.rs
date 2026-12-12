@@ -38,36 +38,36 @@ pub const STD_LOCK: &str = "lock.json";
 #[doc(hidden)]
 pub const WORKSPACE_LOCK: &str = "plumb.lock";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lockfile {
-    pub schema_version: String,
-    pub modules: BTreeMap<String, LockedModule>,
-    #[serde(default)]
-    pub artifacts: BTreeMap<String, LockedArtifact>,
+plumb_domain::json_object! {
+    pub struct Lockfile {
+        pub schema_version: String,
+        pub modules: BTreeMap<String, LockedModule>,
+        #[serde(default)]
+        pub artifacts: BTreeMap<String, LockedArtifact>,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LockedModule {
-    pub path: String,
-    pub sha256: String,
-    pub byte_length: u64,
-    pub revision: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supersedes: Option<u32>,
-    #[serde(default)]
-    pub imports: Vec<String>,
-    #[serde(default)]
-    pub artifacts: Vec<String>,
+plumb_domain::json_object! {
+    pub struct LockedModule {
+        pub path: String,
+        pub sha256: String,
+        pub byte_length: u64,
+        pub revision: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub supersedes: Option<u32>,
+        #[serde(default)]
+        pub imports: Vec<String>,
+        #[serde(default)]
+        pub artifacts: Vec<String>,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LockedArtifact {
-    pub path: String,
-    pub sha256: String,
-    pub byte_length: u64,
+plumb_domain::json_object! {
+    pub struct LockedArtifact {
+        pub path: String,
+        pub sha256: String,
+        pub byte_length: u64,
+    }
 }
 
 #[derive(Debug, Clone)]

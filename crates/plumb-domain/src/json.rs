@@ -117,6 +117,47 @@ pub fn parse_json_strict<T: for<'de> Deserialize<'de>>(
     })
 }
 
+/// Serde accepts positional arrays for structs. Keep its field decoder private
+/// so even a direct `Type::deserialize` must enter a map and pass the record check.
+/// Forwarding MapAccess preserves exact numeric tokens for raw data fields.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! json_object {
+    ($(#[$attr:meta])* pub $kind:ident $record:ident $fields:tt $(=> $check:path)?) => {
+        #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+        $(#[$attr])*
+        pub $kind $record $fields
+
+        impl<'de> serde::Deserialize<'de> for $record {
+            fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+                struct Object;
+
+                impl<'de> serde::de::Visitor<'de> for Object {
+                    type Value = $record;
+
+                    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        f.write_str(concat!("a JSON object for ", stringify!($record)))
+                    }
+
+                    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<$record, A::Error> {
+                        type Record = $record;
+                        #[derive(serde::Deserialize)]
+                        #[serde(remote = "Record", deny_unknown_fields)]
+                        $(#[$attr])*
+                        $kind Fields $fields
+
+                        let record = Fields::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                        $($check(&record).map_err(serde::de::Error::custom)?;)?
+                        Ok(record)
+                    }
+                }
+
+                de.deserialize_map(Object)
+            }
+        }
+    };
+}
+
 /// Keep decimal digits directly from JSON, without a binary floating-point conversion.
 #[derive(Deserialize)]
 #[serde(transparent)]
