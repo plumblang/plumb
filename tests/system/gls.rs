@@ -133,6 +133,14 @@ use plumb::domain::{ConflictKind, RefusalReason};
 use std::time::Instant;
 
 fn image(shape: &[usize], values: impl IntoIterator<Item = f32>) -> Vec<u8> {
+    image_with_unit(shape, values, None)
+}
+
+fn image_with_unit(
+    shape: &[usize],
+    values: impl IntoIterator<Item = f32>,
+    unit: Option<&str>,
+) -> Vec<u8> {
     let mut cards = vec![
         "SIMPLE  = T".into(),
         "BITPIX  = -32".into(),
@@ -145,6 +153,9 @@ fn image(shape: &[usize], values: impl IntoIterator<Item = f32>) -> Vec<u8> {
             .enumerate()
             .map(|(i, n)| format!("NAXIS{:<3}= {n}", i + 1)),
     );
+    if let Some(unit) = unit {
+        cards.push(format!("BUNIT   = '{unit}'"));
+    }
     cards.push("END".into());
     let mut bytes = Vec::with_capacity(5760 + 4 * shape.iter().product::<usize>());
     for card in cards {
@@ -564,15 +575,26 @@ measurement magnitudes"#,
     )
 }
 fn systematic_case(src: &str, a: [f32; 2]) -> Case {
+    // The photometry and dimensionless response can both be [1, 1].
+    // Keep the measurements identifiable even in this degenerate control.
     fits_case(
         src,
         2,
         1,
-        image(&[2], [1., 1.]),
+        image_with_unit(&[2], [1., 1.], Some("mag")),
         image(&[1, 2], [1., 1.]),
         image(&[2, 2], [1., 0., 0., 1.]),
     )
     .with_artifact("response", image(&[2], a))
+}
+
+#[test]
+fn copying_the_photometry_as_its_own_systematic_response_blocks_the_fit() {
+    let result = systematic_case(&systematic_source(), [1., 1.])
+        .with_artifact("response", image_with_unit(&[2], [1., 1.], Some("mag")))
+        .check();
+    result.assert_blocked("ladder", RefusalReason::CircularCalibration);
+    assert!(!result.report.emitted.contains_key("ladder.h"));
 }
 #[test]
 fn gls_minimizer_uses_the_same_covariance_as_chi_square() {
