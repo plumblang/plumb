@@ -26,7 +26,7 @@ struct Tube<'c, 'a> {
     /// What each offset bounds, for the receipt.
     reads: Vec<String>,
     keys: BTreeMap<ReadKey<'a>, usize>,
-    surrogates: Surrogates<'a>,
+    inputs: Inputs<'a>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -37,40 +37,50 @@ struct ReadKey<'a> {
     piece: usize,
 }
 
-/// Private functions available only while lowering the rewritten comparison.
-pub(super) type Surrogates<'a> = BTreeMap<String, Surrogate<'a>>;
+/// Private functions and exact bounds available only in the rewritten comparison.
+pub(super) type Inputs<'a> = BTreeMap<String, Input<'a>>;
 
-pub(super) struct Surrogate<'a> {
-    body: &'a Expr,
-    coordinates: Vec<(usize, &'a str)>,
+pub(super) enum Input<'a> {
+    Bound(Q),
+    Surrogate {
+        body: &'a Expr,
+        coordinates: Vec<(usize, &'a str)>,
+    },
 }
 
-impl Surrogate<'_> {
+impl Input<'_> {
     pub(super) fn apply(
         &self,
         expand: &Expand<'_>,
-        args: &[Arg],
+        arguments: Arguments<'_>,
         caller: &Scope<'_>,
         depth: u32,
     ) -> Option<Scalar> {
+        let (body, coordinates, args) = match (self, arguments) {
+            (Self::Bound(q), Arguments::Reference) => return Some(Scalar::Number(q.clone())),
+            (Self::Surrogate { body, coordinates }, Arguments::Call(args)) => {
+                (body, coordinates, args)
+            }
+            _ => return None,
+        };
         let mut frame = caller.global();
-        let inputs = caller.unpruned_call_inputs(self.body);
-        for &(i, name) in &self.coordinates {
+        let inputs = caller.unpruned_call_inputs(body);
+        for &(i, name) in coordinates {
             let value = expand.expr(&args.get(i)?.value, &inputs, depth)?;
             frame.locals.insert(name.to_owned(), value);
         }
         // As for a definition, take partial derivatives before substituting aliased actuals.
-        expand.framed_call(self.body, &frame, depth)
+        expand.framed_call(body, &frame, depth)
     }
 }
 
-/// One piece a read falls on: its end, its span, the state's surrogate and its error bound.
+/// One piece a read falls on and the error bound evaluated in the premise's scope.
 struct Reading<'o> {
     piece: usize,
-    end: &'o Expr,
     span: (Q, Q),
     surrogate: &'o Expr,
     error: &'o Expr,
+    bound: Q,
 }
 
 // Argument zero is time, but the ODE binds it inside all the parameter quantifiers.
@@ -97,10 +107,14 @@ impl<'a> Checker<'a> {
             offsets: Vec::new(),
             reads: Vec::new(),
             keys: BTreeMap::new(),
-            surrogates: BTreeMap::new(),
+            inputs: BTreeMap::new(),
         };
         let mut prop = goal.clone();
-        if let Err(disposition) = tube.prop(&mut prop, &mut Vec::new()) {
+        let lowered = tube.prop(&mut prop, &mut Vec::new());
+        if let Some(disposition) = expand.guards.disposition().or_else(|| expand.limit()) {
+            return disposition;
+        }
+        if let Err(disposition) = lowered {
             return *disposition;
         }
         for (k, read) in tube.reads.iter().enumerate() {
@@ -111,7 +125,7 @@ impl<'a> Checker<'a> {
         claim.goal = Goal::Prop(prop);
         "interval_enclosure".clone_into(&mut claim.method.name.text);
         Checker {
-            surrogates: Some(&tube.surrogates),
+            certified: Some(&tube.inputs),
             claim: &claim,
             ..*self
         }
@@ -120,22 +134,16 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Tube<'_, 'a> {
-    fn exact(&self, expr: &Expr) -> Option<Q> {
-        self.exact_in(expr, &[])
+    fn exact(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Q> {
+        self.expand
+            .scalar(expr, scope)
+            .and_then(|value| value.exact())
     }
 
-    fn exact_in(&self, expr: &Expr, binders: &[(String, Option<(Q, Q)>)]) -> Option<Q> {
-        let mut scope = Scope::default();
-        for (index, (binder, _)) in binders.iter().enumerate() {
-            scope.rows.remove(binder);
-            scope.locals.insert(
-                binder.clone(),
-                Scalar::Variable(format!("@bound:{binder}@{index}")),
-            );
-        }
-        self.expand
-            .scalar(expr, &scope)
-            .and_then(|value| value.exact())
+    fn bound(&mut self, q: &Q, span: Span) -> Expr {
+        let name = format!("@bound:{}", self.inputs.len());
+        self.inputs.insert(name.clone(), Input::Bound(q.clone()));
+        name_expr(name, span)
     }
 
     /// The offsets bind outermost, so the claim's `forall` variables cannot capture their bounds.
@@ -168,7 +176,8 @@ impl<'a> Tube<'_, 'a> {
                     Domain::Interval { lo, hi, .. } => {
                         self.expr(lo, binders)?;
                         self.expr(hi, binders)?;
-                        self.exact_in(lo, binders).zip(self.exact_in(hi, binders))
+                        let caller = self.caller(binders);
+                        self.exact(lo, &caller).zip(self.exact(hi, &caller))
                     }
                     Domain::Family(_) => None,
                 };
@@ -289,14 +298,24 @@ impl<'a> Tube<'_, 'a> {
             )));
         };
         let caller = self.caller(binders);
+        let mut premise = Scope::default();
         let mut inputs = Vec::with_capacity(args.len());
-        for ((var, domain), arg) in read.params.iter().zip(params) {
-            inputs.push(self.parameter(&name, var, domain, &arg.value, &caller)?);
+        for (i, ((var, domain), arg)) in read.params.iter().zip(params).enumerate() {
+            let (value, (lo, hi)) =
+                self.parameter(&name, var, domain, &arg.value, &caller, &premise)?;
+            bind(
+                &mut premise,
+                &var.text,
+                &format!("@ode:{}@{i}", var.text),
+                &lo,
+                &hi,
+            );
+            inputs.push(value);
         }
         let (time, at) = self.time(&name, &time.value, &caller)?;
         inputs.insert(0, time);
         let inputs: Rc<[Scalar]> = inputs.into();
-        let readings = self.pieces(read.ode, read.state, &at, &name)?;
+        let readings = self.pieces(read.ode, read.state, &at, &name, &premise)?;
         let own: Vec<_> = coordinates(read).map(|(_, var)| var).collect();
         let mut captured = None;
         let mut capture = |path: &Path, _: Option<&str>| {
@@ -306,11 +325,8 @@ impl<'a> Tube<'_, 'a> {
                 captured.get_or_insert_with(|| segment.text.clone());
             }
         };
-        for (k, reading) in readings.iter().enumerate() {
+        for reading in &readings {
             plumb_syntax::ast::free_names(reading.surrogate, &mut own.clone(), &mut capture);
-            if k + 1 < readings.len() {
-                plumb_syntax::ast::free_names(reading.end, &mut Vec::new(), &mut capture);
-            }
         }
         if let Some(binder) = captured {
             return Err(Box::new(blocked(
@@ -344,11 +360,11 @@ impl<'a> Tube<'_, 'a> {
                     q_canonical(&reading.span.1)
                 ),
             };
-            let offset = self.offset(key, &label, reading.error, span);
-            let callee = format!("@surrogate:{}", self.surrogates.len());
-            self.surrogates.insert(
+            let offset = self.offset(key, &label, reading, span);
+            let callee = format!("@surrogate:{}", self.inputs.len());
+            self.inputs.insert(
                 callee.clone(),
-                Surrogate {
+                Input::Surrogate {
                     body: reading.surrogate,
                     coordinates: coordinates(read).collect(),
                 },
@@ -379,7 +395,7 @@ impl<'a> Tube<'_, 'a> {
             let guard = Expr {
                 kind: ExprKind::Chain {
                     first: Box::new(name_expr("@arg0".to_owned(), span)),
-                    links: vec![(CmpOp::Le, reading.end.clone())],
+                    links: vec![(CmpOp::Le, self.bound(&reading.span.1, span))],
                 },
                 span,
             };
@@ -399,26 +415,33 @@ impl<'a> Tube<'_, 'a> {
     }
 
     /// The offset bounding one read on one piece; equal reads share it.
-    fn offset(&mut self, key: ReadKey<'a>, label: &str, error: &Expr, span: Span) -> String {
+    fn offset(
+        &mut self,
+        key: ReadKey<'a>,
+        label: &str,
+        reading: &Reading<'_>,
+        span: Span,
+    ) -> String {
         let next = self.offsets.len();
         let state = key.state;
         let k = *self.keys.entry(key).or_insert(next);
         if k == next {
             self.reads.push(format!(
                 "{label} within {}",
-                plumb_syntax::parser::expr_text(error, 0)
+                plumb_syntax::parser::expr_text(reading.error, 0)
             ));
             let suffix = if k == 0 {
                 String::new()
             } else {
                 format!("_{k}")
             };
+            let bound = self.bound(&reading.bound, span);
             self.offsets.push((
                 Ident {
                     text: format!("@{state}_error{suffix}"),
                     span,
                 },
-                error.clone(),
+                bound,
             ));
         }
         self.offsets[k].0.text.clone()
@@ -472,7 +495,8 @@ impl<'a> Tube<'_, 'a> {
         domain: &Domain,
         arg: &Expr,
         caller: &Scope<'a>,
-    ) -> Lowering<Scalar> {
+        premise: &Scope<'a>,
+    ) -> Lowering<(Scalar, (Q, Q))> {
         let input = self.expand.scalar(arg, caller).and_then(|value| {
             let range = match (&arg.kind, &value) {
                 (ExprKind::Name(path), Scalar::Variable(symbol))
@@ -505,7 +529,7 @@ impl<'a> Tube<'_, 'a> {
                 &format!("`{}` of `{name}` ranges over a table", var.text),
             )));
         };
-        let (Some(plo), Some(phi)) = (self.exact(plo), self.exact(phi)) else {
+        let (Some(plo), Some(phi)) = (self.exact(plo, premise), self.exact(phi, premise)) else {
             return Err(Box::new(blocked(
                 RefusalReason::Unsupported,
                 &format!("the certified box of `{}` is not exact", var.text),
@@ -514,7 +538,7 @@ impl<'a> Tube<'_, 'a> {
         let above = if *lo_closed { lo >= plo } else { lo > plo };
         let below = if *hi_closed { hi <= phi } else { hi < phi };
         if above && below {
-            return Ok(value);
+            return Ok((value, (plo, phi)));
         }
         Err(Box::new(blocked(
             RefusalReason::DomainViolation,
@@ -536,7 +560,9 @@ impl<'a> Tube<'_, 'a> {
         state: &str,
         (lo, hi): &(Q, Q),
         name: &str,
+        premise: &Scope<'a>,
     ) -> Lowering<Vec<Reading<'o>>> {
+        let exact = |expr| self.exact(expr, premise);
         let inexact = || {
             Box::new(blocked(
                 RefusalReason::Unsupported,
@@ -559,7 +585,7 @@ impl<'a> Tube<'_, 'a> {
         else {
             return Err(inexact());
         };
-        let whole = self.exact(start).zip(self.exact(end)).ok_or_else(inexact)?;
+        let whole = exact(start).zip(exact(end)).ok_or_else(inexact)?;
         let above = if *lo_closed {
             *lo >= whole.0
         } else {
@@ -581,14 +607,9 @@ impl<'a> Tube<'_, 'a> {
         }
         let mut readings: Vec<Reading<'o>> = Vec::new();
         for (index, piece) in ode.pieces.iter().enumerate() {
-            let (knot, span) = match &piece.on {
-                Some(on) => (
-                    &on.hi,
-                    self.exact(&on.lo)
-                        .zip(self.exact(&on.hi))
-                        .ok_or_else(inexact)?,
-                ),
-                None => (end, whole.clone()),
+            let span = match &piece.on {
+                Some(on) => exact(&on.lo).zip(exact(&on.hi)).ok_or_else(inexact)?,
+                None => whole.clone(),
             };
             if span.1 < *lo {
                 continue;
@@ -607,22 +628,19 @@ impl<'a> Tube<'_, 'a> {
             let Some(bounds) = Ode::bounds(piece, surrogate) else {
                 return Err(inexact());
             };
-            if !self
-                .exact(&bounds.error)
-                .is_some_and(|error| !error.is_negative())
-            {
+            let Some(bound) = exact(&bounds.error).filter(|error| !error.is_negative()) else {
                 return Err(Box::new(blocked(
                     RefusalReason::Unsupported,
                     &format!("the error bound of `{name}` must be a nonnegative exact number"),
                 )));
-            }
+            };
             let last = *hi <= span.1;
             readings.push(Reading {
                 piece: index,
-                end: knot,
                 span,
                 surrogate: &surrogate.value,
                 error: &bounds.error,
+                bound,
             });
             if last {
                 return Ok(readings);

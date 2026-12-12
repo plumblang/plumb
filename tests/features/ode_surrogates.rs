@@ -1179,6 +1179,59 @@ claim repeated: forall x in [2,3], forall x in [0,1], numeric.box.y(1,x) < 1 by 
     refused(&report, "masked", RefusalReason::Unsupported);
 }
 
+#[test]
+fn certified_bounds_are_fixed_in_the_premises_parameter_scope() {
+    let report = report(
+        r#"
+def p = -1
+assumption numeric.shift: NumericalApproximation "A shifted surrogate encloses zero."
+  states forall p in [0,1], ode t in [0,1] { y' = 0 from 0 approx 0.1 }
+    residual <= 1e-6, error <= (if p >= 0 then 0.2 else 1e-6)
+claim proof discharges numeric.shift by ode_residual
+claim wrong: numeric.shift.y(1,0) > 0.05 by ode_enclosure
+claim right: numeric.shift.y(1,0) < 0.31 by ode_enclosure
+
+assumption numeric.box: NumericalApproximation "The certified time and parameter both end at one."
+  states forall p in [0,1], forall q in [0,(if p >= 0 then 1 else 2)],
+    ode t in [0,(if p >= 0 then 1 else 2)] {
+      y' = 0 from 0 approx (if q <= 1 and t <= 1 then 0 else 10)
+    } residual <= 1e-6, error <= 1e-6
+claim box_proof discharges numeric.box by ode_residual
+claim in_box: numeric.box.y(1,0,1) < 1 by ode_enclosure
+claim wrong_box: numeric.box.y(0,0,2) > 9 by ode_enclosure
+claim wrong_end: numeric.box.y(2,0,0) > 9 by ode_enclosure
+
+assumption numeric.knots: NumericalApproximation "The switch is at one."
+  states forall p in [0,1], ode t in [0,2] { y' = 0 from 0 }
+  on [0,(if p >= 0 then 1 else 2)] { y approx (if t <= 1 then 0 else 10) }
+    residual <= 1e-6, error <= 1e-6
+  on [(if p >= 0 then 1 else 2),2] { y approx 0 } residual <= 1e-6, error <= 1e-6
+claim knots_proof discharges numeric.knots by ode_residual
+claim wrong_knot: numeric.knots.y(1.5,0) > 9 by ode_enclosure
+claim across: forall p in [0.5,1.5], numeric.knots.y(p,0) < 1 by ode_enclosure
+"#,
+    );
+    for name in [
+        "proof",
+        "box_proof",
+        "knots_proof",
+        "right",
+        "in_box",
+        "across",
+    ] {
+        expect(&report, name, "conditional_result");
+    }
+    let value = &report.findings["right"].measures;
+    assert_eq!(value["value.lo"], "-1/10");
+    assert_eq!(value["value.hi"], "3/10");
+    for name in ["wrong", "wrong_knot"] {
+        expect(&report, name, "conflict");
+    }
+    for name in ["wrong_box", "wrong_end"] {
+        refused(&report, name, RefusalReason::DomainViolation);
+    }
+}
+
 const READ_PREMISE: &str = r#"
 assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
