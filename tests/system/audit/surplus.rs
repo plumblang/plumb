@@ -613,7 +613,21 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
         summary.predictive_surplus.status,
         SurplusStatus::NoActiveReaders
     );
-    for (conversion, unused) in [("t", false), ("t - t", true)] {
+    for (conversion, predictions, unused) in [
+        ("t", "predict t = x", false),
+        ("t - t", "predict t = x", true),
+        ("t", "predict t = x predict r = x - x", true),
+        (
+            "t",
+            "predict t = x * certified_root(u in range(-1, 1), u)",
+            true,
+        ),
+        (
+            "t",
+            "predict t = x * certified_root(u in range(-1, 1), u - 0.5)",
+            false,
+        ),
+    ] {
         let library = format!(
             r#"
             role r
@@ -627,8 +641,8 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
             scope other {{ baseline reference check right: b accept chi2 <= 1 }}
         "#
         );
-        let candidate = "theory proposal extends reference { x in [0,8] predict t = x }";
-        let summary = audit_mem(&library, candidate).audit_summary.unwrap();
+        let candidate = format!("theory proposal extends reference {{ x in [0,8] {predictions} }}");
+        let summary = audit_mem(&library, &candidate).audit_summary.unwrap();
         assert_eq!(
             summary.unused_parameters.contains(&"x".to_owned()),
             unused,

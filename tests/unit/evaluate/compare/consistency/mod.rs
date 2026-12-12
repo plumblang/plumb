@@ -180,6 +180,8 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
             ("theta / (1 + area)", false, true),
             ("theta + area", false, true),
             ("area - theta", false, true),
+            ("theta * area", true, true),
+            ("area / (2 + theta)", true, true),
             ("theta * root", true, false),
             ("root / (2 + theta)", true, false),
         ] {
@@ -217,6 +219,13 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
             assert_eq!(probe.deferred, deferred, "{body}");
             assert!(probe.confirmed.is_empty(), "{body}");
             assert_eq!(probe.uncertain.contains("theta"), !deferred, "{body}");
+            let activity = read(ReaderGoal::Activity(&wanted));
+            assert!(!activity.deferred, "{body}");
+            assert_eq!(
+                activity.confirmed.contains("theta") || activity.uncertain.contains("theta"),
+                varies,
+                "{body}"
+            );
             let full = read(ReaderGoal::Surplus(&wanted));
             assert_eq!(full.confirmed.contains("theta"), varies, "{body}");
             assert!(full.uncertain.is_empty(), "{body}");
