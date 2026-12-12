@@ -266,6 +266,13 @@ pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String>
     scale_coordinates(units, plumb_syntax::coordinates::parse(units, text, &[])?)
 }
 
+pub(super) fn manifest_coordinates(units: &Units, item: &AxesItem) -> Result<Vec<Coord>, String> {
+    match item.typed_coordinates() {
+        Some(values) => scale_coordinates(units, values.to_vec()),
+        None => parse_coordinate(units, &item.coordinate),
+    }
+}
+
 fn scale_coordinates(
     units: &Units,
     coordinates: Vec<plumb_syntax::coordinates::Value>,
@@ -611,13 +618,13 @@ impl<'a> Kernel<'a> {
 
             expression_names(e, &mut Vec::new(), false, &mut |path, usage| {
                 let n = path.dotted();
-                if p.artifacts.contains_key(&n)
-                    && !(align_axes
-                        && matches!(
-                            usage,
-                            NameUse::InterpolationCoordinate(_) | NameUse::InterpolationColumn(_)
-                        ))
+                if align_axes
+                    && matches!(self.prog.artifacts.get(&n), Some(LoadedArtifact::Table(..)))
+                    && !matches!(usage, NameUse::TableColumn(_))
                 {
+                    return;
+                }
+                if p.artifacts.contains_key(&n) {
                     out.push(n);
                 }
             });
@@ -1629,10 +1636,7 @@ impl<'a> Kernel<'a> {
     // -- forward model --------------------------------------------------------
 
     fn rows_of(&self, obs: &ResolvedObservable) -> Run<Vec<RowCtx>> {
-        let coordinates = |item: &AxesItem| match item.typed_coordinates() {
-            Some(values) => scale_coordinates(&self.p.units, values.to_vec()),
-            None => parse_coordinate(&self.p.units, &item.coordinate),
-        };
+        let coordinates = |item: &AxesItem| manifest_coordinates(&self.p.units, item);
         let Some(axes) = vector_axes(obs) else {
             let role = scalar_role(obs);
             let location = self.prog.scalar_axis(&obs.name);
@@ -1653,6 +1657,7 @@ impl<'a> Kernel<'a> {
                 .map_err(|detail| axis_binding_error(&obs.name, "scalar", detail))?
                 .unwrap_or_default();
             return Ok(vec![RowCtx {
+                axes: None,
                 index: None,
                 id: None,
                 role,
@@ -1669,6 +1674,7 @@ impl<'a> Kernel<'a> {
             .enumerate()
             .map(|(i, item)| {
                 Ok(RowCtx {
+                    axes: Some(axes.clone()),
                     index: Some(i),
                     id: Some(item.id.clone()),
                     role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
@@ -1932,13 +1938,14 @@ impl<'a> Kernel<'a> {
                     for &i in &run.selected {
                         let ev = Ev::root(ctx, Some(&rows[i]), &scale);
                         if propagate {
-                            slopes[i] = transform_slope(&ev, &var.text, body).ok_or_else(|| {
+                            slopes[i] = transform_slope(&ev, &var.text, body)?.ok_or_else(|| {
                                 Halt::Failed(format!(
                                     "`{}` transforms an earlier systematic or noise term non-affinely",
                                     obs.name
                                 ))
                             })?;
-                        } else if !transform_slope(&ev, &var.text, body).is_some_and(|s| s.is_one())
+                        } else if !transform_slope(&ev, &var.text, body)?
+                            .is_some_and(|s| s.is_one())
                         {
                             run.rescaled = true;
                         }
@@ -2335,8 +2342,11 @@ impl<'a> Kernel<'a> {
                     .zip(&upruns)
                     .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pi(*id, ur.scale.pi_pow))),
             );
-            let terms = Ev::root(ctx, Some(row), scale)
-                .eval::<MPoly>(e, &env)
+            let evaluated = Ev::root(ctx, Some(row), scale).eval::<MPoly>(e, &env);
+            if let Err(error @ EvalError::AxisMismatch(_)) = evaluated {
+                return Err(error.into());
+            }
+            let terms = evaluated
                 .ok()
                 .filter(|poly| poly.pi_pow().is_none_or(|p| p == scale.pi_pow))
                 .and_then(|poly| poly.affine_terms(&ids));
@@ -3189,6 +3199,9 @@ impl<'a> Kernel<'a> {
                 .map_err(|e| {
                     let detail = format!("{} `{}`: {e}", owner.kind(), owner.name());
                     match e {
+                        EvalError::AxisMismatch(_) => {
+                            Halt::Blocked(RefusalReason::AxisMismatch, None, detail)
+                        }
                         EvalError::DefGuard(failure) => Halt::DefGuard(failure),
                         EvalError::Unresolved(_) => Halt::Unresolved(detail),
                         EvalError::WorkLimit(_) => Halt::WorkLimit(detail),
@@ -3364,7 +3377,9 @@ impl<'a> Kernel<'a> {
                 }
                 let holds = match ev.truth(cond, &env) {
                     Ok(holds) => holds,
-                    Err(e @ EvalError::DefGuard(_)) => return Err(Halt::from(e)),
+                    Err(e @ (EvalError::AxisMismatch(_) | EvalError::DefGuard(_))) => {
+                        return Err(Halt::from(e));
+                    }
                     // A stacked input has no model prediction of its own to certify the premise against.
                     Err(_) if stacked => None,
                     Err(e) => {

@@ -3,6 +3,7 @@ use crate::claims::CalculusLocals;
 use crate::structured::{self, Failure};
 use crate::table::{LookupMatch, Table, TableError, integer_range, row_index};
 use plumb_syntax::ast::InterpolationCall;
+use std::borrow::Cow;
 use std::rc::Rc;
 
 pub(super) fn eval_calculus<T: Field>(
@@ -317,6 +318,7 @@ pub struct DefGuardFailure {
 #[derive(Clone, Debug)]
 #[doc(hidden)]
 pub enum EvalError {
+    AxisMismatch(String),
     Unbound(String),
     Domain(String),
     Unresolved(String),
@@ -344,7 +346,8 @@ impl From<&str> for EvalError {
 impl std::fmt::Display for EvalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Failed(detail)
+            Self::AxisMismatch(detail)
+            | Self::Failed(detail)
             | Self::WorkLimit(detail)
             | Self::Unsupported(detail)
             | Self::Unbound(detail)
@@ -364,6 +367,7 @@ impl EvalError {
             | Self::Unbound(detail)
             | Self::PartialDomain(detail)
             | Self::UnavailableStatistic(detail) => fallback(detail),
+            Self::AxisMismatch(detail) => Halt::Blocked(RefusalReason::AxisMismatch, None, detail),
             Self::Domain(detail) => Halt::Blocked(RefusalReason::DomainViolation, None, detail),
             Self::Unresolved(detail) => Halt::Unresolved(detail),
             Self::WorkLimit(detail) => Halt::WorkLimit(detail),
@@ -384,7 +388,11 @@ pub(super) fn check_def_guard<T: Field>(
     let (violated, retry, exhausted) = match guard_truth(guard, false, scan, &eval) {
         Ok(Some(true)) => return Ok(()),
         Ok(Some(false)) => (true, false, false),
-        Err(err @ (EvalError::DefGuard(_) | EvalError::UnavailableStatistic(_))) => {
+        Err(
+            err @ (EvalError::AxisMismatch(_)
+            | EvalError::DefGuard(_)
+            | EvalError::UnavailableStatistic(_)),
+        ) => {
             return Err(err);
         }
         Err(EvalError::WorkLimit(_)) => (false, scan, true),
@@ -428,6 +436,7 @@ impl GuardScan {
             | EvalError::Unresolved(_) => 0,
             EvalError::Domain(_) => 0,
             EvalError::UnavailableStatistic(_) => 1,
+            EvalError::AxisMismatch(_) => 5,
             EvalError::DefGuard(failure) if failure.violated => 4,
             EvalError::DefGuard(failure) if failure.retry => 3,
             EvalError::DefGuard(_) => 2,
@@ -582,6 +591,9 @@ pub(super) fn piecewise<T: Field>(
 fn merge_arms<T: Field>(yes: EvalResult<T>, no: EvalResult<T>) -> EvalResult<T> {
     match (yes, no) {
         (Ok(a), Ok(b)) => a.hull(&b).ok_or_else(domain),
+        (Err(e @ EvalError::AxisMismatch(_)), _) | (_, Err(e @ EvalError::AxisMismatch(_))) => {
+            Err(e)
+        }
         (Err(error @ EvalError::Domain(_)), Err(EvalError::Domain(_))) => Err(error),
         (Err(EvalError::Domain(detail)), _) | (_, Err(EvalError::Domain(detail))) => {
             Err(EvalError::Unresolved(detail))
@@ -832,7 +844,7 @@ pub(super) fn table_fold<'a, T: Field>(
                     Some(prev) => prev.add(&term).ok_or_else(domain)?,
                 });
             }
-            Err(error @ EvalError::Domain(_)) => return Err(error),
+            Err(error @ (EvalError::AxisMismatch(_) | EvalError::Domain(_))) => return Err(error),
             Err(error) if ev.cx.guard_scan() => errors.record(error),
             Err(error) => {
                 incomplete.get_or_insert(error);
@@ -2542,6 +2554,7 @@ pub struct Ctx<'a> {
     stable_memo: StableCalls,
     stable_models: RefCell<BTreeMap<String, Tm>>,
     pub(super) row_reads: Cell<u64>,
+    checked_row_sources: RefCell<BTreeSet<(String, String)>>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
     #[doc(hidden)]
     pub step_limit: u64,
@@ -2592,6 +2605,7 @@ impl Ctx<'_> {
             stable_memo: Default::default(),
             stable_models: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
+            checked_row_sources: RefCell::default(),
             uncertain_interpolations: Default::default(),
             step_limit: MAX_EVAL_STEPS,
             steps: Cell::new(0),
@@ -2780,6 +2794,7 @@ impl Ctx<'_> {
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct RowCtx {
+    pub axes: Option<String>,
     pub index: Option<usize>,
     pub id: Option<String>,
     pub role: Option<String>,
@@ -2852,9 +2867,9 @@ pub(super) fn strict_operands<T, U>(
 ) -> EvalResult<(T, U)> {
     match lhs {
         Ok(a) => Ok((a, rhs()?)),
-        Err(error @ EvalError::Domain(_)) => Err(error),
+        Err(error @ (EvalError::AxisMismatch(_) | EvalError::Domain(_))) => Err(error),
         Err(error) => match rhs() {
-            Err(domain @ EvalError::Domain(_)) => Err(domain),
+            Err(domain @ (EvalError::AxisMismatch(_) | EvalError::Domain(_))) => Err(domain),
             _ => Err(error),
         },
     }
@@ -2866,7 +2881,7 @@ pub(super) fn strict_values<T>(values: impl Iterator<Item = EvalResult<T>>) -> E
     for value in values {
         match value {
             Ok(value) => complete.push(value),
-            Err(error @ EvalError::Domain(_)) => return Err(error),
+            Err(error @ (EvalError::AxisMismatch(_) | EvalError::Domain(_))) => return Err(error),
             Err(error) => {
                 incomplete.get_or_insert(error);
             }
@@ -3263,11 +3278,10 @@ impl<'e> Ev<'e> {
             if data.shape.len() != 1 {
                 return Err("a value stage requires a one-dimensional vector".into());
             }
-            self.cx.row_reads.set(self.cx.row_reads.get() + 1);
-            let value = self
-                .row
-                .and_then(|r| r.index)
-                .and_then(|i| data.data.get(i))
+            let (index, _) = self.implicit_row(&path.dotted())?;
+            let value = data
+                .data
+                .get(index)
                 .ok_or_else(|| EvalError::Unbound(NO_ROW.into()))?;
             return lift(
                 Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
@@ -3949,8 +3963,70 @@ impl<'e> Ev<'e> {
         lift(Real::from_interval(iv))
     }
 
-    fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
+    /// Implicit indexing is licensed by the entire ordered axis, even if a mask
+    /// leaves one row. Explicit lookups, indexed cells and folds have their own row.
+    fn implicit_row(&self, name: &str) -> EvalResult<(usize, Cow<'_, [Coord]>)> {
         self.cx.row_reads.set(self.cx.row_reads.get() + 1);
+        let row = self.row.ok_or_else(|| EvalError::Unbound(NO_ROW.into()))?;
+        let index = row.index.ok_or_else(|| EvalError::Unbound(NO_ROW.into()))?;
+        let observed = row
+            .axes
+            .as_deref()
+            .ok_or_else(|| EvalError::Unbound(NO_ROW.into()))?;
+        let program = self.cx.program;
+        let mismatch = || {
+            EvalError::AxisMismatch(format!(
+                "implicit read of `{name}` does not match the ordered physical rows of `{observed}`"
+            ))
+        };
+        let [source] = program
+            .resolved
+            .artifacts
+            .get(name)
+            .ok_or_else(mismatch)?
+            .axes
+            .as_slice()
+        else {
+            return Err(mismatch());
+        };
+        let source = source.dotted();
+        let Some(LoadedArtifact::Axes(axis, digest)) = program.artifacts.get(&source) else {
+            return Err(mismatch());
+        };
+        let key = (observed.to_owned(), name.to_owned());
+        if !self.cx.checked_row_sources.borrow().contains(&key) {
+            let pinned = match program.artifacts.get(name) {
+                Some(LoadedArtifact::Table(table, _)) => {
+                    table.axis_manifest_sha256.as_ref() == Some(digest)
+                        && table
+                            .rows
+                            .iter()
+                            .map(|r| &r.label)
+                            .eq(axis.items.iter().map(|r| &r.id))
+                }
+                Some(LoadedArtifact::Dense(data, ..)) => data.shape == [axis.items.len()],
+                _ => false,
+            };
+            if !pinned || !program.aligned_axes(observed, &source) {
+                return Err(mismatch());
+            }
+            self.cx.checked_row_sources.borrow_mut().insert(key);
+        }
+        // Equivalent coordinates can be printed in different units. An untyped
+        // source column is in its own axis's units, not the consumer's.
+        let coords = if observed == source {
+            Cow::Borrowed(row.coords.as_slice())
+        } else {
+            let item = axis.items.get(index).ok_or_else(mismatch)?;
+            Cow::Owned(
+                super::forward::manifest_coordinates(&program.resolved.units, item)
+                    .map_err(EvalError::AxisMismatch)?,
+            )
+        };
+        Ok((index, coords))
+    }
+
+    fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
         let ExprKind::Name(path) = &base.kind else {
             return Err("only artifact columns can be indexed".into());
         };
@@ -3958,14 +4034,7 @@ impl<'e> Ev<'e> {
         let Some(LoadedArtifact::Table(table, _)) = self.cx.program.artifacts.get(&name) else {
             return Err(EvalError::Unbound(format!("`{name}` {UNBOUND}")));
         };
-        let Some(row) = self.row else {
-            return Err(EvalError::Unbound(format!(
-                "`{name}[\"{column}\"]` {NO_ROW}"
-            )));
-        };
-        let index = row
-            .index
-            .ok_or_else(|| EvalError::Unbound(format!("`{name}[\"{column}\"]` {NO_ROW}")))?;
+        let (index, coords) = self.implicit_row(&name)?;
         if let Some(typed) = self.cx.program.typed_tables.get(&name) {
             let (unit, values) = typed
                 .columns
@@ -3984,8 +4053,7 @@ impl<'e> Ev<'e> {
             .and_then(|r| r.values.get(column))
             .ok_or_else(|| format!("`{name}` has no cell `{column}` in row {index}"))?;
         let q = q_from_str(raw).ok_or_else(|| format!("cell `{raw}` is not a number"))?;
-        let scale = row
-            .coords
+        let scale = coords
             .iter()
             .find(|c| c.source_key() == column)
             .map_or(self.cell_scale, |c| &c.unit_scale);
@@ -3998,15 +4066,19 @@ impl<'e> Ev<'e> {
 }
 
 /// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
-pub(super) fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
+pub(super) fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> EvalResult<Option<Q>> {
     let id = ev.cx.fresh_var();
     let pi_pow = ev.cell_scale.pi_pow;
     let env = Env::from([(var.to_string(), MPoly::var_pi(id, pi_pow))]);
-    let poly = ev.eval::<MPoly>(body, &env).ok()?;
+    let poly = match ev.eval::<MPoly>(body, &env) {
+        Ok(poly) => poly,
+        Err(e @ EvalError::AxisMismatch(_)) => return Err(e),
+        Err(_) => return Ok(None),
+    };
     if poly.pi_pow().is_some_and(|p| p != pi_pow) {
-        return None;
+        return Ok(None);
     }
-    poly.affine_in(id).map(|(_, slope)| slope)
+    Ok(poly.affine_in(id).map(|(_, slope)| slope))
 }
 
 fn array<T: Field>(items: Vec<T>) -> EvalResult<T> {

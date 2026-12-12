@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 mod identity;
+mod implicit;
 
 const DATA: &str = r#"
 role epoch.redshift

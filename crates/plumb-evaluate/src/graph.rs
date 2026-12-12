@@ -1087,6 +1087,7 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
         }) {
             return true;
         }
+        let mut row_access = false;
         plumb_syntax::ast::expression_names(body, &mut locals, false, &mut |path, usage| {
             match resolve(
                 p,
@@ -1097,6 +1098,11 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
                 path,
                 usage,
             ) {
+                Some(Target::Artifact(_))
+                    if matches!(usage, NameUse::TableColumn(_) | NameUse::Value) =>
+                {
+                    row_access = true;
+                }
                 Some(Target::Node(Node::Def(name))) => {
                     let def = &p.defs[&name].def;
                     for expr in def.expressions() {
@@ -1124,6 +1130,9 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
                 _ => {}
             }
         });
+        if row_access {
+            return true;
+        }
     }
     false
 }

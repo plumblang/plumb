@@ -1,7 +1,7 @@
 use super::*;
 use plumb::check::check;
 
-fn axis(store: &mut MemoryStore, path: &str, rows: &[(&str, &str, &str)]) -> String {
+pub(super) fn axis(store: &mut MemoryStore, path: &str, rows: &[(&str, &str, &str)]) -> String {
     let items = rows
         .iter()
         .map(|(id, role, coord)| json!({"id": id, "role": role, "unit":"m", "coordinate":coord}))
@@ -11,11 +11,11 @@ fn axis(store: &mut MemoryStore, path: &str, rows: &[(&str, &str, &str)]) -> Str
     store.insert_hashed(path, serde_json::to_vec(&manifest).unwrap())
 }
 
-fn evaluate(src: &str, store: &MemoryStore) -> Report {
+pub(super) fn evaluate(src: &str, store: &MemoryStore) -> Report {
     check(&[SourceFile::new("entry.plumb", src)], store)
 }
 
-fn score(report: &Report, ids: &[&str], class: &str, chi2: &str) {
+pub(super) fn score(report: &Report, ids: &[&str], class: &str, chi2: &str) {
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     for id in ids {
         let f = &report.findings[*id];
@@ -46,7 +46,7 @@ fit summary: observed ~ linear(design) as q
   by validated_gls
 "#;
 
-fn fit_data(rows: [&str; 2]) -> MemoryStore {
+pub(super) fn fit_data(rows: [&str; 2]) -> MemoryStore {
     let mut store = data(rows);
     store.insert_hashed("design.csv", b"1,0\n0,1\n".to_vec());
     store
@@ -114,7 +114,7 @@ theory model {{ predict demo.length(z, R) = z * 1 m }}
     }
 }
 
-fn axis_refusal(report: &Report, ids: &[&str]) {
+pub(super) fn axis_refusal(report: &Report, ids: &[&str]) {
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     for id in ids {
         let f = &report.findings[*id];
@@ -196,7 +196,7 @@ compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
     );
 }
 
-const THREE: &[&str] = &["point", "bound", "joint"];
+pub(super) const THREE: &[&str] = &["point", "bound", "joint"];
 
 #[test]
 fn cross_covariance_matches_the_roles_and_locations_of_both_axes() {

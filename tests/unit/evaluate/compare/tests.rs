@@ -1057,6 +1057,7 @@ fn independent_rows_share_calls_and_integral_prefixes() {
     );
     let eval = |index, z, omega| {
         let row = RowCtx {
+            axes: None,
             index: Some(index),
             id: None,
             role: Some(format!("row{index}")),

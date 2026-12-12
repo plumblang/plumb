@@ -459,7 +459,7 @@ pub(super) fn scan_accept_guards(
         }))?;
     }
     match errors.finish(Ok(())) {
-        Err(error @ EvalError::DefGuard(_)) => Err(error.into()),
+        Err(error @ (EvalError::AxisMismatch(_) | EvalError::DefGuard(_))) => Err(error.into()),
         _ => Ok(()),
     }
 }
@@ -483,7 +483,7 @@ fn certify_def_domains(
             errors.visit(row.evaluate::<V>(&cx, &globals))?;
         }
         match errors.finish(Ok(())) {
-            Err(error @ EvalError::DefGuard(_)) => Err(error),
+            Err(error @ (EvalError::AxisMismatch(_) | EvalError::DefGuard(_))) => Err(error),
             _ => Ok(()),
         }
     };
@@ -6721,7 +6721,7 @@ fn evaluate<'k>(
     if fixed || structured_predictions || discrete_access {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         if let Err(error) = joint.predict(&rows, &joint.parameters.outer) {
-            if matches!(error, EvalError::DefGuard(_)) {
+            if matches!(error, EvalError::AxisMismatch(_) | EvalError::DefGuard(_)) {
                 return Err(error.into());
             }
             if discrete_access && !fixed {
@@ -6755,7 +6755,9 @@ fn evaluate<'k>(
                             "cannot certify the validity domain of `{}`: {err}",
                             run.name
                         )),
-                        err @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_)) => err.into(),
+                        err @ (EvalError::AxisMismatch(_)
+                        | EvalError::WorkLimit(_)
+                        | EvalError::Unsupported(_)) => err.into(),
                         err => observation_domain_error(run, &err.to_string()),
                     })?;
                     kernel.gate_validity(&ctx, run, Some(&preds))
@@ -6924,7 +6926,9 @@ fn solve_joint(
                     .map(|_| ())
                     .map_err(|err| match err {
                         EvalError::Unresolved(detail) => Halt::Unresolved(detail),
-                        err @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_)) => err.into(),
+                        err @ (EvalError::AxisMismatch(_)
+                        | EvalError::WorkLimit(_)
+                        | EvalError::Unsupported(_)) => err.into(),
                         err => blocked(
                             RefusalReason::DomainViolation,
                             format!("the model is undefined on its parameter box: {err}"),
