@@ -876,7 +876,7 @@ pub(super) fn check_program(
     let parsed = match plumb_check::ParsedProgram::read(
         std::slice::from_ref(source),
         modules,
-        audit.is_some(),
+        audit.map(|a| a.scope),
         cache,
     ) {
         Ok(p) => p,

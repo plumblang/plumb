@@ -1,7 +1,9 @@
 mod coordinates;
 mod fits;
 pub use fits::bind_fit_coordinates;
+mod holes;
 mod provenance;
+pub use holes::hole_diagnostics;
 mod releases;
 mod typed_tables;
 use crate::ast::{
@@ -1034,9 +1036,11 @@ fn is_numeric_cell(expr: &Expr) -> bool {
             value: over, body, ..
         }
         | ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Name(_) | ExprKind::Error => {
-            true
-        }
+        ExprKind::Number(_)
+        | ExprKind::Quantity { .. }
+        | ExprKind::Name(_)
+        | ExprKind::Hole(_)
+        | ExprKind::Error => true,
     }
 }
 
@@ -2269,6 +2273,7 @@ pub fn check_fit_offset(
 }
 
 struct Typer<'p, 'm> {
+    holes: Option<Box<holes::Index<'p>>>,
     subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     require_scalar: bool,
     role_arms: Option<&'m RoleArms<'p>>,
@@ -2321,6 +2326,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         memo: &'m mut DefDimensions,
     ) -> Self {
         Self {
+            holes: None,
             subscript_lengths: BTreeMap::new(),
             require_scalar: false,
             role_arms: None,
@@ -2504,6 +2510,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn expect_dim(&mut self, expr: &Expr, want: &Dim, scope: &mut Scope<'p>, what: &str) {
         let before = self.diags.len();
         let got = self.infer(expr, scope);
+        if let Some(holes) = &mut self.holes {
+            holes.expect_dim(expr, want);
+        }
         if self.diags.len() == before && !got.compatible(want) && !self.ode_zero(expr) {
             self.dim_error(
                 expr.span,
@@ -3128,6 +3137,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                     self.infer(&arg.value, scope);
                 }
             }
+            if let (Some(holes), Some(param)) = (&mut self.holes, param) {
+                holes.declared(&arg.value, &param.ty);
+            }
         }
         let missing: Vec<&str> = params
             .iter()
@@ -3652,6 +3664,14 @@ impl<'p, 'm> Typer<'p, 'm> {
             (None, None) => return Dim::dimensionless(),
             (lo, hi) => (lo.unwrap_or(Dim::Any), hi.unwrap_or(Dim::Any)),
         };
+        if let Some(holes) = &mut self.holes {
+            if !is_known_dimensionless(&hi_dim) {
+                holes.expect_dim(lo, &hi_dim);
+            }
+            if !is_known_dimensionless(&lo_dim) {
+                holes.expect_dim(hi, &lo_dim);
+            }
+        }
         if lo_dim.is_array() || hi_dim.is_array() {
             self.expression_error(
                 span,
@@ -3695,7 +3715,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         let dim = match &expr.kind {
             ExprKind::Number(_) => Dim::dimensionless(),
             ExprKind::Quantity { unit, .. } => unit_dim(&self.p.units, unit),
-            ExprKind::Str(_) | ExprKind::Error => Dim::Any,
+            ExprKind::Str(_) | ExprKind::Hole(_) | ExprKind::Error => Dim::Any,
             ExprKind::Name(path) => self.lookup_value(path, scope),
             ExprKind::Unary { op, operand } => {
                 let dim = self.infer(operand, scope);
@@ -3805,6 +3825,9 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
+        if let Some(holes) = &mut self.holes {
+            holes.inferred(expr, scope, &dim);
+        }
         if matches!(dim, Dim::Any)
             && (self.known_dimensions || (self.require_scalar && self.diags.is_empty()))
         {
@@ -4154,11 +4177,18 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
-        self.infer(body, scope)
-            .div_dim(&self.lookup_value(var, scope))
+        let body = self.infer(body, scope);
+        let coordinate = self.lookup_value(var, scope);
+        if let Some(holes) = &mut self.holes {
+            holes.derivative(var, &coordinate);
+        }
+        body.div_dim(&coordinate)
     }
     fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
         let dim = self.infer(value, scope);
+        if let Some(holes) = &mut self.holes {
+            holes.let_binding(name, value, body);
+        }
         let bind = if self.ode_zero(value) {
             Bind::BareZero
         } else if let Some(key) = self.coordinate_identity(value, scope) {
@@ -4358,6 +4388,9 @@ impl<'p, 'm> Typer<'p, 'm> {
             Prop::Ode(ode) => self.ode(ode, scope),
             Prop::Holds(expr) => {
                 self.infer(expr, scope);
+                if let Some(holes) = &mut self.holes {
+                    holes.predicate(expr);
+                }
             }
         }
     }
@@ -4719,6 +4752,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                 unreachable!();
             };
             // An uninstantiated body can read unknown members from its eventual host.
+            let authoring = self.holes.is_some();
+            let units = &self.p.units;
             let template_scope = |expr| {
                 let mut scope = Scope {
                     mixin_template: true,
@@ -4729,6 +4764,13 @@ impl<'p, 'm> Typer<'p, 'm> {
                         scope.push(&name.text, Bind::Val(Dim::Any));
                     }
                 });
+                if authoring {
+                    for member in members {
+                        if let Member::Param(param) = &member.node {
+                            scope.push(&param.name.text, type_bind(units, &param.ty));
+                        }
+                    }
+                }
                 scope
             };
             for member in members {

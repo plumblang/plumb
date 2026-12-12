@@ -1,14 +1,13 @@
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, outline};
-use plumb_check::elaborate;
+use plumb_check::{elaborate, resolve_for_authoring};
 use plumb_domain::ArtifactStore;
 use plumb_evaluate::graph::check_cycles;
 use plumb_syntax::ast::{ItemKind, Module};
-use plumb_syntax::diag::{Diagnostic, Severity};
+use plumb_syntax::diag::{Diagnostic, HoleInfo, Severity};
 use plumb_syntax::ir::ResolvedProgram;
 use plumb_syntax::lexer::{Lexed, lex};
 use plumb_syntax::parser::{Parse, format, parse};
-use plumb_syntax::resolve::resolve_program;
 use plumb_syntax::span::{SourceFile, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,10 +146,29 @@ pub(super) struct EditorDiagnostic {
     code: String,
     source: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<HoleData>,
+}
+
+#[derive(Serialize)]
+struct HoleData {
+    hole: Box<HoleInfo>,
+    #[serde(skip)]
+    span: Span,
 }
 
 impl EditorDiagnostic {
-    pub fn new(doc: &Document, diagnostic: &Diagnostic, span: Span, message: String) -> Self {
+    pub fn new(doc: &Document, diagnostic: &Diagnostic, span: Span, mut message: String) -> Self {
+        let data = diagnostic.hole.as_ref().map(|hole| {
+            for help in &diagnostic.help {
+                message.push('\n');
+                message.push_str(help);
+            }
+            HoleData {
+                hole: hole.clone(),
+                span: diagnostic.primary.span,
+            }
+        });
         Self {
             range: doc.range(span),
             severity: match diagnostic.severity {
@@ -160,7 +178,14 @@ impl EditorDiagnostic {
             code: diagnostic.code.as_str(),
             source: "plumb",
             message,
+            data,
         }
+    }
+
+    pub fn hole_hover(&self, doc: &Document, offset: u32) -> Option<(Range, String)> {
+        let span = self.data.as_ref()?.span;
+        (span.file == doc.source.id && contains(span, offset))
+            .then(|| (self.range, self.message.replace('\n', "\n\n")))
     }
 }
 
@@ -179,10 +204,18 @@ pub(super) fn analyze(
         })
         .collect();
     let clean = entry.clean() && imports.values().all(|doc| doc.clean());
-    let (mut resolved, resolve_diags) =
-        resolve_program(std::slice::from_ref(entry.module()), &library, entry_names);
+    let (mut resolved, resolve_diags) = resolve_for_authoring(
+        std::slice::from_ref(entry.module()),
+        &library,
+        entry_names,
+        None,
+    );
+    diagnostics.extend(
+        resolve_diags
+            .into_iter()
+            .filter(|d| clean || d.hole.is_some()),
+    );
     if clean {
-        diagnostics.extend(resolve_diags);
         if !has_errors(&diagnostics) {
             diagnostics.extend(check_cycles(&resolved));
         }

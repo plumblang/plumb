@@ -35,7 +35,7 @@ use plumb_evaluate::compare_receipts;
 use plumb_report::render_markdown;
 use plumb_stdlib::{EMBEDDED_STD, EMBEDDED_STD_LOCK};
 use plumb_syntax::ast::ItemKind;
-use plumb_syntax::diag::{Diagnostic, Severity, render as render_diag};
+use plumb_syntax::diag::{Diagnostic, HoleInfo, Severity, render as render_diag};
 use plumb_syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,6 +58,8 @@ pub struct StructuredDiagnostic {
     pub line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<Box<HoleInfo>>,
     pub rendered: String,
 }
 
@@ -90,6 +92,7 @@ pub fn structure_diagnostics(
                 file: source.map(|f| f.name.clone()),
                 line: loc.map(|(line, _)| line),
                 column: loc.map(|(_, col)| col),
+                hole: d.hole.clone(),
                 rendered: render_diag(d, sources),
             }
         })
@@ -114,6 +117,16 @@ pub fn write_diagnostics_atomic(
     tmp.as_file().sync_all()?;
     tmp.persist(out_dir.join("diagnostics.json"))
         .map_err(|e| e.error)?;
+    // A forced replacement must not leave the previous successful attempt
+    // looking like evidence for the draft that just failed.
+    let receipt = out_dir.join("receipt.json");
+    if force && report.diagnostics.iter().any(|d| d.hole.is_some()) && receipt.is_file() {
+        fs::remove_file(receipt)?;
+        let report = out_dir.join("report.md");
+        if report.is_file() {
+            fs::remove_file(report)?;
+        }
+    }
     Ok(())
 }
 
@@ -208,6 +221,7 @@ impl RunnerError {
                         file: None,
                         line: None,
                         column: None,
+                        hole: None,
                         rendered: message,
                     }],
                 }
@@ -372,7 +386,7 @@ fn check_in(
     let report = match plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        false,
+        None,
         &mut loaded.parses,
     ) {
         Ok(parsed) => match parsed.prepare(&loaded.store, None) {
@@ -703,28 +717,20 @@ fn audit_in(
     }
 
     crate::loader::warm_std_parses(&loaded.modules);
-    let parsed = match plumb_check::ParsedProgram::read(
+    let parsed = plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        true,
+        Some(scope),
         &mut loaded.parses,
-    ) {
-        Ok(p) => p,
-        Err(d) => {
-            return finish(loaded, plumb_check::empty_report(d), Vec::new());
-        }
-    };
+    )
+    .map_err(|d| preparation_error(target, &loaded, None, d))?;
     let preparation = if request.inputs.entry_checks {
         parsed.prepare_entry_check(&loaded.store, &audit)
     } else {
         parsed.prepare(&loaded.store, Some(&audit))
     };
-    let mut prepared = match preparation {
-        Ok(p) => p,
-        Err(d) => {
-            return finish(loaded, plumb_check::empty_report(d), Vec::new());
-        }
-    };
+    let mut prepared =
+        preparation.map_err(|d| preparation_error(target, &loaded, Some(&audit), d))?;
     let record = request.record(&prepared)?;
     let lean_claims = has_lean_claims(&prepared);
     if !lean_claims
@@ -893,6 +899,27 @@ fn load_parent(path: Option<&Path>) -> Result<Option<ParentReceipt>, RunnerError
         })
     })
     .transpose()
+}
+
+fn preparation_error(
+    target: &Path,
+    loaded: &LoadedProgram,
+    audit: Option<&plumb_check::audit::Audit<'_>>,
+    diagnostics: Vec<Diagnostic>,
+) -> RunnerError {
+    let mut sources = vec![loaded.entry_file.clone()];
+    sources.extend(loaded.modules.values().cloned());
+    if let Some(audit) = audit {
+        sources.extend(audit.input_sources());
+    }
+    RunnerError::Diagnostics {
+        path: target.display().to_string(),
+        rendered: diagnostics
+            .iter()
+            .map(|d| render_diag(d, &sources))
+            .collect(),
+        diagnostics: structure_diagnostics(&diagnostics, &sources),
+    }
 }
 
 fn finish_run(
@@ -1787,27 +1814,14 @@ pub fn run_parity_with_options(
     );
     let inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
 
-    let diagnostics_error = |diagnostics: Vec<plumb_syntax::diag::Diagnostic>| {
-        let mut all_sources = vec![loaded.entry_file.clone()];
-        all_sources.extend(loaded.modules.values().cloned());
-        let mut rendered = String::new();
-        for d in &diagnostics {
-            rendered.push_str(&render_diag(d, &all_sources));
-        }
-        RunnerError::Diagnostics {
-            path: target.display().to_string(),
-            rendered,
-            diagnostics: structure_diagnostics(&diagnostics, &all_sources),
-        }
-    };
     crate::loader::warm_std_parses(&loaded.modules);
     let parsed = plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        true,
+        Some(scope),
         &mut loaded.parses,
     )
-    .map_err(diagnostics_error)?;
+    .map_err(|d| preparation_error(target, &loaded, None, d))?;
     let mut points = Vec::with_capacity(point_list.len());
     let mut session = plumb_check::ParitySession::new(theory, scope);
     for (index, parameters) in point_list.into_iter().enumerate() {
@@ -1820,7 +1834,7 @@ pub fn run_parity_with_options(
         };
         let point = session
             .prepare_point(&parsed, &loaded.store, &parameters)
-            .map_err(diagnostics_error)?;
+            .map_err(|d| preparation_error(target, &loaded, Some(&audit), d))?;
         let report = lean::check_prepared(
             point,
             &loaded.store,

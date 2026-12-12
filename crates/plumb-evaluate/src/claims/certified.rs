@@ -301,6 +301,7 @@ impl<'a> Tube<'_, 'a> {
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
             | ExprKind::Name(_)
+            | ExprKind::Hole(_)
             | ExprKind::Error => Ok(()),
         }
     }

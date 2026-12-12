@@ -3872,6 +3872,7 @@ impl<'a> Resolver<'a> {
             ExprKind::Number(_)
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
+            | ExprKind::Hole(_)
             | ExprKind::Error => {}
         }
         if let Some(reads) = &mut self.reads {
@@ -4339,6 +4340,7 @@ impl Paths<'_> {
             ExprKind::Number(_)
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
+            | ExprKind::Hole(_)
             | ExprKind::Error => {}
         }
     }

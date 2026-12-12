@@ -176,8 +176,8 @@ fn derived_units_are_scoped_to_the_selected_core_including_cached_parses() {
     let extended = library(LENGTH);
     let standard = library("");
     for _ in 0..2 {
-        assert!(ParsedProgram::read(&files, &extended, false, &mut cache).is_ok());
-        let err = ParsedProgram::read(&files, &standard, false, &mut cache)
+        assert!(ParsedProgram::read(&files, &extended, None, &mut cache).is_ok());
+        let err = ParsedProgram::read(&files, &standard, None, &mut cache)
             .err()
             .unwrap();
         assert_eq!(err[0].code, Code::UnknownUnit);

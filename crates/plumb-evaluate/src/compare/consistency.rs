@@ -853,7 +853,11 @@ fn has_dimensional_literal(units: &Units, e: &Expr) -> bool {
                 stack.extend([&**table, &**predicate, &**body]);
             }
 
-            ExprKind::Number(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Error => {}
+            ExprKind::Number(_)
+            | ExprKind::Str(_)
+            | ExprKind::Name(_)
+            | ExprKind::Hole(_)
+            | ExprKind::Error => {}
         }
     }
     false

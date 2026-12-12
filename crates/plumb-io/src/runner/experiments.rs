@@ -39,11 +39,11 @@ impl ExperimentPlan {
             for (key, value) in repeated_fixed {
                 let fixed = &self.fixed[key];
                 let (expr, diagnostics) =
-                    symbols.parse_expr(&SourceFile::new(format!("witness.{key}"), value));
+                    symbols.parse_complete_expr(&SourceFile::new(format!("witness.{key}"), value));
                 let agrees = diagnostics.is_empty()
                     && (expr_text(&expr, 0) == *fixed || {
-                        let (restriction, errors) =
-                            symbols.parse_expr(&SourceFile::new(format!("fix.{key}"), fixed));
+                        let (restriction, errors) = symbols
+                            .parse_complete_expr(&SourceFile::new(format!("fix.{key}"), fixed));
                         errors.is_empty()
                             && plumb_evaluate::consistency::same_parameter_value(
                                 &prepared.program,

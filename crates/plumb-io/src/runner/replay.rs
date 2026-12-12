@@ -218,7 +218,7 @@ pub fn run_replay(path: &Path, options: ReplayOptions<'_>) -> Result<ReplayResul
     let parsed = plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        audit.is_some(),
+        audit.as_ref().map(|audit| audit.scope),
         &mut loaded.parses,
     );
     let report = match parsed.and_then(|p| match (&request, &audit) {

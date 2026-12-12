@@ -8,6 +8,7 @@ mod conflict_core_minimality;
 mod def_guards;
 mod derivation_towers;
 mod experiments;
+mod expression_holes;
 mod fidelity_budgets;
 mod gaussian_precision;
 mod lineage;

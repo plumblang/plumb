@@ -81,6 +81,24 @@ Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s
 - **Folds & integrals:** `sum(r in tbl, ...)` and `prod(r in tbl, ...)` iterate over rows. Use `sum(i in range(lo, hi), ...)` or `prod(i in range(lo, hi), ...)` for integer coordinates. `integral(u in range(lo, hi), ...)` integrates over a continuous interval.
 - **Bracketed roots:** `certified_root(x in range(lo, hi), residual)` encloses the unique zero of a scalar residual and returns a quantity in the units of the bracket.
 
+### Drafting an expression with `?`
+
+Write `?` in place of an expression you still need to supply. For example, in
+`def travel(t : s, speed : m/s) : m = ? * t`, Plumb reports `P0304` at the
+question mark and suggests `speed` because the missing factor needs units of
+velocity. Replace `?` with `speed` and run `plumb check draft.plumb` again.
+
+`plumb --json check draft.plumb` and the `result` of a `plumb serve` check
+include `diagnostics[].hole`. The language server shows the same information
+on hover and in `data.hole`. Look for `expected_type`, `expected_unit`, the
+enclosing `signature`, the target physical `role`, visible `locals` and
+type-matching `candidates`. A target role describes the whole prediction.
+An inner factor may need different units. Unknown fields are `null`, as
+when neither factor of `? * ?` has a known dimension.
+
+Check the physical meaning yourself before using a candidate. Every hole
+blocks checking and scoring, even in an unused definition or imported module.
+
 ## Declarations
 
 ### `convention` — Exact Adopted Constants

@@ -995,3 +995,49 @@ fn artifact_memo_evicts_under_its_byte_budget_without_changing_reports() {
 }
 
 mod inspect;
+#[test]
+fn expression_holes_in_an_unused_import_cannot_hit_a_warm_result() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("ws");
+    fs::create_dir_all(&root).unwrap();
+    let cache = dir.path().join("cache");
+    let helper = root.join("helper.plumb");
+    let complete = "def used = 1\ndef abandoned(t : s, v : m/s) : m = v * t\n";
+    fs::write(&helper, complete).unwrap();
+    let target = "main.plumb";
+    fs::write(
+        root.join(target),
+        "import helper (used)\nclaim proof: used == 1 by exact_rational\n",
+    )
+    .unwrap();
+    lock_dir(&root).unwrap();
+    let mut session = Session::start(&root, &cache);
+    let check = |session: &mut Session, id| session.call(id, "check", json!({"target": target}));
+    let cold = check(&mut session, 1);
+    assert_eq!(cold["exit_code"], 0, "{cold}");
+    assert_eq!(check(&mut session, 2)["result"], cold["result"]);
+    let stamp = fs::metadata(&helper).unwrap().modified().unwrap();
+    fs::write(&helper, complete.replace("v *", "? *")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&helper)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    lock_dir(&root).unwrap();
+    let fresh = cli(&root, &cache, &["check", "--no-cache", target]);
+    assert_eq!(fresh["diagnostics"][0]["code"], "P0304", "{fresh}");
+    assert!(Path::new(fresh["diagnostics"][0]["file"].as_str().unwrap()).ends_with("helper.plumb"));
+    assert_eq!(fresh["diagnostics"][0]["hole"]["expected_unit"], "m/s");
+    assert_eq!(cli(&root, &cache, &["check", target]), fresh);
+    for id in [3, 4] {
+        let response = check(&mut session, id);
+        assert_eq!(response["exit_code"], 2, "{response}");
+        assert_eq!(response["result"], fresh);
+        assert!(response.get("modules").is_none());
+    }
+    fs::write(&helper, complete).unwrap();
+    lock_dir(&root).unwrap();
+    assert_eq!(check(&mut session, 5)["result"], cold["result"]);
+    session.finish();
+}

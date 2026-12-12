@@ -57,7 +57,7 @@ scope other { check probe }
     let parsed = ParsedProgram::read(
         &[SourceFile::new("candidate.plumb", ALIAS)],
         &library(source),
-        true,
+        Some("frozen"),
         &mut ParseCache::default(),
     )
     .unwrap();

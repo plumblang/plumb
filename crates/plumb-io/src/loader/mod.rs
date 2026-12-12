@@ -1311,7 +1311,7 @@ pub(crate) fn lockfile_for(
     Ok(lock)
 }
 
-fn load_existing_lockfile(
+pub(crate) fn load_existing_lockfile(
     root_canon: &Path,
     lock_file_name: &str,
 ) -> Result<Option<(Lockfile, String)>, LoaderError> {

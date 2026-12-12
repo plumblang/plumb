@@ -156,7 +156,11 @@ impl UnitSymbols {
     }
 
     pub fn parse_expr(&self, file: &SourceFile) -> (Expr, Vec<Diagnostic>) {
-        expression(Parser::new(file, self))
+        expression(Parser::new(file, self), false)
+    }
+
+    pub fn parse_complete_expr(&self, file: &SourceFile) -> (Expr, Vec<Diagnostic>) {
+        expression(Parser::new(file, self), true)
     }
 }
 
@@ -237,6 +241,7 @@ fn parse_module(mut parser: Parser<'_>) -> Parse {
             items,
             comments: parser.lexed.comments,
             unit_uses: parser.unit_uses.unwrap_or_default().into_values().collect(),
+            holes: parser.holes,
         },
         diagnostics,
     }
@@ -246,7 +251,7 @@ pub fn parse_expr(file: &SourceFile) -> (Expr, Vec<Diagnostic>) {
     UnitSymbols::default().parse_expr(file)
 }
 
-fn expression(mut parser: Parser<'_>) -> (Expr, Vec<Diagnostic>) {
+fn expression(mut parser: Parser<'_>, complete: bool) -> (Expr, Vec<Diagnostic>) {
     let expr = parser.expr().and_then(|expr| {
         parser.expect(TokenKind::Eof, "the end of the expression")?;
         Ok(expr)
@@ -262,6 +267,13 @@ fn expression(mut parser: Parser<'_>) -> (Expr, Vec<Diagnostic>) {
             }
         }
     };
+    if complete {
+        for &span in &parser.holes {
+            parser
+                .errors
+                .push(Diagnostic::hole(span, Default::default()));
+        }
+    }
     (expr, parser.finish_diagnostics())
 }
 
@@ -273,6 +285,7 @@ struct Parser<'a> {
     unit_uses: Option<BTreeMap<&'a str, Ident>>,
     lexed: Lexed,
     errors: Vec<Diagnostic>,
+    holes: Vec<Span>,
     cursor: usize,
     nesting: usize,
     reading_sigma: bool,
@@ -286,6 +299,7 @@ impl<'a> Parser<'a> {
             unit_uses: None,
             lexed: lex(file),
             errors: Vec::new(),
+            holes: Vec::new(),
             cursor: 0,
             nesting: 0,
             reading_sigma: false,
@@ -3028,6 +3042,11 @@ impl<'a> Parser<'a> {
 
     fn atom(&mut self) -> Parsed<ExprTree> {
         match self.current().kind {
+            TokenKind::Hole => {
+                let span = self.advance();
+                self.holes.push(span);
+                Ok(ExprTree::leaf(ExprKind::Hole(span), span))
+            }
             TokenKind::Number => self.number(),
             TokenKind::LBracket => {
                 let open = self.advance();

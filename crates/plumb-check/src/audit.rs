@@ -1217,6 +1217,7 @@ pub(super) fn resolve_referee(
         items: vec![],
         comments: vec![],
         unit_uses: vec![],
+        holes: vec![],
     };
     plumb_syntax::resolve::resolve_with_witness(
         &[referee],
@@ -1243,6 +1244,18 @@ fn reachable(
         }
     }
     names
+}
+
+pub(super) fn scope_owners(library: &BTreeMap<String, Module>, scope: &str) -> Vec<String> {
+    library
+        .iter()
+        .filter(|(_, module)| {
+            module.items.iter().any(
+                |it| matches!(&it.kind, ItemKind::Scope { name, .. } if name.dotted() == scope),
+            )
+        })
+        .map(|(owner, _)| owner.clone())
+        .collect()
 }
 
 impl Audit<'_> {
@@ -1368,15 +1381,7 @@ impl Audit<'_> {
     ) -> Vec<Diagnostic> {
         let span = Span::new(FileId(0), 0, 0);
         let mut diags = Vec::new();
-        let refs: Vec<_> = library
-            .iter()
-            .filter_map(|(owner, module)| {
-                let has_scope = module.items.iter().any(|it| {
-                matches!(&it.kind, ItemKind::Scope { name, .. } if name.dotted() == self.scope)
-            });
-                has_scope.then(|| owner.clone())
-            })
-            .collect();
+        let refs = scope_owners(library, self.scope);
         let mut trusted = reachable(refs.iter().cloned(), library);
         for missing in trusted.iter().filter(|name| !library.contains_key(*name)) {
             diags.push(diagnostic(
@@ -1515,8 +1520,7 @@ impl Audit<'_> {
         };
         entry.imports.push(import);
         let symbols = UnitSymbols::from_units(&referee.units);
-        let mut diags = self.parse_witness(&symbols, witness);
-        diags.extend(self.parse_fixed(&symbols, fixed, witness.len()));
+        let mut diags = self.parse_inputs(&symbols, witness, fixed);
         for name in fixed.keys() {
             if witness.contains_key(name) {
                 diags.push(Diagnostic::syntax_error(
@@ -1530,41 +1534,41 @@ impl Audit<'_> {
         diags
     }
 
-    pub(super) fn parse_witness(
+    fn inputs(&self) -> impl Iterator<Item = (bool, &str, SourceFile)> {
+        let entries = self
+            .witness
+            .into_iter()
+            .flatten()
+            .map(|pair| (false, pair))
+            .chain(self.fixed.into_iter().flatten().map(|pair| (true, pair)));
+        entries.enumerate().map(|(index, (fixed, (name, text)))| {
+            let prefix = if fixed { "fix" } else { "witness" };
+            let file = SourceFile::with_id(
+                FileId(u32::MAX - index as u32),
+                format!("{prefix}.{name}"),
+                text,
+            );
+            (fixed, name.as_str(), file)
+        })
+    }
+
+    /// The expression strings inside the witness and fixed-value maps are separate sources.
+    pub fn input_sources(&self) -> impl Iterator<Item = SourceFile> {
+        self.inputs().map(|(_, _, file)| file)
+    }
+
+    pub(super) fn parse_inputs(
         &self,
         symbols: &UnitSymbols,
         witness: &mut BTreeMap<String, Expr>,
-    ) -> Vec<Diagnostic> {
-        let mut diags = Vec::new();
-        for (index, (name, text)) in self.witness.into_iter().flatten().enumerate() {
-            let file = SourceFile::with_id(
-                FileId(u32::MAX - index as u32),
-                format!("witness.{name}"),
-                text,
-            );
-            let (body, errors) = symbols.parse_expr(&file);
-            diags.extend(errors);
-            witness.insert(name.clone(), body);
-        }
-        diags
-    }
-
-    fn parse_fixed(
-        &self,
-        symbols: &UnitSymbols,
         fixed: &mut BTreeMap<String, Expr>,
-        offset: usize,
     ) -> Vec<Diagnostic> {
         let mut diags = Vec::new();
-        for (index, (name, text)) in self.fixed.into_iter().flatten().enumerate() {
-            let file = SourceFile::with_id(
-                FileId(u32::MAX - (offset + index) as u32),
-                format!("fix.{name}"),
-                text,
-            );
-            let (body, errors) = symbols.parse_expr(&file);
+        for (is_fixed, name, file) in self.inputs() {
+            let (body, errors) = symbols.parse_complete_expr(&file);
             diags.extend(errors);
-            fixed.insert(name.clone(), body);
+            let values = if is_fixed { &mut *fixed } else { &mut *witness };
+            values.insert(name.to_owned(), body);
         }
         diags
     }

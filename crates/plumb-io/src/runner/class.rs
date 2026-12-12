@@ -696,7 +696,7 @@ pub(super) fn audit(
     let mut parsed = match ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        true,
+        Some(scope),
         &mut loaded.parses,
     ) {
         Ok(p) => p,

@@ -133,7 +133,7 @@ pub fn scope_requirements(
     let prepared = plumb_check::ParsedProgram::read(
         std::slice::from_ref(&import),
         &loaded.modules,
-        true,
+        Some(scope),
         &mut loaded.parses,
     )
     .and_then(|parsed| parsed.prepare(&loaded.store, None))

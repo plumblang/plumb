@@ -117,7 +117,7 @@ fn representative_upstream_results_round_trip_through_strict_json() {
         let parsed = plumb::check::ParsedProgram::read(
             std::slice::from_ref(&loaded.entry_file),
             &loaded.modules,
-            false,
+            None,
             &mut loaded.parses,
         )
         .unwrap_or_else(|_| panic!("{rel} must parse"));

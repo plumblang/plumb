@@ -228,6 +228,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a prediction or rule arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
 | `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via an inline prediction. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an observable or fit axis manifest omits `role`, an arm is labelled with a role that is not a target, or a target has no arm. |
 | `P0303` | `InvalidArgument` | Pass a value the function accepts, such as a whole-number `chebyshev` degree from 0 to 64. |
+| `P0304` | `UnfilledHole` | Replace each `?` with an expression. Check the expected units and the physical meaning of any suggested local. |
 | `P0312` | `BoundedInCovariance` | Give bounded shifts their own `bounded` or `shared` stage and use `bounded_gaussian` or `consistency_graph`. |
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |

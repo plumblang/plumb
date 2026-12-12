@@ -557,7 +557,7 @@ fn slow_examples_compile_without_evaluating() {
         let parsed = plumb::check::ParsedProgram::read(
             std::slice::from_ref(&loaded.entry_file),
             &loaded.modules,
-            false,
+            None,
             &mut loaded.parses,
         )
         .unwrap_or_else(|d| panic!("{}: {d:?}", path.display()));

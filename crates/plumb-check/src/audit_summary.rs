@@ -335,6 +335,7 @@ impl<'a> LiteralPricer<'a> {
                 self.count(base, owner, locals) + self.count(index, owner, locals)
             }
             Number(_) | Quantity { .. } => 1,
+            Hole(_) => unreachable!("an unfinished program has no audit price"),
             Name(_) | Str(_) | Error => 0,
         }
     }

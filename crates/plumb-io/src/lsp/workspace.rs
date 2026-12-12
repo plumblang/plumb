@@ -2,8 +2,8 @@ use super::analysis::{Document, EditorDiagnostic, analyze, contains};
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
 use crate::loader::{
-    load_embedded_std_artifacts_for, locked_file, module_path_to_rel_file,
-    pin_embedded_std_artifacts,
+    STD_LOCK, WORKSPACE_LOCK, declares_scope, load_embedded_std_artifacts_for,
+    load_existing_lockfile, locked_file, module_path_to_rel_file, pin_embedded_std_artifacts,
 };
 use crate::runner::doc::Dimension;
 use plumb_check::{MemoryStore, ParseCache};
@@ -233,6 +233,27 @@ impl Workspace {
                 .iter()
                 .map(|import| (import.path.dotted(), Some(import.path.span))),
         );
+        if let Some(target) = plumb_check::authoring_scope(std::slice::from_ref(entry.module())) {
+            let scope = target.dotted();
+            let mut owners = if let Some(dir) = &std_root {
+                self.scope_owners(dir, STD_LOCK, &scope, path)
+            } else {
+                self.embedded
+                    .docs
+                    .iter()
+                    .filter(|(_, doc)| declares_scope(doc.module(), &scope))
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            };
+            if owners.is_empty()
+                && let Some(root) = &root
+            {
+                owners = self.scope_owners(root, WORKSPACE_LOCK, &scope, path);
+            }
+            for name in owners {
+                pending.entry(name).or_insert(Some(target.span));
+            }
+        }
         let mut visited = BTreeSet::new();
         let mut dependencies = BTreeMap::new();
         while let Some((name, imported_at)) = pending.pop_first() {
@@ -298,7 +319,9 @@ impl Workspace {
             disk: MemoryStore::default(),
             embedded: std_root.is_none().then_some(&self.embedded.artifacts),
         };
-        if std_root.is_none() {
+        let incomplete = !entry.module().holes.is_empty()
+            || docs.values().any(|doc| !doc.module().holes.is_empty());
+        if !incomplete && std_root.is_none() {
             let embedded_modules: BTreeSet<String> = dependencies
                 .iter()
                 .filter(|(_, dep)| matches!(dep.location, FileLocation::Embedded))
@@ -308,13 +331,15 @@ impl Workspace {
                 let _ = load_embedded_std_artifacts_for(&mut store.disk, &embedded_modules);
             }
         }
-        self.load_artifacts(
-            root.as_deref(),
-            std_root.as_deref(),
-            entry,
-            docs.values().map(Arc::as_ref),
-            &mut store.disk,
-        );
+        if !incomplete {
+            self.load_artifacts(
+                root.as_deref(),
+                std_root.as_deref(),
+                entry,
+                docs.values().map(Arc::as_ref),
+                &mut store.disk,
+            );
+        }
         let (resolved, diagnostics) = analyze(entry, &names, &docs, &store);
         let diagnostics = diagnostics
             .iter()
@@ -380,6 +405,47 @@ impl Workspace {
                 .flat_map(|root| root.ancestors())
                 .find_map(local_std),
         }
+    }
+
+    fn scope_owners(
+        &self,
+        root: &Path,
+        lock: &str,
+        scope: &str,
+        entry: Option<&Path>,
+    ) -> Vec<String> {
+        let Ok(Some((index, _))) = load_existing_lockfile(root, lock) else {
+            return Vec::new();
+        };
+        index
+            .modules
+            .into_keys()
+            .filter(|name| {
+                let Ok(relative) =
+                    module_path_to_rel_file(name, (lock == STD_LOCK).then_some("std"))
+                else {
+                    return false;
+                };
+                let Some(path) = self.import_file(root, &relative) else {
+                    return false;
+                };
+                if Some(path.as_path()) == entry {
+                    return false;
+                }
+                if let Some(uri) = self.paths.get(&path) {
+                    return declares_scope(self.buffers[uri].doc.module(), scope);
+                }
+                let Ok(text) = fs::read_to_string(&path) else {
+                    return false;
+                };
+                text.contains("scope")
+                    && text.contains(scope)
+                    && declares_scope(
+                        &plumb_syntax::parser::parse(&SourceFile::new(name, text)).module,
+                        scope,
+                    )
+            })
+            .collect()
     }
 
     fn import_file(&self, root: &Path, relative: &Path) -> Option<PathBuf> {
@@ -448,6 +514,15 @@ impl Workspace {
     pub fn hover(&self, uri: &str, position: Position) -> Option<(Range, String)> {
         let buffer = self.buffers.get(uri)?;
         let offset = buffer.doc.offset(position)?;
+        if let Some(hover) = buffer
+            .snapshot
+            .as_ref()?
+            .diagnostics
+            .iter()
+            .find_map(|d| d.hole_hover(&buffer.doc, offset))
+        {
+            return Some(hover);
+        }
         let word = word_at(&buffer.doc, offset)?;
         let offset = offset.min(word.span.end.saturating_sub(1));
         let unit = || {

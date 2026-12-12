@@ -2288,7 +2288,7 @@ pub fn expr_text(expr: &Expr, min_bp: u8) -> String {
             format!("{}[{}]", expr_text(base, POSTFIX_BP), quoted(&column.value)),
             POSTFIX_BP,
         ),
-        ExprKind::Error => ("?".into(), u8::MAX),
+        ExprKind::Hole(_) | ExprKind::Error => ("?".into(), u8::MAX),
     };
     if bp < min_bp {
         format!("({text})")

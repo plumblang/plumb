@@ -158,6 +158,7 @@ pub fn dump_expr(expr: &Expr) -> String {
         ExprKind::Index { base, column } => {
             sexpr("index", [dump_expr(base), quoted(&column.value)])
         }
+        ExprKind::Hole(_) => "(hole)".into(),
         ExprKind::Error => "(error)".into(),
     }
 }

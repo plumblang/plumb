@@ -30,6 +30,7 @@ pub enum Code {
     DimensionMismatch = 301,
     RoleMismatch = 302,
     InvalidArgument = 303,
+    UnfilledHole = 304,
     BoundedInCovariance = 312,
     NuisanceDoubleCounted = 315,
     NonAffineEmission = 316,
@@ -81,6 +82,7 @@ impl Code {
         Code::DimensionMismatch,
         Code::RoleMismatch,
         Code::InvalidArgument,
+        Code::UnfilledHole,
         Code::BoundedInCovariance,
         Code::NuisanceDoubleCounted,
         Code::NonAffineEmission,
@@ -183,6 +185,9 @@ impl Code {
             }
             Code::InvalidArgument => {
                 "Pass a value the function accepts. A constant argument such as the degree of `chebyshev(n, x)` must be an exact number within the documented range."
+            }
+            Code::UnfilledHole => {
+                "Replace each `?` with an expression and check again. Matching a local's type does not establish its physical meaning. A hole blocks checking even in an unused definition."
             }
             Code::BoundedInCovariance => {
                 "Keep the systematic in a separate `bounded ...` stage and compare with `by bounded_gaussian` or `by consistency_graph`."
@@ -289,6 +294,23 @@ pub struct Fix {
     pub machine_applicable: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoleInfo {
+    pub expected_type: Option<String>,
+    pub expected_unit: Option<String>,
+    pub role: Option<String>,
+    pub signature: Option<String>,
+    pub locals: Vec<HoleLocal>,
+    pub candidates: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoleLocal {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
     pub code: Code,
@@ -301,6 +323,8 @@ pub struct Diagnostic {
     pub help: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<Fix>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<Box<HoleInfo>>,
 }
 
 pub fn did_you_mean<'a>(
@@ -349,7 +373,50 @@ impl Diagnostic {
             secondary: Vec::new(),
             help: vec![help.into()],
             fix: None,
+            hole: None,
         }
+    }
+
+    pub(crate) fn hole(span: Span, info: HoleInfo) -> Self {
+        let expected = info.expected_type.as_deref().map_or_else(
+            || "the expected type is unknown".to_owned(),
+            |ty| format!("expected `{ty}`"),
+        );
+        let mut diagnostic = Self::syntax_error(
+            Code::UnfilledHole,
+            span,
+            format!("unfilled expression `?`, {expected}"),
+            Code::UnfilledHole.explanation(),
+        );
+        if let Some(signature) = &info.signature {
+            diagnostic.help.push(format!("in `{signature}`"));
+        }
+        if let Some(role) = &info.role {
+            diagnostic.help.push(format!("target role `{role}`"));
+        }
+        if !info.locals.is_empty() {
+            let locals = info
+                .locals
+                .iter()
+                .map(|local| {
+                    format!(
+                        "`{} : {}`",
+                        local.name,
+                        local.ty.as_deref().unwrap_or("unknown")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            diagnostic.help.push(format!("in scope {locals}"));
+        }
+        if !info.candidates.is_empty() {
+            diagnostic.help.push(format!(
+                "matching locals `{}`",
+                info.candidates.join("`, `")
+            ));
+        }
+        diagnostic.hole = Some(Box::new(info));
+        diagnostic
     }
 }
 

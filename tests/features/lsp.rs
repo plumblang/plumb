@@ -1096,3 +1096,114 @@ fn derived_units_follow_local_core_edits_in_diagnostics_formatting_and_hover() {
     assert!(client.hover(&doc, 0, 17).contains("201.168 m"));
     client.finish(true);
 }
+
+#[test]
+fn expression_holes_share_cli_context_and_hover_only_on_the_exact_utf16_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("draft.plumb");
+    let document = uri(&path);
+    let mut client = Client::start(root);
+    client.initialize(root);
+    let source = "-- draft\r\ndef trial(v:km):km= if \"💡\" == \"💡\" then ((?)) else v\r\n";
+    fs::write(&path, source).unwrap();
+    let result = super::cli(root, &["--json", "check", "draft.plumb"]);
+    let cli: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let diagnostics = client.open(&document, source);
+    assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
+    let d = &diagnostics[0];
+    assert_eq!(d["code"], "P0304");
+    assert_eq!(d["data"]["hole"], cli["diagnostics"][0]["hole"]);
+    assert_eq!(d["data"]["hole"]["candidates"], json!(["v"]));
+    let before = source.lines().nth(1).unwrap().split('?').next().unwrap();
+    assert_eq!(cli["diagnostics"][0]["column"], before.chars().count() + 1);
+    let pos = before.encode_utf16().count() as u32;
+    assert_eq!(
+        d["range"],
+        json!({
+            "start": {"line": 1, "character": pos}, "end": {"line": 1, "character": pos + 1}
+        })
+    );
+    let hover = client.at("textDocument/hover", &document, 1, pos);
+    assert_eq!(hover["range"], d["range"]);
+    let text = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        text.contains("km") && text.contains("matching locals"),
+        "{text}"
+    );
+    assert!(
+        client
+            .at("textDocument/hover", &document, 1, pos + 1)
+            .is_null()
+    );
+    let edit = client.request(
+        "textDocument/formatting",
+        json!({"textDocument": {"uri": document}}),
+    );
+    assert!(edit["result"][0]["newText"].as_str().unwrap().contains('?'));
+
+    let filled = source
+        .replace('?', "v")
+        .replace("\"💡\" == \"💡\"", "1234 == 1234");
+    client.change(&document, 2, &filled);
+    assert_empty(client.diagnostics(&document, Some(2)));
+    assert!(!client.hover(&document, 1, pos).contains("matching locals"));
+
+    let audit = "theory T { x in [0, 1] predict gravity.ppn_gamma_minus_one = ? assuming regime.ppn_metric }\naudit T against std.gravity.cassini\n";
+    client.change(&document, 3, audit);
+    let diagnostics = client.diagnostics(&document, Some(3));
+    assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
+    let hole = &diagnostics[0]["data"]["hole"];
+    assert_eq!(hole["role"], "gravity.ppn_gamma_minus_one");
+    assert_eq!(hole["expected_unit"], "Dimensionless");
+    assert_eq!(hole["candidates"], json!(["x"]));
+    client.change(&document, 4, &audit.replace('?', "x"));
+    assert_empty(client.diagnostics(&document, Some(4)));
+
+    let editing = "def dist(t:s, v:m/s) : m = ? * t\ndef unfinished = ? +\n";
+    fs::write(&path, editing).unwrap();
+    let out = super::cli(root, &["--json", "check", "draft.plumb"]);
+    assert_eq!(out.status.code(), Some(2));
+    let cli: Value = serde_json::from_slice(&out.stdout).unwrap();
+    client.change(&document, 5, editing);
+    let ds = client.diagnostics(&document, Some(5));
+    assert_eq!(ds.as_array().unwrap().len(), 3, "{ds}");
+    for i in [0, 1] {
+        assert_eq!(ds[i]["code"], "P0304");
+        assert_eq!(ds[i]["data"]["hole"], cli["diagnostics"][i]["hole"]);
+    }
+    assert_eq!(ds[0]["data"]["hole"]["candidates"], json!(["v"]));
+    assert!(ds[1]["data"]["hole"]["expected_type"].is_null());
+    assert_eq!(ds[2]["code"], "P0102");
+    client.finish(true);
+}
+
+#[test]
+fn expression_holes_use_the_same_implicit_locked_scope_in_cli_and_lsp() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("draft.plumb");
+    let draft = "theory T { t : s v : m/s predict demo.length = ? * t }\naudit T against frozen\n";
+    fs::write(&path, draft).unwrap();
+    fs::write(
+        root.join("referee.plumb"),
+        "\
+role demo.length : km
+measurement obs : demo.length = 5 +- 1 km
+scope frozen { check length : obs accept chi2 <= 4 }
+",
+    )
+    .unwrap();
+    plumb::runner::lock_dir(root).unwrap();
+    let out = super::cli(root, &["--json", "audit", "draft.plumb"]);
+    assert_eq!(out.status.code(), Some(2));
+    let cli: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let hole = &cli["diagnostics"][0]["hole"];
+    assert_eq!(hole["expected_unit"], "m/s", "{cli}");
+    let mut client = Client::start(root);
+    client.initialize(root);
+    let diagnostics = client.open(&uri(&path), draft);
+    assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
+    assert_eq!(&diagnostics[0]["data"]["hole"], hole);
+    client.finish(true);
+}

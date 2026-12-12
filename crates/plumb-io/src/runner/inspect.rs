@@ -91,7 +91,8 @@ pub fn run(
         return request.project(cached.index.clone(), loaded.entry_file.name);
     }
     let mut index = Index::default();
-    let mut parsed = read(target, &mut loaded, !plans.is_empty())?;
+    let mut scope = plans.first().map(|plan| plan.scope.as_str());
+    let mut parsed = read(target, &mut loaded, scope)?;
     if plans.is_empty() {
         let snapshot = Snapshot::prepare(&parsed, &loaded.store, None)
             .map_err(|d| diagnostics(target, &loaded, d))?;
@@ -99,7 +100,6 @@ pub fn run(
     }
     // A scope can bring in its own pinned referee modules and data. Share a
     // parsed snapshot across experiments against the same scope.
-    let mut scope = plans.first().map(|plan| plan.scope.as_str());
     for plan in &plans {
         if scope != Some(&plan.scope) {
             let next = load_audit_program_in(
@@ -117,7 +117,7 @@ pub fn run(
                 ));
             }
             loaded = next;
-            parsed = read(target, &mut loaded, true)?;
+            parsed = read(target, &mut loaded, Some(&plan.scope))?;
             scope = Some(&plan.scope);
         }
         let bytes = plan.witness_bytes(target)?;
@@ -156,12 +156,12 @@ fn lake_sources(loaded: &LoadedProgram) -> Vec<&str> {
 fn read(
     target: &Path,
     loaded: &mut LoadedProgram,
-    named: bool,
+    scope: Option<&str>,
 ) -> Result<ParsedProgram, RunnerError> {
     ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        named,
+        scope,
         &mut loaded.parses,
     )
     .map_err(|d| diagnostics(target, loaded, d))

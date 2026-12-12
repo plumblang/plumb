@@ -11,6 +11,9 @@ pub struct Module {
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
     pub comments: Vec<Span>,
+    /// Recorded before selective imports, lowering or specialization can discard expressions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<Span>,
     /// First use of each additional unit, for callers parsing and resolving separately.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unit_uses: Vec<Ident>,
@@ -920,6 +923,8 @@ pub struct Expr {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExprKind {
+    /// The token span stays precise even when parentheses widen the expression span.
+    Hole(Span),
     Number(Decimal),
     Quantity {
         value: Decimal,
@@ -1523,7 +1528,11 @@ pub fn walk_expression_names<'e: 'l, 'l>(
             }
             _ => walk_expression_names(base, locals, include_bound_calls, data_only, f),
         },
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+        ExprKind::Number(_)
+        | ExprKind::Quantity { .. }
+        | ExprKind::Str(_)
+        | ExprKind::Hole(_)
+        | ExprKind::Error => {}
     }
 }
 

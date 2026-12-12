@@ -237,7 +237,8 @@ fn empty_source_has_one_eof_token() {
 }
 
 #[test]
-fn question_mark_is_an_unsupported_character() {
+fn question_mark_is_an_expression_hole() {
     let lexed = lex(&SourceFile::new("question", "?"));
-    assert_eq!(lexed.diagnostics[0].code, Code::UnexpectedChar);
+    assert!(lexed.diagnostics.is_empty());
+    assert_eq!(lexed.tokens[0].kind, TokenKind::Hole);
 }

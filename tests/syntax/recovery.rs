@@ -14,7 +14,7 @@ fn recovery_reports_two_errors_and_keeps_surrounding_items() {
             .iter()
             .map(|d| d.code)
             .collect::<Vec<_>>(),
-        [Code::UnexpectedChar, Code::MixedChain]
+        [Code::UnexpectedToken, Code::MixedChain]
     );
     let [a, first_error, second_error, ok] = &parsed.module.items[..] else {
         panic!("expected four items, got {}", dump(&parsed.module));

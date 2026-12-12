@@ -29,7 +29,7 @@ use plumb_syntax::elab::{
 };
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
 use plumb_syntax::parser::{Parse, UnitSymbols};
-use plumb_syntax::resolve::{WitnessScope, std_modules};
+use plumb_syntax::resolve::{WitnessScope, resolve_program, std_modules};
 use plumb_syntax::span::FileId;
 use plumb_syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};
@@ -414,7 +414,7 @@ impl Prepared {
         debug_assert!(audit.mode == AuditMode::Parity);
         let mut witness = BTreeMap::new();
         let symbols = UnitSymbols::from_units(&self.program.resolved.units);
-        let diagnostics = audit.parse_witness(&symbols, &mut witness);
+        let diagnostics = audit.parse_inputs(&symbols, &mut witness, &mut BTreeMap::new());
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -514,7 +514,7 @@ pub fn prepare(
     ParsedProgram::read(
         sources,
         library_sources,
-        audit.is_some(),
+        audit.map(|a| a.scope),
         &mut ParseCache::default(),
     )?
     .prepare(store, audit)
@@ -527,6 +527,63 @@ pub struct ParsedProgram {
     all_sources: Vec<SourceFile>,
     diagnostics: Vec<Diagnostic>,
     directive: Option<(String, String)>,
+}
+
+/// An editor has no selected case. Only a unique target supplies an implicit import.
+#[doc(hidden)]
+pub fn authoring_scope(entries: &[Module]) -> Option<&plumb_syntax::ast::Path> {
+    let mut scopes = entries
+        .iter()
+        .flat_map(|m| &m.items)
+        .filter_map(|item| match &item.kind {
+            ItemKind::Audit { scope, .. } => Some(scope),
+            _ => None,
+        });
+    let first = scopes.next()?;
+    let name = first.dotted();
+    scopes.all(|scope| scope.dotted() == name).then_some(first)
+}
+
+/// Resolve the same draft for the checker and editor. Each imported draft
+/// needs its own lexical environment, even if a selective import omitted the hole.
+#[doc(hidden)]
+pub fn resolve_for_authoring(
+    entries: &[Module],
+    library: &BTreeMap<String, Module>,
+    names: &BTreeSet<String>,
+    scope: Option<&str>,
+) -> (ResolvedProgram, Vec<Diagnostic>) {
+    let incomplete = entries.iter().any(|m| !m.holes.is_empty());
+    let implicit_scope = authoring_scope(entries).map(|name| name.dotted());
+    let mut entries = std::borrow::Cow::Borrowed(entries);
+    if !entries.is_empty()
+        && let Some(scope) = scope.or(implicit_scope.as_deref())
+        && let [owner] = audit::scope_owners(library, scope).as_slice()
+        && !entries
+            .iter()
+            .flat_map(|m| &m.imports)
+            .any(|i| i.path.dotted() == *owner && i.items.is_empty())
+    {
+        let span = plumb_syntax::span::Span::new(FileId(0), 0, 0);
+        entries.to_mut()[0].imports.push(plumb_syntax::ast::Import {
+            path: plumb_syntax::ast::Path::named(owner, span),
+            items: Vec::new(),
+            span,
+        });
+    }
+    let (program, mut diagnostics) = resolve_program(&entries, library, names);
+    if incomplete {
+        diagnostics.extend(plumb_syntax::elab::hole_diagnostics(&program, &entries));
+    }
+    for (name, module) in library
+        .iter()
+        .filter(|(_, module)| !module.holes.is_empty())
+    {
+        let source = std::slice::from_ref(module);
+        let (local, _) = resolve_program(source, library, &BTreeSet::from([name.clone()]));
+        diagnostics.extend(plumb_syntax::elab::hole_diagnostics(&local, source));
+    }
+    (program, diagnostics)
 }
 
 impl ParsedProgram {
@@ -593,7 +650,7 @@ impl ParsedProgram {
     pub fn read(
         sources: &[SourceFile],
         library_sources: &BTreeMap<String, SourceFile>,
-        external_audit: bool,
+        external_scope: Option<&str>,
         cache: &mut ParseCache,
     ) -> Result<Self, Vec<Diagnostic>> {
         let mut diagnostics = Vec::new();
@@ -624,7 +681,8 @@ impl ParsedProgram {
             entry_modules.push(parsed.module.clone());
         }
 
-        if has_error_item || has_errors(&diagnostics) {
+        let incomplete = entry_modules.iter().any(|m| !m.holes.is_empty());
+        if !incomplete && (has_error_item || has_errors(&diagnostics)) {
             return Err(diagnostics);
         }
 
@@ -648,7 +706,7 @@ impl ParsedProgram {
                                 "give each audit a distinct name",
                             ));
                         }
-                        if !external_audit {
+                        if external_scope.is_none() {
                             diagnostics.push(Diagnostic::syntax_error(
                                 plumb_syntax::diag::Code::MissingClause,
                                 experiment.name.span,
@@ -682,10 +740,10 @@ impl ParsedProgram {
                 "write `audit name: theory against scope`",
             )]);
         }
-        if has_errors(&diagnostics) {
+        if !incomplete && has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-        let audit = external_audit || directive.is_some();
+        let audit = external_scope.is_some() || directive.is_some();
         let mut pending: BTreeSet<_> = entry_modules
             .iter()
             .flat_map(|m| &m.imports)
@@ -728,7 +786,19 @@ impl ParsedProgram {
             }
         }
 
-        if has_error_item || has_errors(&diagnostics) {
+        let clean = !has_error_item && !has_errors(&diagnostics);
+        if incomplete || library_modules.values().any(|m| !m.holes.is_empty()) {
+            let (_, authoring) = resolve_for_authoring(
+                &entry_modules,
+                &library_modules,
+                &entry_names,
+                external_scope,
+            );
+            diagnostics.extend(authoring.into_iter().filter(|d| clean || d.hole.is_some()));
+            sort_diagnostics(&mut diagnostics);
+            return Err(diagnostics);
+        }
+        if !clean {
             return Err(diagnostics);
         }
 
