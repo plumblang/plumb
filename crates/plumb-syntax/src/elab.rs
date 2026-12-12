@@ -2293,6 +2293,7 @@ struct Typer<'p, 'm> {
     active_arms: BTreeSet<Span>,
     checked_arms: BTreeMap<Span, Vec<Option<Vec<Dim>>>>,
     known_dimensions: bool,
+    infer_coordinate_columns: bool,
     coordinate_calls: Option<CoordinateCalls<'p>>,
     coordinate_row: Option<CoordinateRow<'p>>,
     p: &'p ResolvedProgram,
@@ -2346,6 +2347,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             active_arms: BTreeSet::new(),
             checked_arms: BTreeMap::new(),
             known_dimensions: false,
+            infer_coordinate_columns: false,
             coordinate_calls: None,
             coordinate_row: None,
             p,
@@ -2675,8 +2677,10 @@ impl<'p, 'm> Typer<'p, 'm> {
         self.check_fixed_reference(def);
         let before = self.diags.len();
         self.def_dim(theory, def);
+        // A directly annotated untyped cell is checked against its row when evaluated.
         if let Some(ty) = &def.ty
             && self.diags.len() == before
+            && !self.untyped_table_cell(&def.body)
         {
             let want = SignatureType::from_type(&self.p.units, ty);
             match self.expr_result_type(
@@ -2693,8 +2697,6 @@ impl<'p, 'm> Typer<'p, 'm> {
                         want.text()
                     ),
                 ),
-                // An untyped table cell takes the unit its row supplies when evaluated.
-                Err(_) if self.untyped_table_cell(&def.body) => {}
                 Err(why) => self.dim_error(
                     def.body.span,
                     format!(
@@ -4137,6 +4139,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                                 }
                                 return row.unit.clone();
                             }
+                            if self.infer_coordinate_columns {
+                                return self
+                                    .source_column_dim(&name, &column.value)
+                                    .unwrap_or(Dim::Any);
+                            }
                         }
                         None
                     }
@@ -4218,6 +4225,40 @@ impl<'p, 'm> Typer<'p, 'm> {
         scope.pop();
         result
     }
+
+    // Branches and result types need a known dimension before there is a consumer row.
+    // Keep source-derived types out of the ordinary definition cache.
+    fn infer_result_dim(&mut self, expr: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let before = self.diags.len();
+        let dim = self.infer(expr, scope);
+        if !matches!(dim, Dim::Any)
+            || self.diags.len() != before
+            || self.known_dimensions
+            || self.coordinate_row.is_some()
+            || self.ode_checks.is_some()
+            || self.artifacts.is_empty()
+        {
+            return dim;
+        }
+        let mut memo = DefDimensions::new();
+        let mut typer = Typer::new(
+            self.p,
+            self.typed_tables,
+            self.artifacts,
+            self.shapes,
+            &mut memo,
+        );
+        typer.active.clone_from(&self.active);
+        typer.infer_coordinate_columns = true;
+        typer.known_dimensions = true;
+        let dim = typer.infer(expr, scope);
+        if typer.diags.is_empty() {
+            dim
+        } else {
+            Dim::Any
+        }
+    }
+
     fn piecewise_dim(
         &mut self,
         span: Span,
@@ -4233,8 +4274,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                 "if requires a comparison or boolean predicate".into(),
             );
         }
-        let a = self.infer(yes, scope);
-        let b = self.infer(no, scope);
+        let a = self.infer_result_dim(yes, scope);
+        let b = self.infer_result_dim(no, scope);
         if !matches!(a, Dim::Any)
             && !matches!(b, Dim::Any)
             && let Some(d) = self.additive_dim(yes, &a, no, &b)
@@ -5100,7 +5141,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     scope = Scope::in_definition(&self.p.units, owner, def);
                 }
                 None => {
-                    let dim = self.infer(expr, &mut scope);
+                    let dim = self.infer_result_dim(expr, &mut scope);
                     break SignatureType::Scalar(dim);
                 }
             }

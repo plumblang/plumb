@@ -167,6 +167,27 @@ fn combined(left: Option<Identity>, right: Option<Identity>) -> Option<Identity>
 }
 
 impl<'p> Typer<'p, '_> {
+    pub(super) fn source_column_dim(&self, table: &str, column: &str) -> Option<Dim> {
+        let [source] = self.p.artifacts.get(table)?.axes.as_slice() else {
+            return None;
+        };
+        let LoadedArtifact::Axes(axis, _) = self.artifacts.get(&source.dotted())? else {
+            return None;
+        };
+        let coordinate = |row: &crate::ir::AxesItem| {
+            let value = row
+                .typed_coordinates()?
+                .iter()
+                .find(|c| c.source.as_deref().unwrap_or(&c.name) == column)?;
+            Some((self.p.canonical_role(value.role.as_deref()?)?, value.dim))
+        };
+        let (first, rest) = axis.items.split_first()?;
+        let (role, dim) = coordinate(first)?;
+        rest.iter()
+            .all(|row| coordinate(row) == Some((role, dim)))
+            .then(|| Dim::from_vec(dim))
+    }
+
     fn bound_inputs<'a>(&'a self, role: &str, binder: &'a str) -> Option<&'a BTreeSet<&'p str>> {
         self.coordinate_calls
             .as_ref()?

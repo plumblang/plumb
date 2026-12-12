@@ -360,6 +360,92 @@ fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
     }
 }
 
+#[test]
+fn conditional_predictions_type_both_arms_from_the_supplying_axis() {
+    let store = clock_data(CLOCK_ROWS);
+    for prediction in [
+        r#"(if t < 1 s then template["X"] else gain * t) * (1 m / 1 s)"#,
+        r#"(if t >= 1 s then gain * t else template["X"]) * (1 m / 1 s)"#,
+        r#"if t < 1 s then template["X"] * (1 m / 1 s) else gain * t * (1 m / 1 s)"#,
+        r#"let a = elapsed in let b = a in (if t < 1 s then b else gain * clock_cell) * (1 m / 1 s)"#,
+        r#"(if t < 1 s then (let a = template["X"] in a) else gain * t) * (1 m / 1 s)"#,
+    ] {
+        let source = CLOCK.replace("elapsed * (1 m / 1 s)", prediction);
+        for (gain, outcome, chi2) in [("1", "compared", "0"), ("2", "conflict", "9")] {
+            let report = evaluate(&source.replace("gain", gain), &store);
+            score(&report, THREE, outcome, chi2);
+        }
+    }
+}
+
+#[test]
+fn conditional_helpers_keep_source_dimensions_across_bindings_and_return_types() {
+    let store = clock_data(CLOCK_ROWS);
+    for annotation in ["", ": s"] {
+        let source = CLOCK
+            .replace("elapsed * (1 m / 1 s)", "choose(t) * (1 m / 1 s)")
+            .replace(
+                "theory model {",
+                &format!(
+                    r#"theory model {{
+  def choose(stamp: s){annotation} = let a = elapsed in if stamp < 1 s then a else gain * stamp
+ "#
+                ),
+            );
+        let run = |gain: &str| evaluate(&source.replace("gain", gain), &store);
+        score(&run("1"), THREE, "compared", "0");
+        score(&run("2"), THREE, "conflict", "9");
+        diagnostic(&run("1 m / 1 s"), Code::DimensionMismatch, "if arms");
+    }
+}
+
+#[test]
+fn conditional_columns_with_the_same_printed_key_can_have_different_units() {
+    let mut store = clock_data(CLOCK_ROWS);
+    let table = json!({"schema_version":"plumb.table/v1", "id":"receiver", "columns":["X","T"],
+        "rows":[{"label":A.0,"values":{"X":"3","T":"0.5"}},{"label":B.0,"values":{"X":"0.5","T":"3"}}]});
+    store.insert_hashed("receiver.json", serde_json::to_vec(&table).unwrap());
+    let source = CLOCK
+        .replace(
+            "def clock_cell",
+            r#"artifact receiver: Table from "receiver.json" axes samples
+def clock_cell"#,
+        )
+        .replace("elapsed *", "(if t < 1 s then elapsed else later) *");
+    let run = |later: &str| evaluate(&source.replace("later", later), &store);
+    score(&run(r#"receiver["T"]"#), THREE, "compared", "0");
+    score(&run(r#"2 * receiver["T"]"#), THREE, "conflict", "9");
+    diagnostic(&run(r#"receiver["X"]"#), Code::DimensionMismatch, "if arms");
+}
+
+#[test]
+fn conditional_columns_require_matching_dimensions_and_ordered_physical_rows() {
+    let store = clock_data(CLOCK_ROWS);
+    let source = |expr: &str| CLOCK.replace("elapsed * (1 m / 1 s)", expr);
+    for expr in [
+        r#"if t < 1 s then template["X"] else x"#,
+        r#"if t > 0 s then x else elapsed"#,
+        r#"(if t < 1 s then t else template["T"]) * (1 m / 1 s)"#,
+        r#"let a = clock_cell in if t < 1 s then a else template["T"]"#,
+        r#"if t < 1 s then readings["length"] else x"#,
+        r#"(if t < 1 s then template["X"] * readings["length"] / 1 m else t) * (1 m / 1 s)"#,
+    ] {
+        diagnostic(
+            &evaluate(&source(expr), &store),
+            Code::DimensionMismatch,
+            "if arms",
+        );
+    }
+    let valid = source(r#"(if t < 1 s then template["X"] else t) * (1 m / 1 s)"#);
+    let moved = clock_data([CLOCK_ROWS[0], "X=0.5 m, T=4 s"]);
+    axis_refusal(&evaluate(&valid, &moved), THREE);
+    let mislabeled = source("(if t < 1 s then elapsed else t) * (1 m / 1 s)").replace(
+        r#"def clock_cell = template["X"]"#,
+        r#"def clock_cell: s = template["T"]"#,
+    );
+    axis_refusal(&evaluate(&mislabeled, &store), THREE);
+}
+
 fn without_clock_coordinates(source: &str) -> String {
     source
         .replace("(t: lab.time, x: lab.radius)", "")
@@ -509,6 +595,8 @@ compare joint: first, other ~ model accept chi2 <= 1 by consistency_graph
         "if a > 0 then scale_factor(a) else 0",
         r#"grid["raw"]"#,
         r#"let k = grid["raw"] in k"#,
+        r#"if a > 0 then grid["raw"] else 0"#,
+        r#"if a > 0 then 0 else grid["raw"]"#,
     ] {
         axis_refusal(&run(&call(expr)), THREE);
     }
