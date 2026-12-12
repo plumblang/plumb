@@ -22,7 +22,18 @@ fn lunar_audit(theory: &str, expected: AuditStatus) -> Finding {
     .unwrap()
     .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    assert_eq!(report.audit_summary.unwrap().status, expected);
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.status, expected);
+    if matches!(theory, "constant_g" | "late_g_plateau") {
+        assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Agreement);
+        // The local drift is proportional to H0 times the logarithmic slope.
+        // At zero slope no lunar timing measurement can determine H0.
+        if theory == "constant_g" {
+            assert_eq!(summary.unused_parameters, ["H0"]);
+        } else {
+            assert!(summary.unused_parameters.is_empty());
+        }
+    }
     report
         .findings
         .remove(&format!("{scope}::secular_drift"))
@@ -51,8 +62,11 @@ fn lunar_ranges_reject_persistent_evolution_but_admit_a_late_plateau() {
         q_from_str(&drift.measures["chi2_min"].as_interval().unwrap().lo).unwrap() > q_int(4000)
     );
 
-    for theory in ["constant_g", "late_g_plateau"] {
-        let zero = lunar_audit(theory, AuditStatus::Consistent);
+    for (theory, status) in [
+        ("constant_g", AuditStatus::Unaffected),
+        ("late_g_plateau", AuditStatus::Consistent),
+    ] {
+        let zero = lunar_audit(theory, status);
         assert_eq!(zero.disposition.class_key(), "compared");
         assert_eq!(
             zero.measures["chi2_min"].as_interval().unwrap().hi,
