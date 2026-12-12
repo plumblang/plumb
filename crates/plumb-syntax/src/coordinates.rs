@@ -108,6 +108,27 @@ pub fn unit_scale(
 }
 
 impl ResolvedProgram {
+    pub fn role_accepts_coordinates(&self, role: &str, row: &AxesItem) -> bool {
+        let Some(decl) = self.roles.get(role) else {
+            return false;
+        };
+        let signature = &decl.coordinates;
+        signature.is_empty()
+            || row.typed_coordinates().is_some_and(|values| {
+                values.len() == signature.len()
+                    && signature.iter().all(|coordinate| {
+                        let key = coordinate.role.dotted();
+                        values.iter().any(|v| {
+                            v.name == coordinate.name.text
+                                && v.role
+                                    .as_ref()
+                                    .and_then(|r| self.canonical_role(r))
+                                    .is_some_and(|r| Some(r) == self.canonical_role(&key))
+                        })
+                    })
+            })
+    }
+
     /// Compare physical locations independently of the measured quantity or row label.
     pub fn same_physical_coordinates(
         &self,

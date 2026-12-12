@@ -1629,19 +1629,33 @@ impl<'a> Kernel<'a> {
     // -- forward model --------------------------------------------------------
 
     fn rows_of(&self, obs: &ResolvedObservable) -> Run<Vec<RowCtx>> {
+        let coordinates = |item: &AxesItem| match item.typed_coordinates() {
+            Some(values) => scale_coordinates(&self.p.units, values.to_vec()),
+            None => parse_coordinate(&self.p.units, &item.coordinate),
+        };
         let Some(axes) = vector_axes(obs) else {
-            let coords = self
-                .prog
-                .scalar_axis(&obs.name)
-                .and_then(|row| row.typed_coordinates())
-                .map(|values| scale_coordinates(&self.p.units, values.to_vec()))
+            let role = scalar_role(obs);
+            let location = self.prog.scalar_axis(&obs.name);
+            if let (Some(key), Some(row)) = (&role, location)
+                && !self.p.role_accepts_coordinates(key, row)
+            {
+                return Err(axis_binding_error(
+                    &obs.name,
+                    &row.id,
+                    format!(
+                        "the inherited location does not match the coordinate signature of `{key}`"
+                    ),
+                ));
+            }
+            let coords = location
+                .map(coordinates)
                 .transpose()
                 .map_err(|detail| axis_binding_error(&obs.name, "scalar", detail))?
                 .unwrap_or_default();
             return Ok(vec![RowCtx {
                 index: None,
                 id: None,
-                role: scalar_role(obs),
+                role,
                 coords,
             }]);
         };
@@ -1658,11 +1672,8 @@ impl<'a> Kernel<'a> {
                     index: Some(i),
                     id: Some(item.id.clone()),
                     role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
-                    coords: match item.typed_coordinates() {
-                        Some(values) => scale_coordinates(&self.p.units, values.to_vec()),
-                        None => parse_coordinate(&self.p.units, &item.coordinate),
-                    }
-                    .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
+                    coords: coordinates(item)
+                        .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
                 })
             })
             .collect()
@@ -2228,25 +2239,25 @@ impl<'a> Kernel<'a> {
         target: &ResolvedObservable,
         rows: &[RowCtx],
     ) -> Run<bool> {
-        let from = self.axes_of(source)?;
-        let to = self.axes_of(target)?;
-        if let (Some((a, left)), Some((b, right))) = (from, to)
-            && left == right
-        {
-            return Ok(a.same_coordinate_bindings(b));
+        if let (Some(left), Some(right)) = (vector_axes(source), vector_axes(target)) {
+            return Ok(self.prog.aligned_axes(&left, &right));
         }
         let [row] = input.rows.as_slice() else {
-            return Ok(true);
+            return Ok(false);
         };
-        let actual = from
+        let actual = self
+            .axes_of(source)?
             .and_then(|(axis, _)| axis.items.first())
             .or_else(|| self.prog.scalar_axis(&source.name));
+        let to = self.axes_of(target)?;
+        let scalar = self.prog.scalar_axis(&target.name);
         Ok(rows.iter().enumerate().all(|(index, other)| {
-            row.role != other.role
+            // A global scalar of a different role may calibrate every row. A located
+            // input cannot become a global scalar just by changing its output role.
+            (row.coords.is_empty() && row.role != other.role)
                 || self.p.same_physical_coordinates(
                     actual,
-                    to.and_then(|(axis, _)| axis.items.get(index))
-                        .or_else(|| self.prog.scalar_axis(&target.name)),
+                    to.and_then(|(axis, _)| axis.items.get(index)).or(scalar),
                 )
         }))
     }

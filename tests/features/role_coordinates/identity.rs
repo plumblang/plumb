@@ -521,3 +521,83 @@ inference alternate: Vector[second_rows, m] {{
         }
     }
 }
+
+fn relay_source() -> String {
+    format!(
+        r#"
+{DATA}{FIT}
+role epoch.scale_factor
+role demo.proxy(z: epoch.redshift): m
+role demo.unsigned: m
+role demo.other(z: epoch.scale_factor): m
+role demo.renamed(t: epoch.redshift): m
+measurement intermediate: demo.proxy {{ value summary.near }}
+measurement observed_again: demo.length {{ value intermediate }}
+theory model {{ predict demo.length(z) = 1.5 m / z }}
+compare point: observed_again ~ model at z = 3 accept chi2 <= 1 by gaussian_ldlt
+compare bound: observed_again ~ model at z = 3 accept chi2 <= 1 by bounded_gaussian
+compare joint: observed_again ~ model at z = 3 accept chi2 <= 1 by consistency_graph
+"#
+    )
+}
+
+#[test]
+fn scalar_relays_carry_known_coordinates_through_output_role_changes() {
+    let source = relay_source();
+    let store = fit_data(["z=0.5", "z=3"]);
+    for input in ["summary.near", "summary.single"] {
+        let src = source.replace("value summary.near", &format!("value {input}"));
+        for role in ["demo.proxy", "demo.unsigned", "demo.length"] {
+            let relay = src.replace("intermediate: demo.proxy", &format!("intermediate: {role}"));
+            score(
+                &evaluate(&relay.replace("1.5 m / z", "z * 1 m"), &store),
+                THREE,
+                "compared",
+                "0",
+            );
+            score(&evaluate(&relay, &store), THREE, "conflict", "25/4");
+            for expr in [
+                format!("{input} + 0 m"),
+                format!("let v = {input} in v + 0 m"),
+            ] {
+                let unlocated = relay.replace(&format!("value {input}"), &format!("value {expr}"));
+                axis_refusal(&evaluate(&unlocated, &store), THREE);
+            }
+        }
+        for wrong in ["demo.other", "demo.renamed"] {
+            let mismatch = src.replace(
+                "intermediate: demo.proxy",
+                &format!("intermediate: {wrong}"),
+            );
+            axis_refusal(&evaluate(&mismatch, &store), THREE);
+        }
+    }
+}
+
+#[test]
+fn a_located_scalar_cannot_be_broadcast_to_other_coordinates_via_a_proxy() {
+    let src = relay_source()
+        .replace("intermediate: demo.proxy", "intermediate: demo.unsigned")
+        .replace(
+            "measurement observed_again: demo.length",
+            r#"artifact moved: Axes from "moved.json"
+measurement observed_again: Vector[moved, m]"#,
+        )
+        .replace(" at z = 3", "");
+    let run = |source: &str, locations: &[(&str, &str, &str)]| {
+        let mut store = fit_data(["z=0.5", "z=3"]);
+        axis(&mut store, "moved.json", locations);
+        evaluate(source, &store)
+    };
+    let near = ("copied", "demo.length", "z=1/2");
+    let far = ("elsewhere", "demo.length", "z=3");
+    score(
+        &run(&src.replace("1.5 m / z", "z * 1 m"), &[near]),
+        THREE,
+        "compared",
+        "0",
+    );
+    score(&run(&src, &[near]), THREE, "conflict", "25/4");
+    axis_refusal(&run(&src, &[far]), THREE);
+    axis_refusal(&run(&src, &[near, far]), THREE);
+}

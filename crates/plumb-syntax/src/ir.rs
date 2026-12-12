@@ -2225,15 +2225,16 @@ pub struct ElaboratedProgram {
 }
 
 impl ElaboratedProgram {
-    /// A direct scalar alias of a fitted value keeps its location. An arbitrary
-    /// expression over several fitted values need not have a single location.
+    /// A direct alias changes the measured quantity's name, never its location.
     pub fn scalar_axis(&self, target: &str) -> Option<&AxesItem> {
-        if self.resolved.fits.is_empty() {
+        if (self.resolved.fits.is_empty() && self.axes_roles.is_empty())
+            || !matches!(
+                self.observable_shapes.get(target),
+                Some(ObservableShape::Scalar { .. })
+            )
+        {
             return None;
         }
-        let ObservableShape::Scalar { role, .. } = self.observable_shapes.get(target)? else {
-            return None;
-        };
         let mut current = self.resolved.observables.get(target)?;
         let mut seen = BTreeSet::new();
         while seen.insert(&current.name) {
@@ -2247,11 +2248,20 @@ impl ElaboratedProgram {
                 }) => Some(path.dotted()),
                 _ => None,
             })?;
-            if !matches!(self.observable_shapes.get(&source), Some(ObservableShape::Scalar { role: other, .. }) if role == other)
-            {
-                return None;
+            match self.observable_shapes.get(&source)? {
+                ObservableShape::Scalar { .. } => {
+                    current = self.resolved.observables.get(&source)?
+                }
+                ObservableShape::Vector { axes, .. } => {
+                    let LoadedArtifact::Axes(axis, _) = self.artifacts.get(axes)? else {
+                        return None;
+                    };
+                    let [row] = axis.items.as_slice() else {
+                        return None;
+                    };
+                    return Some(row);
+                }
             }
-            current = self.resolved.observables.get(&source)?;
         }
         None
     }
