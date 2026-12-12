@@ -154,15 +154,19 @@ impl<'de> Deserialize<'de> for IntervalBound {
     }
 }
 
-pub(crate) fn comparison_value<'de, D: Deserializer<'de>>(d: D) -> Result<Measure, D::Error> {
-    let value = Measure::deserialize(d)?;
-    if let Measure::Text(s) = &value
-        && s != "entire admitted box"
-        && canonical_rational(s).is_none()
-    {
-        return Err(de::Error::custom("invalid comparison value"));
-    }
-    Ok(value)
+pub(crate) fn check_comparison_value(metric: &str, value: &Measure) -> Result<(), String> {
+    let valid = match metric {
+        "published_contour_membership" => value == "entire admitted box",
+        "chi2.hi" => value.as_rational().is_some(),
+        "q_dmap" => value.as_interval().is_some(),
+        "chi2" | "chi2_min" | "predicted" | "interval_membership" | "excess" | "p_value" => {
+            value.as_interval().is_some() || value.as_rational().is_some()
+        }
+        _ => return Err(format!("unknown comparison metric `{metric}`")),
+    };
+    valid
+        .then_some(())
+        .ok_or_else(|| format!("invalid comparison value for metric `{metric}`"))
 }
 
 pub fn optional_interval<'de, D: Deserializer<'de>>(

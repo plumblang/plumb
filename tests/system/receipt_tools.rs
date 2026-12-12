@@ -669,7 +669,7 @@ fn replay_checks_the_running_binary_even_with_the_same_build_id() {
 }
 
 // An editor can recalculate unkeyed hashes. Replay must independently check the inputs and result.
-pub(super) fn rehashed(path: &Path, mut receipt: plumb::domain::Receipt) {
+fn write_rehashed(path: &Path, mut receipt: plumb::domain::Receipt) {
     use plumb::evidence::{hash_audit_body, sha256_hex};
     receipt.envelope.body_sha256 = hash_audit_body(&receipt.body).unwrap();
     receipt.envelope.ir_sha256 = receipt.body.ir_sha256.clone();
@@ -682,7 +682,90 @@ pub(super) fn rehashed(path: &Path, mut receipt: plumb::domain::Receipt) {
         sha256_hex(&serde_json::to_vec(&stable).unwrap())
     );
     fs::write(path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+}
+
+pub(super) fn rehashed(path: &Path, receipt: plumb::domain::Receipt) {
+    write_rehashed(path, receipt);
     plumb::runner::load_receipt(path).unwrap();
+}
+
+#[test]
+fn receipt_readers_reject_inconsistent_evidence_even_after_rehashing() {
+    use plumb::domain::{Disposition, ExecutionState, Outcome, Receipt};
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("model.plumb"),
+        r#"role r
+measurement datum: r = 2 +- 1
+theory flat { predict r = 0 }
+compare score: datum ~ flat accept chi2 <= 9 by gaussian_ldlt
+compare tension: datum ~ flat accept chi2 <= 1 by gaussian_ldlt
+inference unmodelled: r { value 1 }
+compare missing: datum ~ unmodelled by gaussian_ldlt"#,
+    )
+    .unwrap();
+    let original: Receipt = serde_json::from_value(check(root, "first")).unwrap();
+    assert_eq!(
+        original.body.findings["missing"].execution,
+        ExecutionState::NotRun
+    );
+    assert_eq!(
+        original.body.findings["tension"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(run(root, &["replay", "first"])["status"], "reproduced");
+    let path = root.join("edited.json");
+    let reject = |receipt: Receipt, why: &str| {
+        write_rehashed(&path, receipt);
+        let error = plumb::runner::load_receipt(&path).unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains(why), "{error}");
+        let output = cli(root)
+            .args(["compare", "first/receipt.json", "edited.json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(why),
+            "{output:?}"
+        );
+        super::assert_cli_refused(
+            cli(root)
+                .args(["diff", "edited.json", "first", "--json"])
+                .output()
+                .unwrap(),
+            why,
+        );
+        replay_error(root, &["edited.json"], why);
+    };
+    for state in [
+        ExecutionState::NotRun,
+        ExecutionState::Failed {
+            error: "test".into(),
+        },
+    ] {
+        let mut bad = original.clone();
+        bad.envelope.execution = state.clone();
+        reject(bad, "did not complete");
+        for id in ["score", "tension"] {
+            let mut bad = original.clone();
+            bad.body.findings.get_mut(id).unwrap().execution = state.clone();
+            reject(bad, "did not complete");
+        }
+    }
+    let mut bad = original.clone();
+    bad.body.findings.get_mut("score").unwrap().obligation_id = "other".into();
+    reject(bad, "obligation_id");
+    let mut bad = original;
+    let Disposition::Evaluated {
+        outcome: Outcome::Compared { record },
+    } = &mut bad.body.findings.get_mut("score").unwrap().disposition
+    else {
+        panic!("missing comparison");
+    };
+    record.value = "entire admitted box".into();
+    reject(bad, "chi2");
 }
 
 #[test]
@@ -716,7 +799,7 @@ fn replay_distinguishes_rehashed_identity_errors_from_a_result_mismatch() {
     replay_error(root, &["edited.json"], "ir_sha256");
     let mut changed = receipt.clone();
     changed.envelope.execution = plumb::domain::ExecutionState::NotRun;
-    rehashed(&path, changed);
+    write_rehashed(&path, changed);
     replay_error(root, &["edited.json"], "did not complete");
     let mut changed = receipt.clone();
     changed.envelope.target = "model.plumb; touch EXECUTED.plumb".into();

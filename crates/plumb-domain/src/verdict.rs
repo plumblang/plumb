@@ -1,5 +1,6 @@
 use crate::{
-    AssumptionLedger, AxiomSummary, IntervalBound, Measure, Measures, measure::comparison_value,
+    AssumptionLedger, AxiomSummary, IntervalBound, Measure, Measures,
+    measure::check_comparison_value,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,30 +132,33 @@ impl UnresolvedReason {
     }
 }
 
-/// The empirical question, independent of the candidate prediction and the outcome.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ComparisonInputs {
-    pub units: Vec<String>,
-    pub rows_sha256: String,
-    pub data_sha256: String,
-    pub uncertainty_sha256: String,
-    pub conditions_sha256: String,
+crate::json_object! {
+    /// The empirical question, independent of the candidate prediction and the outcome.
+    pub struct ComparisonInputs {
+        pub units: Vec<String>,
+        pub rows_sha256: String,
+        pub data_sha256: String,
+        pub uncertainty_sha256: String,
+        pub conditions_sha256: String,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ComparisonRecord {
-    pub metric: String,
-    pub conditioning: String,
-    pub observation_sha256: String,
-    pub prediction_sha256: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub covariance_sha256: Option<String>,
-    pub axis_sha256: String,
-    #[serde(deserialize_with = "comparison_value")]
-    pub value: Measure,
-    pub unit: String,
+crate::json_object! {
+    pub struct ComparisonRecord {
+        pub metric: String,
+        pub conditioning: String,
+        pub observation_sha256: String,
+        pub prediction_sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub covariance_sha256: Option<String>,
+        pub axis_sha256: String,
+        pub value: Measure,
+        pub unit: String,
+    } => check_record
+}
+
+fn check_record(record: &ComparisonRecord) -> Result<(), String> {
+    check_comparison_value(&record.metric, &record.value)
 }
 
 /// Coordinates that vary along a certified fit null direction, or active unbounded shifts.
@@ -838,29 +842,64 @@ pub struct AttemptEnvelope {
     pub execution: ExecutionState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Receipt {
-    pub schema_version: String,
-    pub envelope: AttemptEnvelope,
-    pub body: AuditBody,
+crate::json_object! {
+    pub struct Receipt {
+        pub schema_version: String,
+        pub envelope: AttemptEnvelope,
+        pub body: AuditBody,
+    } => check_receipt
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ComparisonVerdict {
-    Comparable {
-        obligation_id: ObligationId,
-        metric: String,
-        #[serde(deserialize_with = "comparison_value")]
-        left_value: Measure,
-        #[serde(deserialize_with = "comparison_value")]
-        right_value: Measure,
-        same_body_digest: bool,
-    },
-    Refused {
-        obligation_id: ObligationId,
-        reason: RefusalReason,
-        detail: String,
-    },
+fn check_receipt(receipt: &Receipt) -> Result<(), String> {
+    for (id, finding) in &receipt.body.findings {
+        if id.trim().is_empty() || id != &finding.obligation_id {
+            return Err(format!(
+                "finding key `{id}` does not match obligation_id `{}`",
+                finding.obligation_id
+            ));
+        }
+        if matches!(finding.disposition, Disposition::Evaluated { .. }) {
+            if receipt.envelope.execution != ExecutionState::Completed {
+                return Err(format!(
+                    "attempt did not complete but reports evaluated finding `{id}`"
+                ));
+            }
+            if finding.execution != ExecutionState::Completed {
+                return Err(format!("evaluated finding `{id}` did not complete"));
+            }
+        }
+    }
+    Ok(())
+}
+
+crate::json_object! {
+    #[serde(tag = "status", rename_all = "snake_case")]
+    pub enum ComparisonVerdict {
+        Comparable {
+            obligation_id: ObligationId,
+            metric: String,
+            left_value: Measure,
+            right_value: Measure,
+            same_body_digest: bool,
+        },
+        Refused {
+            obligation_id: ObligationId,
+            reason: RefusalReason,
+            detail: String,
+        },
+    } => check_verdict
+}
+
+fn check_verdict(verdict: &ComparisonVerdict) -> Result<(), String> {
+    if let ComparisonVerdict::Comparable {
+        metric,
+        left_value,
+        right_value,
+        ..
+    } = verdict
+    {
+        check_comparison_value(metric, left_value)?;
+        check_comparison_value(metric, right_value)?;
+    }
+    Ok(())
 }

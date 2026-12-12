@@ -700,9 +700,39 @@
         "prediction_sha256": {"type": "string"},
         "covariance_sha256": {"type": "string"},
         "axis_sha256": {"type": "string"},
-        "value": {"oneOf": [{"$ref": "#/$defs/quantity"}, {"const": "entire admitted box"}]},
+        "value": true,
         "unit": {"type": "string"}
-      }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "metric": {"enum": ["chi2", "chi2_min", "predicted", "interval_membership", "excess", "p_value"]},
+            "value": {"$ref": "#/$defs/quantity"}
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "metric": {"const": "chi2.hi"},
+            "value": {"$ref": "#/$defs/rational"}
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "metric": {"const": "q_dmap"},
+            "value": {"$ref": "#/$defs/interval_bound"}
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "metric": {"const": "published_contour_membership"},
+            "value": {"const": "entire admitted box"}
+          }
+        }
+      ]
     }
   }
 }

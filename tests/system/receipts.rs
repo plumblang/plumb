@@ -314,11 +314,14 @@ fn matches_structure(
             .any(|branch| matches_structure(value, branch, root));
     }
     if let Some(branches) = schema["oneOf"].as_array() {
-        return branches
+        let matched = branches
             .iter()
             .filter(|branch| matches_structure(value, branch, root))
             .count()
             == 1;
+        if !matched || schema.get("type").is_none() {
+            return matched;
+        }
     }
     if let Some(constant) = schema.get("const") {
         return value == constant;
@@ -362,8 +365,11 @@ fn matches_structure(
         return fields.iter().all(|(key, field)| {
             let definition = schema["properties"]
                 .get(key)
-                .unwrap_or(&schema["additionalProperties"]);
-            definition.is_object() && matches_structure(field, definition, root)
+                .or_else(|| schema.get("additionalProperties"));
+            definition.is_none_or(|sub| {
+                sub.as_bool()
+                    .unwrap_or_else(|| matches_structure(field, sub, root))
+            })
         });
     }
     if let Some(items) = value.as_array() {
@@ -499,6 +505,85 @@ fn interval_receipts_and_reports_keep_exact_bounds_and_verdicts() {
     let markdown = std::fs::read_to_string(attempt.join("report.md")).unwrap();
     assert!(markdown.contains("COMPARED(chi2=[1, 9])"));
     assert!(plumb::report::render_compare_verdicts(&verdicts).contains("left=[1, 9] right=[1, 9]"));
+}
+
+#[test]
+fn comparison_metrics_require_matching_values_in_records_and_verdicts() {
+    use plumb::domain::{ComparisonRecord, ComparisonVerdict};
+    use serde::Deserialize;
+    use serde_json::{Value, json};
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("scores.plumb");
+    std::fs::write(&target, BOUNDED).unwrap();
+    let receipt = run_check(&target, RunOptions::default()).unwrap().receipt;
+    let saved = serde_json::to_value(receipt).unwrap();
+    let mut record =
+        saved["body"]["findings"]["inside"]["disposition"]["outcome"]["record"].clone();
+    let schema: Value = serde_json::from_str(RECEIPT_SCHEMA).unwrap();
+    let check_record = |record: &Value, expected: bool| {
+        assert_eq!(
+            matches_structure(record, &schema["$defs"]["comparison_record"], &schema),
+            expected,
+            "{record}"
+        );
+        assert_eq!(
+            ComparisonRecord::deserialize(record.clone()).is_ok(),
+            expected,
+            "{record}"
+        );
+    };
+    check_record(&record, true);
+    let mut extra = record.clone();
+    extra["note"] = json!("unknown");
+    check_record(&extra, false);
+    let mut missing = record.clone();
+    missing.as_object_mut().unwrap().remove("unit");
+    check_record(&missing, false);
+    let duplicate = record
+        .to_string()
+        .replacen('{', r#"{"metri\u0063":"chi2","#, 1);
+    assert!(serde_json::from_str::<ComparisonRecord>(&duplicate).is_err());
+    let interval = json!({"lo":"9007199254740993/2", "hi":"9007199254740995/2"});
+    let label = json!("entire admitted box");
+    for (metric, valid, invalid) in [
+        ("chi2", interval.clone(), label.clone()),
+        ("chi2_min", json!("1/3"), label.clone()),
+        ("chi2.hi", json!("5/2"), interval.clone()),
+        ("q_dmap", interval.clone(), json!("5/2")),
+        (
+            "interval_membership",
+            json!({"lo":"-1/3","hi":"2/3"}),
+            label.clone(),
+        ),
+        ("predicted", json!("-5/3"), label.clone()),
+        ("excess", json!("0"), label.clone()),
+        ("p_value", json!("1/2"), label.clone()),
+        (
+            "published_contour_membership",
+            label.clone(),
+            interval.clone(),
+        ),
+    ] {
+        record["metric"] = json!(metric);
+        record["value"] = valid.clone();
+        check_record(&record, true);
+        let verdict = json!({"status":"comparable", "obligation_id":"inside", "metric":metric,
+            "left_value":valid, "right_value":valid, "same_body_digest":true});
+        assert!(ComparisonVerdict::deserialize(verdict.clone()).is_ok());
+        for field in ["left_value", "right_value"] {
+            let mut bad = verdict.clone();
+            bad[field] = invalid.clone();
+            assert!(
+                ComparisonVerdict::deserialize(bad).is_err(),
+                "{metric} {field}"
+            );
+        }
+        record["value"] = invalid;
+        check_record(&record, false);
+        record["value"] = valid;
+        record["metric"] = json!("unknown");
+        check_record(&record, false);
+    }
 }
 
 #[test]
