@@ -241,11 +241,13 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--obligation <O>] [--locked]` | Group the assumptions a result rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [--obligation <O>]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
+| `plumb diff <old.json> <new.json> [--json]` | Inspect scientific changes, provenance, packaging and comparison refusals. Use `compare` for the full comparability check. |
+| `plumb replay <receipt.json> [--target <file.plumb>] [--json]` | Reproduce a `--locked` check or audit offline with the same executable and pinned inputs. A reproduced conflict also exits with 0. See `plumb doc replay` for required files and limitations. |
 | `plumb fmt <file.plumb>` | Format a file in place. |
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |
 | `plumb data fetch [--all \| <module>...] \| path \| clean` | Prefetch, inspect, or clear cached standard-library data files (verified by SHA-256 against the embedded lockfile; pass `--offline` / `PLUMB_OFFLINE=1` for zero-network runs or `PLUMB_DATA_MIRROR` for `https://`/`file://` mirrors). |
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
-| `plumb serve` | Keep one checker running: send `check`, `audit`, `goals`, `axioms` or `show` requests as JSON lines and get the `--json` output back for each. |
+| `plumb serve` | Send `check`, `audit`, `goals`, `axioms`, `show`, `diff` or `replay` requests as JSON lines and get each command's `--json` output. |
 
 For a tight edit-and-check loop, start `plumb serve` once and write one
 request per line, such as `{"id": 1, "method": "audit", "params": {"target":
@@ -255,7 +257,9 @@ carries the same `id`, the command's `exit_code`, and its `--json` output as
 case. Unknown fields, duplicate keys and malformed lines get an `error` with
 `code` `parse_error`, `invalid_request` or `invalid_params`, and the server
 keeps running. Edited files are re-read on every request, and unchanged
-imported modules are not checked again. See [Verdicts and
+imported modules can be reused. For `diff` supply `old` and `new`. For
+`replay` supply `receipt` and optionally `target`, `std`, `witness` or `fix`.
+Replay always checks afresh. See [Verdicts and
 receipts](guide/06-verdicts-and-receipts.md#a-long-lived-checker-for-agents-plumb-serve).
 
 Use `--json` for structured output from checks and audits. See the [editor

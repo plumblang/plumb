@@ -77,6 +77,11 @@ mod tests {
         assert_eq!(find_page("stdlib").unwrap().slug, "std");
         assert_eq!(find_page("lean").unwrap().slug, "checkers");
         assert_eq!(find_page("parity").unwrap().slug, "verdicts");
+        for topic in ["compare", "diff", "replay"] {
+            let page = find_page(topic).unwrap();
+            assert_eq!(page.slug, "verdicts");
+            assert!(page.content.contains(&format!("plumb {topic}")));
+        }
         assert!(find_page("nonexistent-topic").is_none());
         assert_eq!(
             find_std_module("std.astronomy.ladder.cepheids")

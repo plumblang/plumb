@@ -543,6 +543,9 @@ pub const DOC_PAGES: &[DocPage] = &[
             "6",
             "06",
             "receipts",
+            "compare",
+            "diff",
+            "replay",
             "cli",
             "expect",
             "refusals",
@@ -555,7 +558,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         ],
         path: "guide/06-verdicts-and-receipts.md",
         title: "Verdicts, Receipts & CLI Reference",
-        summary: "Verdicts and refusal reasons, expect syntax, receipt.json structure, open goals (plumb goals), assumption groups (plumb axioms), plumb parity for MCMC/fitters, plumb serve for agents, CLI commands, and exit codes.",
+        summary: "Verdicts and refusal reasons, expect syntax, receipt.json structure, plumb compare, diff and replay, open goals (plumb goals), assumption groups (plumb axioms), plumb parity for MCMC/fitters, plumb serve for agents, CLI commands, and exit codes.",
         content: include_str!("../../../../guide/06-verdicts-and-receipts.md"),
     },
     DocPage {

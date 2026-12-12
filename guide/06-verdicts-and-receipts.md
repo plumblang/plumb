@@ -491,6 +491,59 @@ Typical 2-model pattern:
 2. Create `model_a.plumb` and `model_b.plumb`, each doing `import data_module` and declaring `compare main_fit: my_obs ~ ...` with the same check name `main_fit`.
 3. Run `plumb check model_a.plumb --out runs/a`, `plumb check model_b.plumb --out runs/b`, and `plumb compare runs/a/receipt.json runs/b/receipt.json`.
 
+## What changed (`plumb diff`)
+
+```sh
+plumb diff runs/a/receipt.json runs/b/receipt.json --json
+```
+
+Both `diff` and `replay` accept a receipt or the single attempt directory
+containing it. They check the receipt format and digests before using it.
+Receipts must include the Plumb build ID and executable hash. Keep a trusted
+copy of the receipt. Its hashes detect inconsistent edits but cannot identify
+the author.
+
+`scientific` shows changes to the status, tested domain, assumptions,
+observations and lineage, measures, coverage, conflict evidence, refusals
+and open goals. A conflict can persist while its witness changes.
+`provenance` tracks identities such as the executable, inputs and locks.
+`packaging` covers the target path, parent, time and cache hits. Each change
+gives an `area`, a JSON Pointer `path` and the `old` and `new` values where
+present. `same_body` includes the compiled program's identity.
+
+`comparison_refusals` explains comparability failures for changed findings
+or a changed standard library lock. Use `plumb compare` to establish
+comparability across all checks, even when the diff is empty.
+
+## Reproduce a locked attempt offline (`plumb replay`)
+
+When creating a study, lock the workspace before saving the attempt.
+
+```sh
+plumb lock .
+plumb check model.plumb --locked --out runs/a
+plumb replay runs/a/receipt.json --json
+```
+
+Keep the exact Plumb executable, `plumb.lock`, sources and data alongside
+the receipt. Have the pinned standard library data available locally in the
+data cache or a `file://` mirror. Replay checks these identities and reruns
+the study with fresh results, even in `serve`. It never fetches data over
+the network, updates the lock or rewrites the attempt. It refuses runs
+requiring Lean, Lake, CLASS or CAMB.
+
+Relative targets resolve from the current directory. For a moved workspace
+use `plumb replay runs/a --target /archive/model.plumb`. Supply `--std DIR`
+for a custom standard library. Replay selects a named audit's recorded
+`--case` automatically. If you originally supplied an external `--witness`
+or `--fix` file, pass that option again with a byte-identical copy.
+
+`status: "reproduced"` means the complete receipt body matched, including
+any scientific conflict or blocked result. Time and cache hits do not enter
+this test. `status: "mismatch"` includes both body hashes and the scientific
+changes. A missing input, changed executable or unverified lock gives an
+error before replay can establish a match.
+
 ## A long-lived checker for agents (`plumb serve`)
 
 An agent iterating on a module can keep one `plumb serve` process open instead
@@ -522,6 +575,8 @@ again, whatever its modification time.
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
+| `diff` | `old`, `new` | `plumb --json diff` |
+| `replay` | `receipt`, optional `target`, `std`, `witness`, `fix` | `plumb --json replay` |
 | `invalidate` | none | Drops the checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` filters, and `force`
@@ -573,6 +628,8 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--obligation <name>] [--locked]` | Group the assumptions a module, audit or obligation rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [--obligation <name>]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
+| `plumb diff <old.json> <new.json>` | Describe scientific, provenance and packaging changes. |
+| `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
 | `plumb list <units \| roles \| modules \| scopes \| checkers> [--filter <q>]` | List entries, optionally filtering by substring. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
@@ -586,7 +643,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
-| `plumb serve` | Answer `check`, `audit`, `goals`, `axioms` and `show` requests as JSON lines over standard input and output, keeping checked modules warm between requests. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
+| `plumb serve` | Answer `check`, `audit`, `goals`, `axioms`, `show`, `diff` and `replay` requests as JSON lines over standard input and output. See [above](#a-long-lived-checker-for-agents-plumb-serve). |
 
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.
@@ -622,9 +679,10 @@ filters when a study requires those checks too.
 
 - **`0`** means the check completed. Scientific conflicts and blocked or
   unresolved findings are valid outcomes. For example, a missing Lean sidecar
-  can yield `blocked missing_asset` in a live run.
+  can yield `blocked missing_asset` in a live run. A completed `diff` exits
+  with `0` even when it finds changes. A reproduced attempt also exits with `0`.
 - **`1`** means a completed `check` or `audit` matched a repeatable
-  `--deny <filter>` condition.
+  `--deny <filter>` condition, or a completed `replay` produced a different body.
 - **`2`** means an input or validation error. Examples include a missing
   `.plumb` entry or declared data file, malformed data, failed expectations
   during `validate`, a missing or stale pin under `--locked`, a tampered or
