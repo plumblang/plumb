@@ -288,6 +288,7 @@ fn scale_coordinates(
             })?;
             Ok(Coord {
                 name: coordinate.name,
+                role: coordinate.role,
                 source: coordinate.source,
                 value_si: Real::Exact(coordinate.value).scale_unit(&unit_scale),
                 unit_scale,
@@ -2927,6 +2928,33 @@ impl<'a> Kernel<'a> {
         let mut checked = BTreeSet::new();
         let mut fallback = None;
         let mut at_roles = BTreeMap::new();
+        // Another selected observation can establish the physical input of an
+        // otherwise unsigned arm, independently of comparison order.
+        let mut bound_roles = elab::BoundCoordinateRoles::new();
+        for run in runs {
+            for &i in &run.selected {
+                let row = &run.rows[i];
+                let Some(role) = row
+                    .role
+                    .as_deref()
+                    .and_then(|key| self.p.canonical_role(key))
+                else {
+                    continue;
+                };
+                for coord in &row.coords {
+                    if let Some(key) = coord
+                        .role
+                        .as_deref()
+                        .and_then(|key| self.p.canonical_role(key))
+                    {
+                        bound_roles
+                            .entry((role, &coord.name))
+                            .or_default()
+                            .insert(key);
+                    }
+                }
+            }
+        }
         for run in runs {
             for &i in &run.selected {
                 let row = &run.rows[i];
@@ -3005,6 +3033,7 @@ impl<'a> Kernel<'a> {
                         dims.into_iter(),
                         &coordinate_dims,
                         &arms,
+                        &bound_roles,
                     )
                     .map_err(refuse)?;
                 }

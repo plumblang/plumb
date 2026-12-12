@@ -2142,6 +2142,14 @@ fn arm_argument_dimensions(arm: &Arm, args: &[Arg], dims: Vec<Dim>) -> Option<Ve
 }
 
 type CoordinateArms<'p> = BTreeMap<String, (Option<&'p ResolvedTheory>, &'p Arm)>;
+pub type BoundCoordinateRoles<'p> = BTreeMap<(&'p str, &'p str), BTreeSet<&'p str>>;
+
+struct CoordinateCalls<'p> {
+    root: &'p str,
+    arms: &'p CoordinateArms<'p>,
+    bound_roles: &'p BoundCoordinateRoles<'p>,
+    definitions: BTreeMap<(String, String), coordinates::Identity>,
+}
 
 struct CoordinateRow<'p> {
     unit: Dim,
@@ -2202,6 +2210,7 @@ pub fn check_coordinate_arm(
     dimensions: impl Iterator<Item = Dim>,
     coordinates: &BTreeMap<&str, Dim>,
     arms: &CoordinateArms<'_>,
+    bound_roles: &BoundCoordinateRoles<'_>,
 ) -> Result<(), String> {
     let mut memo = DefDimensions::new();
     let mut typer = Typer::new(
@@ -2211,7 +2220,12 @@ pub fn check_coordinate_arm(
         &program.observable_shapes,
         &mut memo,
     );
-    typer.coordinate_arms = Some(arms);
+    typer.coordinate_calls = Some(CoordinateCalls {
+        root: role,
+        arms,
+        bound_roles,
+        definitions: BTreeMap::new(),
+    });
     typer.coordinate_row = Some(CoordinateRow {
         unit: program
             .resolved
@@ -2269,7 +2283,7 @@ struct Typer<'p, 'm> {
     active_arms: BTreeSet<Span>,
     checked_arms: BTreeMap<Span, Vec<Option<Vec<Dim>>>>,
     known_dimensions: bool,
-    coordinate_arms: Option<&'p CoordinateArms<'p>>,
+    coordinate_calls: Option<CoordinateCalls<'p>>,
     coordinate_row: Option<CoordinateRow<'p>>,
     p: &'p ResolvedProgram,
     typed_tables: &'p BTreeMap<String, TypedTable>,
@@ -2300,7 +2314,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             active_arms: BTreeSet::new(),
             checked_arms: BTreeMap::new(),
             known_dimensions: false,
-            coordinate_arms: None,
+            coordinate_calls: None,
             coordinate_row: None,
             p,
             typed_tables,
@@ -2712,6 +2726,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             None => self.infer(&def.body, &mut scope),
         };
         self.active.remove(&key);
+        self.remember_coordinate(&key, &def.body, &scope);
         self.memo.insert(key, result.clone());
         result
     }
@@ -2727,7 +2742,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn lookup_value(&mut self, path: &Path, scope: &Scope<'p>) -> Dim {
         let p = self.p;
         match path.segments.as_slice() {
-            _ if path.role_ref().is_some() && self.coordinate_arms.is_some() => {
+            _ if path.role_ref().is_some() && self.coordinate_calls.is_some() => {
                 self.call(path, &[], &mut scope.clone())
             }
             _ if let Some(role) = path.role_ref() => {
@@ -2779,6 +2794,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                             self.infer(&convention.value, &mut scope)
                         };
                         self.active.remove(&key);
+                        self.remember_coordinate(&key, &convention.value, &scope);
                         self.memo.insert(key, dim.clone());
                         return dim;
                     }
@@ -3124,8 +3140,9 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn coordinate_arm(&mut self, role: &str, dimensions: impl Iterator<Item = Dim>) {
         let Some((theory, arm)) = self
-            .coordinate_arms
-            .and_then(|arms| arms.get(role))
+            .coordinate_calls
+            .as_ref()
+            .and_then(|calls| calls.arms.get(role))
             .copied()
         else {
             return;
@@ -3140,7 +3157,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let mut scope = Scope::in_theory(theory);
         for (binder, dim) in arm.binders.iter().zip(dimensions) {
-            let label = coordinates::Identity::Labels(BTreeSet::from([binder.text.clone()]));
+            let label = self.binder_identity(role, &binder.text);
             scope.push(&binder.text, Bind::Coordinate(label, dim));
         }
         let want = self
@@ -3160,8 +3177,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn call(&mut self, callee: &Path, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         if let Some(role) = callee.role_ref()
             && let Some((_, arm)) = self
-                .coordinate_arms
-                .and_then(|arms| arms.get(role))
+                .coordinate_calls
+                .as_ref()
+                .and_then(|calls| calls.arms.get(role))
                 .copied()
             && !(args.is_empty() && !arm.binders.is_empty())
         {
@@ -3186,16 +3204,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                     continue;
                 };
                 let (index, input) = unused.remove(at);
-                if self.p.roles[role].coordinates.is_empty()
-                    && arg.name.is_none()
-                    && let Some(coordinates::Identity::Labels(sources)) =
-                        coordinates::identity(&arg.value, scope)
-                    && let Some(source) = sources.iter().find(|source| *source != input)
-                {
-                    self.call_error(
-                        arg.value.span,
-                        format!("coordinate `{source}` cannot supply `{input}` of `{role}` by position. Declare the physical input roles or map the coordinate explicitly"),
-                    );
+                if self.p.roles[role].coordinates.is_empty() && arg.name.is_none() {
+                    self.check_positional_input(role, input, &arg.value, scope);
                 }
                 dims[index] = dim;
             }
@@ -4132,8 +4142,8 @@ impl<'p, 'm> Typer<'p, 'm> {
         let dim = self.infer(value, scope);
         let bind = if self.ode_zero(value) {
             Bind::BareZero
-        } else if let Some(bind) = coordinates::alias(value, scope, &dim) {
-            bind
+        } else if let Some(key) = self.coordinate_identity(value, scope) {
+            Bind::Coordinate(key, dim.clone())
         } else if matches!(dim, Dim::Any) {
             self.expr_result_type(value, scope.clone(), 0)
                 .map(SignatureType::into_bind)

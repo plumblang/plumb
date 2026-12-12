@@ -143,91 +143,221 @@ fn check_row(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Identity {
     Role(String),
-    Labels(BTreeSet<String>),
+    Sources(BTreeSet<Source>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Source {
+    Binder(String),
+    Role(String),
 }
 
 // A role is guaranteed only on both branches. A forwarded label needs
 // to match its receiving binder on either branch.
 fn combined(left: Option<Identity>, right: Option<Identity>) -> Option<Identity> {
     match (left, right) {
-        (Some(Identity::Labels(mut a)), Some(Identity::Labels(b))) => {
+        (Some(Identity::Sources(mut a)), Some(Identity::Sources(b))) => {
             a.extend(b);
-            Some(Identity::Labels(a))
+            Some(Identity::Sources(a))
         }
-        (label @ Some(Identity::Labels(_)), _) | (_, label @ Some(Identity::Labels(_))) => label,
+        (label @ Some(Identity::Sources(_)), _) | (_, label @ Some(Identity::Sources(_))) => label,
         (a, b) if a == b => a,
         _ => None,
     }
 }
 
-// A calculation does not prove a coordinate role. For an unsigned callee
-// it still matters which positional binders the calculation forwarded.
-fn forwarded<'e>(
-    inputs: impl IntoIterator<Item = &'e Expr>,
-    scope: &Scope<'_>,
-) -> Option<Identity> {
-    if !scope
-        .locals
-        .iter()
-        .any(|(_, bind)| matches!(bind, Bind::Coordinate(Identity::Labels(_), _)))
-    {
-        return None;
+impl<'p> Typer<'p, '_> {
+    fn bound_inputs<'a>(&'a self, role: &str, binder: &'a str) -> Option<&'a BTreeSet<&'p str>> {
+        self.coordinate_calls
+            .as_ref()?
+            .bound_roles
+            .get(&(self.p.canonical_role(role)?, binder))
     }
-    let mut labels = BTreeSet::new();
-    for input in inputs {
-        if let Some(Identity::Labels(names)) = identity(input, scope) {
-            labels.extend(names);
-        }
-    }
-    (!labels.is_empty()).then_some(Identity::Labels(labels))
-}
 
-pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
-    match &expr.kind {
-        ExprKind::Name(path) => {
-            if let Some(role) = path.role_ref() {
-                return Some(Identity::Role(role.into()));
+    pub(super) fn binder_identity(&self, role: &str, binder: &str) -> Identity {
+        let mut sources = BTreeSet::from([Source::Binder(binder.to_owned())]);
+        if let Some(key) = self
+            .p
+            .roles
+            .get(role)
+            .and_then(|decl| decl.coordinates.iter().find(|c| c.name.text == binder))
+            .and_then(|c| self.p.canonical_role(&c.role.dotted()))
+        {
+            sources.insert(Source::Role(key.to_owned()));
+        } else if let Some(inputs) = self.bound_inputs(role, binder) {
+            sources.extend(inputs.iter().map(|r| Source::Role((*r).to_owned())));
+        }
+        Identity::Sources(sources)
+    }
+
+    pub(super) fn check_positional_input(
+        &mut self,
+        role: &str,
+        input: &str,
+        expr: &Expr,
+        scope: &Scope<'p>,
+    ) {
+        let Some(Identity::Sources(sources)) = self.coordinate_identity(expr, scope) else {
+            return;
+        };
+        let expected = self.bound_inputs(role, input);
+        for source in sources {
+            let mismatch = match source {
+                Source::Binder(label) if label != input => format!("coordinate `{label}`"),
+                Source::Role(output)
+                    if expected.is_some_and(|roles| roles.iter().any(|r| *r != output)) =>
+                {
+                    format!("coordinate role `{output}`")
+                }
+                _ => continue,
+            };
+            self.call_error(expr.span, format!("{mismatch} cannot supply `{input}` of `{role}` by position. Declare the physical input roles or map the coordinate explicitly"));
+            break;
+        }
+    }
+
+    pub(super) fn remember_coordinate(
+        &mut self,
+        key: &(String, String),
+        expr: &Expr,
+        scope: &Scope<'p>,
+    ) {
+        if self.coordinate_calls.is_some()
+            && let Some(id) = self.coordinate_identity(expr, scope)
+            && let Some(calls) = &mut self.coordinate_calls
+        {
+            calls.definitions.insert(key.clone(), id);
+        }
+    }
+
+    fn defined_coordinate(&self, path: &Path, scope: &Scope<'p>) -> Option<Identity> {
+        let calls = self.coordinate_calls.as_ref()?;
+        let key = match self.callee(path, scope) {
+            Callee::Def(owner, def) => (
+                owner.map(|t| t.name.clone()).unwrap_or_default(),
+                def.name.text.clone(),
+            ),
+            Callee::Opaque if self.p.conventions.contains_key(&path.dotted()) => {
+                ("@convention".into(), path.dotted())
             }
-            if !path.declaration
-                && let [name] = path.segments.as_slice()
-                && let Some(Bind::Coordinate(key, _)) = scope.local(&name.text)
-            {
-                return Some(key.clone());
+            _ => return None,
+        };
+        calls.definitions.get(&key).cloned()
+    }
+
+    // A calculation does not prove a coordinate role. For an unsigned callee
+    // it still matters which positional binders the calculation forwarded.
+    fn forwarded<'e>(
+        &self,
+        inputs: impl IntoIterator<Item = &'e Expr>,
+        scope: &Scope<'p>,
+    ) -> Option<Identity> {
+        self.coordinate_calls.as_ref()?;
+        let mut labels = BTreeSet::new();
+        for input in inputs {
+            if let Some(Identity::Sources(names)) = self.coordinate_identity(input, scope) {
+                labels.extend(names);
             }
-            None
         }
-        ExprKind::Call { callee, args } => callee
-            .role_ref()
-            .map(|role| Identity::Role(role.into()))
-            .or_else(|| forwarded(args.iter().map(|a| &a.value), scope)),
-        ExprKind::Binary { lhs, rhs, .. } => forwarded([lhs.as_ref(), rhs.as_ref()], scope),
-        ExprKind::Unary { operand, .. } => forwarded([operand.as_ref()], scope),
-        ExprKind::Array(elements) => forwarded(elements, scope),
-        ExprKind::Subscript { base, .. } => forwarded([base.as_ref()], scope),
-        ExprKind::Deriv { body, .. } => forwarded([body.as_ref()], scope),
-        ExprKind::Fold {
-            var, over, body, ..
-        } => {
-            let mut inner = scope.clone();
-            inner.push(&var.text, Bind::Val(Dim::Any));
-            combined(
-                forwarded([over.as_ref()], scope),
-                forwarded([body.as_ref()], &inner),
-            )
+        (!labels.is_empty()).then_some(Identity::Sources(labels))
+    }
+
+    pub(super) fn coordinate_identity(&self, expr: &Expr, scope: &Scope<'p>) -> Option<Identity> {
+        match &expr.kind {
+            ExprKind::Name(path) => {
+                if let Some(role) = path.role_ref() {
+                    return self.role_identity(role, &[], scope);
+                }
+                if !path.declaration
+                    && let [name] = path.segments.as_slice()
+                    && let Some(Bind::Coordinate(key, _)) = scope.local(&name.text)
+                {
+                    return Some(key.clone());
+                }
+                self.defined_coordinate(path, scope)
+            }
+            ExprKind::Index { base, column } => {
+                let ExprKind::Name(path) = &base.kind else {
+                    return None;
+                };
+                let table = path.dotted();
+                if !path.declaration && scope.local(&table).is_some() {
+                    return None;
+                }
+                let root = self.coordinate_calls.as_ref()?.root;
+                let binder = column_binder(self.p, &table, &column.value)?;
+                self.coordinate_row
+                    .as_ref()?
+                    .coordinates
+                    .contains_key(binder)
+                    .then(|| self.binder_identity(root, binder))
+            }
+            ExprKind::Call { callee, args } => {
+                if let Some(role) = callee.role_ref() {
+                    return self.role_identity(role, args, scope);
+                }
+                combined(
+                    self.forwarded(args.iter().map(|a| &a.value), scope),
+                    self.defined_coordinate(callee, scope),
+                )
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.forwarded([lhs.as_ref(), rhs.as_ref()], scope)
+            }
+            ExprKind::Unary { operand, .. } => self.forwarded([operand.as_ref()], scope),
+            ExprKind::Array(elements) => self.forwarded(elements, scope),
+            ExprKind::Subscript { base, .. } => self.forwarded([base.as_ref()], scope),
+            ExprKind::Deriv { body, .. } => self.forwarded([body.as_ref()], scope),
+            ExprKind::Fold {
+                var, over, body, ..
+            } => {
+                let mut inner = scope.clone();
+                inner.push(&var.text, Bind::Val(Dim::Any));
+                combined(
+                    self.forwarded([over.as_ref()], scope),
+                    self.forwarded([body.as_ref()], &inner),
+                )
+            }
+            ExprKind::Lookup { var, body, .. } => {
+                let mut inner = scope.clone();
+                inner.push(&var.text, Bind::Val(Dim::Any));
+                self.forwarded([body.as_ref()], &inner)
+            }
+            ExprKind::Let { var, value, body } => {
+                let mut inner = scope.clone();
+                let bind = self
+                    .coordinate_identity(value, scope)
+                    .map_or(Bind::Val(Dim::Any), |id| Bind::Coordinate(id, Dim::Any));
+                inner.push(&var.text, bind);
+                self.coordinate_identity(body, &inner)
+            }
+            ExprKind::If { yes, no, .. } => combined(
+                self.coordinate_identity(yes, scope),
+                self.coordinate_identity(no, scope),
+            ),
+            _ => None,
         }
-        ExprKind::Lookup { var, body, .. } => {
-            let mut inner = scope.clone();
-            inner.push(&var.text, Bind::Val(Dim::Any));
-            forwarded([body.as_ref()], &inner)
+    }
+
+    fn role_identity(&self, role: &str, args: &[Arg], scope: &Scope<'p>) -> Option<Identity> {
+        if self.coordinate_calls.is_none() {
+            return Some(Identity::Role(role.into()));
         }
-        ExprKind::Let { var, value, body } => {
-            let mut inner = scope.clone();
-            let bind = alias(value, scope, &Dim::Any).unwrap_or(Bind::Val(Dim::Any));
-            inner.push(&var.text, bind);
-            identity(body, &inner)
+        let output = self.p.canonical_role(role)?;
+        let result = Some(Identity::Sources(BTreeSet::from([Source::Role(
+            output.to_owned(),
+        )])));
+        // A typed change of coordinate establishes its own role. An
+        // unsigned call or same-role relay still forwards its inputs.
+        let inputs = &self.p.roles.get(role)?.coordinates;
+        if !inputs.is_empty()
+            && inputs
+                .iter()
+                .all(|c| self.p.canonical_role(&c.role.dotted()) != Some(output))
+        {
+            return result;
         }
-        ExprKind::If { yes, no, .. } => combined(identity(yes, scope), identity(no, scope)),
-        _ => None,
+        combined(result, self.forwarded(args.iter().map(|a| &a.value), scope))
     }
 }
 
@@ -331,7 +461,9 @@ impl<'p> Typer<'p, '_> {
         let Some(role) = path.role_ref().and_then(|key| self.p.roles.get(key)) else {
             return;
         };
-        if role.coordinates.is_empty() || self.role_arms.is_some() || self.coordinate_arms.is_some()
+        if role.coordinates.is_empty()
+            || self.role_arms.is_some()
+            || self.coordinate_calls.is_some()
         {
             return;
         }
@@ -379,7 +511,7 @@ impl<'p> Typer<'p, '_> {
             if arg.name.is_some() && literal(&arg.value) {
                 continue;
             }
-            let actual = identity(&arg.value, scope);
+            let actual = self.coordinate_identity(&arg.value, scope);
             if !matches!(&actual, Some(Identity::Role(role)) if role == &key) {
                 let got = match actual {
                     Some(Identity::Role(name)) => format!("role `{name}`"),
@@ -411,8 +543,4 @@ impl<'p> Typer<'p, '_> {
             ));
         }
     }
-}
-
-pub(super) fn alias(expr: &Expr, scope: &Scope<'_>, dim: &Dim) -> Option<Bind> {
-    identity(expr, scope).map(|key| Bind::Coordinate(key, dim.clone()))
 }

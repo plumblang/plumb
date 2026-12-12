@@ -2828,6 +2828,7 @@ pub struct RowCtx {
 #[doc(hidden)]
 pub struct Coord {
     pub(super) name: String,
+    pub(super) role: Option<String>,
     pub(super) source: Option<String>,
     #[doc(hidden)]
     pub unit_scale: UnitScale,

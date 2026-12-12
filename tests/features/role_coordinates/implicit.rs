@@ -351,6 +351,92 @@ fn implicit_coordinate_dimensions_follow_the_source_mapping_for_every_stage() {
 }
 
 #[test]
+fn positional_inputs_keep_their_labels_through_role_calls_and_implicit_cells() {
+    let source = r#"
+role epoch.scale_factor
+role epoch.redshift(a: epoch.scale_factor)
+role demo.base: m
+role demo.length(a: epoch.scale_factor): m
+rule convert: (demo.base) -> epoch.scale_factor, epoch.redshift, demo.length {
+  epoch.scale_factor(a) = a
+  epoch.redshift(a) = 1 / a - 1
+  demo.length(a) = base(redshift(a))
+}
+theory model { predict demo.base(z) = z * 1 m }
+artifact scale: Axes from "a.json" coordinates (a: epoch.scale_factor from "raw")
+artifact red: Axes from "z.json" coordinates (z: epoch.redshift)
+artifact grid: Table from "grid.json" axes scale
+measurement first: Vector[scale, m] { value 0.25 m noise gaussian(sigma = 0.1 m) }
+measurement other: Vector[red, m] { value 3 m noise gaussian(sigma = 0.1 m) }
+compare point: first, other ~ model accept chi2 <= 1 by gaussian_ldlt
+compare bound: first, other ~ model accept chi2 <= 1 by bounded_gaussian
+compare joint: first, other ~ model accept chi2 <= 1 by consistency_graph
+"#;
+    let mut store = MemoryStore::default();
+    axis(&mut store, "a.json", &[("row", "demo.length", "raw=1/4")]);
+    axis(&mut store, "z.json", &[("other", "demo.base", "z=3")]);
+    let grid = json!({"schema_version":"plumb.table/v1", "id":"scale", "columns":["raw"],
+        "rows":[{"label":"row","values":{"raw":"1/4"}}]});
+    store.insert_hashed("grid.json", serde_json::to_vec(&grid).unwrap());
+    let run = |src: &str| evaluate(src, &store);
+    for src in [
+        source.to_owned(),
+        source.replace("role demo.base:", "role demo.base(z: epoch.redshift):"),
+    ] {
+        score(&run(&src), THREE, "conflict", "3025/4");
+        score(&run(&src.replace("0.25 m", "3 m")), THREE, "compared", "0");
+    }
+    let call = |expr: &str| source.replace("base(redshift(a))", &format!("base({expr})"));
+    score(&run(&call("z = 1 / a - 1")), THREE, "conflict", "3025/4");
+    for expr in [
+        "scale_factor(a)",
+        "scale_factor(0.25)",
+        "let k = scale_factor(a) in k",
+        "scale_factor(a) + 0",
+        "if a > 0 then scale_factor(a) else 0",
+        r#"grid["raw"]"#,
+        r#"let k = grid["raw"] in k"#,
+    ] {
+        axis_refusal(&run(&call(expr)), THREE);
+    }
+    for decl in [
+        r#"def raw_a = grid["raw"]
+def wrapped = raw_a"#,
+        r#"convention wrapped: Dimensionless = grid["raw"]"#,
+    ] {
+        let hidden = call("wrapped").replace("theory model", &format!("{decl}\ntheory model"));
+        axis_refusal(&run(&hidden), THREE);
+    }
+    let unrelated = source
+        .replace(
+            "role epoch.redshift(a:",
+            "role epoch.redshift\nrole epoch.unrelated(a:",
+        )
+        .replace(
+            "epoch.redshift, demo.length",
+            "epoch.unrelated, demo.length",
+        )
+        .replace("epoch.redshift(a) = 1 / a - 1", "epoch.unrelated(a) = a")
+        .replace("base(redshift(a))", "base(unrelated(a) + 0)");
+    axis_refusal(&run(&unrelated), THREE);
+    let same_label = call("a")
+        .replace(
+            "demo.length(a: epoch.scale_factor)",
+            "demo.length(z: epoch.scale_factor)",
+        )
+        .replace("demo.length(a) = base(a)", "demo.length(z) = base(z)")
+        .replace(
+            "coordinates (a: epoch.scale_factor",
+            "coordinates (z: epoch.scale_factor",
+        );
+    axis_refusal(&run(&same_label), THREE);
+    axis_refusal(
+        &run(&same_label.replace("first, other", "other, first")),
+        THREE,
+    );
+}
+
+#[test]
 fn hidden_offsets_in_transforms_and_stacks_report_axis_mismatches() {
     let base = SOURCE
         .replace(r#"template["mean"]"#, "2 * z * 1 m")
