@@ -5,6 +5,7 @@ use plumb_domain::{
 };
 use plumb_evaluate::compare::consistency::free_parameters;
 use plumb_evaluate::compare::{ComparisonMemo, Factors, combined_inputs, include_condition};
+use plumb_evaluate::consistency::readers::{ReaderDomain, ReaderGoal, Reads};
 use plumb_evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
 use plumb_evaluate::graph::{
     audit_observation, detect_aliased_data_leaves, observable_nuisance_sets, pin_overlap,
@@ -90,13 +91,45 @@ impl CheckInputs {
                 );
             }
         }
-        let mut read = memo.parameters_read(&compare.name).unwrap_or_else(|| {
+        let all_parameters = || {
             theory
                 .params
                 .iter()
                 .map(|param| param.name.text.clone())
                 .collect()
-        });
+        };
+        let mut read = if compare.method.name.text == "exclusion_contour"
+            && p.audit_comparisons.contains(&compare.name)
+            && let [path] = compare.observed.as_slice()
+            && p.observables.contains_key(&path.dotted())
+            && let Some(Ok(plan)) = compare_plan(p, Some(program), compare)
+            && plan.theory.is_some()
+        {
+            // An unproved prerequisite can stop an endpoint before the execution
+            // footprint is recorded. Keep every possible dependency of its plan.
+            let wanted = theory
+                .params
+                .iter()
+                .map(|param| param.name.text.as_str())
+                .collect();
+            let domain = ReaderDomain::new(program, theory, &BTreeMap::new(), &wanted);
+            let reads = Reads::for_observation(
+                program,
+                &plan,
+                compare,
+                memo,
+                domain.as_ref(),
+                ReaderGoal::Activity(&wanted),
+            );
+            if reads.deferred {
+                reads.mentioned
+            } else {
+                reads.confirmed.union(&reads.uncertain).cloned().collect()
+            }
+        } else {
+            memo.parameters_read(&compare.name)
+                .unwrap_or_else(all_parameters)
+        };
         let mut free = free_parameters(program, theory);
         if audit.mode == AuditMode::Search && audit.selects(p, compare) {
             if let Some(fixed) = audit.fixed {

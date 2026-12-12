@@ -2789,3 +2789,56 @@ scope frozen {
         );
     }
 }
+
+#[test]
+fn independent_blocked_contours_do_not_erase_a_certified_likelihood_conflict() {
+    let study = r#"
+role r
+role s
+role t
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+assumption stat.source: StatisticalModel
+assumption regime.extra: RegimeApproximation
+inference endpt: t {
+ noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.source
+ GAP
+}
+theory model { x in [-10,10] z in [0,4] predict r = x predict s = x predict t = FORMULA }
+compare epi: endpt ~ model by exclusion_contour
+claim premise: 1 == 2 by exact_rational
+scope frozen {
+ check left: a accept chi2 <= 100
+ check right: b accept chi2 <= 100
+ accept q_dmap <= 10
+ check CHECK
+}
+"#;
+    for check in ["epi", "endpoint: endpt by exclusion_contour"] {
+        for (condition, after) in [
+            ("conditioned on extra requires regime.extra", ""),
+            ("", " after premise"),
+        ] {
+            let prefix = if after.is_empty() { "" } else { "premise\n check " };
+            let study = study
+                .replace("CHECK", &format!("{prefix}{check}{after}"))
+                .replace("GAP", condition);
+            for (expr, expected) in [
+                ("z", "conflict"),
+                ("z + (x-x)", "conflict"),
+                ("x", "unresolved"),
+            ] {
+                let report = run_on_slice(&study.replace("FORMULA", expr), None, None);
+                let gate = &report.findings["frozen::q_dmap"];
+                assert_eq!(gate.measures["q_dmap.result"], expected, "{expr}");
+                if expected == "conflict" {
+                    assert_eq!(bounds(&report, "frozen::q_dmap", "q_dmap").lo, q_int(18));
+                    assert_eq!(
+                        report.audit_summary.unwrap().empirical,
+                        EmpiricalResult::Conflict
+                    );
+                }
+            }
+        }
+    }
+}
