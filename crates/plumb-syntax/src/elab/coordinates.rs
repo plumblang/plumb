@@ -127,6 +127,20 @@ pub(super) enum Identity {
     Labels(BTreeSet<String>),
 }
 
+// A role is guaranteed only on both branches. A forwarded label needs
+// to match its receiving binder on either branch.
+fn combined(left: Option<Identity>, right: Option<Identity>) -> Option<Identity> {
+    match (left, right) {
+        (Some(Identity::Labels(mut a)), Some(Identity::Labels(b))) => {
+            a.extend(b);
+            Some(Identity::Labels(a))
+        }
+        (label @ Some(Identity::Labels(_)), _) | (_, label @ Some(Identity::Labels(_))) => label,
+        (a, b) if a == b => a,
+        _ => None,
+    }
+}
+
 // A calculation does not prove a coordinate role. For an unsigned callee
 // it still matters which positional binders the calculation forwarded.
 fn forwarded<'e>(
@@ -169,27 +183,31 @@ pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
             .or_else(|| forwarded(args.iter().map(|a| &a.value), scope)),
         ExprKind::Binary { lhs, rhs, .. } => forwarded([lhs.as_ref(), rhs.as_ref()], scope),
         ExprKind::Unary { operand, .. } => forwarded([operand.as_ref()], scope),
+        ExprKind::Array(elements) => forwarded(elements, scope),
+        ExprKind::Subscript { base, .. } => forwarded([base.as_ref()], scope),
+        ExprKind::Deriv { body, .. } => forwarded([body.as_ref()], scope),
+        ExprKind::Fold {
+            var, over, body, ..
+        } => {
+            let mut inner = scope.clone();
+            inner.push(&var.text, Bind::Val(Dim::Any));
+            combined(
+                forwarded([over.as_ref()], scope),
+                forwarded([body.as_ref()], &inner),
+            )
+        }
+        ExprKind::Lookup { var, body, .. } => {
+            let mut inner = scope.clone();
+            inner.push(&var.text, Bind::Val(Dim::Any));
+            forwarded([body.as_ref()], &inner)
+        }
         ExprKind::Let { var, value, body } => {
             let mut inner = scope.clone();
             let bind = alias(value, scope, &Dim::Any).unwrap_or(Bind::Val(Dim::Any));
             inner.push(&var.text, bind);
             identity(body, &inner)
         }
-        ExprKind::If { yes, no, .. } => {
-            // A role is guaranteed only on both branches. A forwarded label
-            // needs to match its receiving binder on either branch.
-            match (identity(yes, scope), identity(no, scope)) {
-                (Some(Identity::Labels(mut a)), Some(Identity::Labels(b))) => {
-                    a.extend(b);
-                    Some(Identity::Labels(a))
-                }
-                (label @ Some(Identity::Labels(_)), _) | (_, label @ Some(Identity::Labels(_))) => {
-                    label
-                }
-                (a, b) if a == b => a,
-                _ => None,
-            }
-        }
+        ExprKind::If { yes, no, .. } => combined(identity(yes, scope), identity(no, scope)),
         _ => None,
     }
 }

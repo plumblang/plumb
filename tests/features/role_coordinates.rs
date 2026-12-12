@@ -330,10 +330,27 @@ compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
         &run(&other.replace("let k = z in k", "a = echo(z)"), rows),
         "compared",
     );
+    result(
+        &run(
+            &other.replace("let k = z in k", "sum(z in range(0, 1), z)"),
+            rows,
+        ),
+        "conflict",
+    );
+    result(
+        &run(&src.replace("let k = z in k", "let v = [z] in v[0]"), rows),
+        "compared",
+    );
     for expr in [
         "z + 0",
         "z / 1",
         "echo(z)",
+        "[z, 1][0]",
+        "let v = [z, 1] in v[0]",
+        "let v = [z] in if z > 0 then v[0] else 0",
+        "sum(i in range(0, 1), z)",
+        "integral(k in range(0, 1), z)",
+        "integral(z in range(0, z), 1)",
         "let k = z + 0 in k",
         "let k = z in 1 * k",
         "let k = echo(z) in k",
