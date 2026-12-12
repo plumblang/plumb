@@ -2785,7 +2785,7 @@ impl<'a> Parser<'a> {
                 Code::UnknownUnit,
                 symbol.span,
                 format!("unknown unit `{}`", symbol.text),
-                "use a unit from the selected standard library (see `plumb list units` or `plumb doc language`). If this is a variable, insert `*` to multiply by it",
+                "run `plumb list units` or `plumb doc language` to see the selected library’s units. If this is a variable, insert `*` to multiply by it",
             ).with_suggestion(&symbol.text, self.units.0.iter().map(String::as_str));
             if let Some(number) = quantity {
                 error.fix = Some(Fix {
