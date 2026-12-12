@@ -604,6 +604,13 @@ Read `audit_summary.tested_domain` to see what the audit actually tested.
   with matching values and units, `witness_obligation` is absent even when
   the checks agree. Partial and conflicting results never advertise a
   verified common point.
+- Local coordinates have their own entries. For example, if `probe` searches
+  the coordinate `z` of the role `duration`, look for
+  `measures["coordinate.duration[z].witness"]` and
+  `measures["coordinate.duration[z].witness.unit"]`. A fixed value uses
+  `.fixed` and `.fixed.unit`. The corresponding premises are
+  `probe::coordinate.box.z` or `probe::coordinate.fixed.z`. Neither entry
+  establishes a value for a theory parameter that happens to be called `z`.
 
 A control and a candidate can inherit a parameter from the same theory.
 When each has one eligible Gaussian comparison, Plumb can try the control’s
