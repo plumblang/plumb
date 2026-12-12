@@ -294,3 +294,67 @@ compare later: c, d ~ trial accept chi2 <= 9 by gaussian_ldlt
         assert_eq!(f.measures["chi2"], "10");
     }
 }
+
+#[test]
+fn unmatched_wrappers_still_expose_inherited_readings_on_their_actual_receiver() {
+    let source = r#"
+role lab.signal: Dimensionless
+theory source {
+    def gain(x) = x
+    def reading(x) = (4*x*x + 4)/(1+x*x) + x - gain(x)
+}
+theory sensor extends source {}
+theory copy extends source {}
+theory varied extends source { def gain(x) = 2*x }
+measurement sample: lab.signal = sensor.reading(1) +- 1
+measurement other: lab.signal = 1 +- 1
+prediction reference: lab.signal = sensor.reading(2) +- 1 {
+    derived from benchmark.response_at_setting
+}
+def relay(x) = x + copy.reading(x)
+theory reused {
+    def wrapped(x) = relay(x) - x
+    predict lab.signal = wrapped(3)
+}
+theory changed { predict lab.signal = varied.reading(3) }
+compare reuse: sample ~ reused accept chi2 <= 9 by gaussian_ldlt
+compare reversed: reference ~ sample accept chi2 <= 9 by gaussian_ldlt
+compare projection: other ~ reused accept chi2 <= 9 by gaussian_ldlt
+compare pass: other ~ changed accept chi2 <= 9 by gaussian_ldlt
+compare conflict_test: sample ~ changed accept chi2 <= 8 by gaussian_ldlt
+"#;
+    let prepared = plumb::check::prepare(
+        &[SourceFile::new("probe.plumb", source)],
+        &BTreeMap::new(),
+        &MemoryStore::default(),
+        None,
+    )
+    .unwrap();
+    let report = plumb::check::check_with_lean_evidence(&prepared, &Default::default(), None);
+    let findings = &report.findings;
+    for name in ["reuse", "reversed"] {
+        blocked(&findings[name], RefusalReason::CircularCalibration, source);
+    }
+    blocked(
+        &findings["projection"],
+        RefusalReason::UnspecifiedUncertainty,
+        source,
+    );
+    assert_eq!(findings["pass"].disposition.class_key(), "compared");
+    assert_eq!(findings["pass"].measures["chi2"], "0");
+    assert_eq!(
+        findings["conflict_test"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(findings["conflict_test"].measures["chi2"], "9");
+
+    let proof = |receiver: Option<&str>, name: &str| {
+        prepared.program.argument_independence[&(receiver.map(str::to_owned), name.to_owned())]
+            .get()
+            .copied()
+    };
+    assert_eq!(proof(Some("copy"), "reading"), Some(true));
+    assert_eq!(proof(Some("varied"), "reading"), Some(false));
+    assert_eq!(proof(Some("reused"), "wrapped"), None);
+    assert_eq!(proof(None, "relay"), None);
+}

@@ -1776,6 +1776,7 @@ struct Leaves<'p> {
     has_fixed: bool,
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
+    matching: Option<&'p Identity>,
     memo: BTreeMap<(String, bool), bool>,
     out: Identity,
 }
@@ -1847,18 +1848,26 @@ fn fixed_value(program: &ElaboratedProgram, receiver: Option<&str>, name: &str, 
     }
 }
 
-fn fixed_origin(program: &ElaboratedProgram, target: &Target<'_>) -> Option<(SymbolId, String)> {
+// Test the canonical origin before proving constancy on the actual receiver.
+// The caller still follows the definition's children even when its own ID cannot match.
+fn fixed_origin(
+    program: &ElaboratedProgram,
+    target: &Target<'_>,
+    relevant: impl FnOnce(&SymbolId) -> bool,
+) -> Option<(SymbolId, String)> {
     let p = &program.resolved;
     match target {
-        Target::Node(Node::Def(d)) if fixed_value(program, None, d, &p.defs[d].def) => {
-            Some((symbol_id(p, d), d.clone()))
+        Target::Node(Node::Def(d)) => {
+            let id = symbol_id(p, d);
+            (relevant(&id) && fixed_value(program, None, d, &p.defs[d].def))
+                .then(|| (id, d.clone()))
         }
-        Target::Node(Node::TheoryDef(t, d))
-            if fixed_value(program, Some(t), d, &p.theories[t].defs[d]) =>
-        {
+        Target::Node(Node::TheoryDef(t, d)) => {
             let owner = p.theories[t].origins.get(d).unwrap_or(t);
             let (module, original) = symbol_id(p, owner);
-            Some(((module, format!("{original}.{d}")), format!("{t}.{d}")))
+            let id = (module, format!("{original}.{d}"));
+            (relevant(&id) && fixed_value(program, Some(t), d, &p.theories[t].defs[d]))
+                .then(|| (id, format!("{t}.{d}")))
         }
         _ => None,
     }
@@ -1874,6 +1883,7 @@ impl<'p> Leaves<'p> {
         Self {
             prog,
             p: &prog.resolved,
+            matching: None,
             memo: BTreeMap::new(),
             out: Identity::default(),
             stochastic_only: false,
@@ -2024,7 +2034,17 @@ impl<'p> Leaves<'p> {
             return Entered::Done(reached);
         }
         self.memo.insert(key.clone(), false);
-        if let Some(((module, name), d)) = fixed_origin(self.prog, &step.target) {
+        if let Some(((module, name), d)) =
+            fixed_origin(self.prog, &step.target, |(module, name)| {
+                self.matching.is_none_or(|other| {
+                    other.leaves.contains_key(&DataLeaf::LiteralOrigin {
+                        module: module.clone(),
+                        name: name.clone(),
+                        kind: LiteralOriginKind::Definition,
+                    })
+                })
+            })
+        {
             if empirical {
                 self.out
                     .empirical_definitions
@@ -2667,6 +2687,7 @@ pub fn detect_circular_calibration<'p>(
         observed.observable(&path.dotted(), |_| {});
     }
     let mut model = Leaves::new(program);
+    model.matching = Some(&observed.out);
     model.model(compare);
     let hit = if model.has_fixed
         && observed.has_fixed

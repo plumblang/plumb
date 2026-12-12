@@ -12,13 +12,21 @@ struct Inputs {
     tables: BTreeSet<DataLeaf>,
 }
 
+#[derive(Clone, Copy)]
+enum Purpose<'a> {
+    Declare,
+    Project(&'a EmpiricalSources),
+    Propagate,
+}
+
 impl Inputs {
     fn collect<'p>(
         program: &'p ElaboratedProgram,
         mut todo: Vec<Step<'p>>,
-        declaring: bool,
+        purpose: Purpose<'_>,
     ) -> Self {
         let p = &program.resolved;
+        let declaring = matches!(purpose, Purpose::Declare);
         let mut seen = BTreeSet::new();
         let mut inputs = Self::default();
         while let Some(step) = todo.pop() {
@@ -58,7 +66,11 @@ impl Inputs {
             if let Some(key) = node_key(p, target)
                 && seen.insert(key)
             {
-                if let Some((id, name)) = fixed_origin(program, target) {
+                if let Some((id, name)) = fixed_origin(program, target, |id| match purpose {
+                    Purpose::Declare => true,
+                    Purpose::Project(source) => source.definitions.contains_key(id),
+                    Purpose::Propagate => false,
+                }) {
                     inputs.scalars.insert(id, name);
                 }
                 todo.extend(children(p, Some(program), target, true));
@@ -71,7 +83,7 @@ impl Inputs {
         program: &'p ElaboratedProgram,
         expr: &'p Expr,
         locals: &[&str],
-        declaring: bool,
+        purpose: Purpose<'_>,
     ) -> Self {
         let mut steps = Vec::new();
         expr_steps(
@@ -82,7 +94,7 @@ impl Inputs {
             true,
             &mut steps,
         );
-        Self::collect(program, steps, declaring)
+        Self::collect(program, steps, purpose)
     }
 }
 
@@ -97,7 +109,7 @@ fn owners(program: &ElaboratedProgram) -> &EmpiricalSources {
                 continue;
             }
             let mut add = |value: &Expr| {
-                let inputs = Inputs::value(program, value, &[], true);
+                let inputs = Inputs::value(program, value, &[], Purpose::Declare);
                 if inputs.operands.is_empty() {
                     for id in inputs.scalars.into_keys() {
                         result
@@ -333,7 +345,8 @@ fn trace<'p>(
             }
         }
     };
-    record(Inputs::collect(program, model, false), &mut todo, None);
+    let project = Purpose::Project(source);
+    record(Inputs::collect(program, model, project), &mut todo, None);
     todo.extend(observed);
     let mut seen = BTreeSet::new();
     while let Some(name) = todo.pop_first() {
@@ -347,7 +360,7 @@ fn trace<'p>(
         for stage in &obs.stages {
             match &stage.node {
                 Stage::Value(expr) => {
-                    let inputs = Inputs::value(program, expr, &[], false);
+                    let inputs = Inputs::value(program, expr, &[], project);
                     let declaring = (inputs.operands.is_empty() && obs.layer != Layer::Prediction)
                         .then_some(name.as_str());
                     record(inputs, &mut todo, declaring);
@@ -355,7 +368,7 @@ fn trace<'p>(
                 Stage::Noise { model, .. } => {
                     for (input, endpoint) in plumb_syntax::ast::noise_inputs(model) {
                         record(
-                            Inputs::value(program, input, &[], false),
+                            Inputs::value(program, input, &[], project),
                             &mut todo,
                             endpoint.then_some(name.as_str()),
                         );
@@ -363,7 +376,7 @@ fn trace<'p>(
                 }
                 Stage::Transform { var, body } => {
                     record(
-                        Inputs::value(program, body, &[&var.text], false),
+                        Inputs::value(program, body, &[&var.text], project),
                         &mut todo,
                         None,
                     );
@@ -372,7 +385,7 @@ fn trace<'p>(
             }
         }
         if !decisions.is_empty() {
-            record(Inputs::collect(program, decisions, false), &mut todo, None);
+            record(Inputs::collect(program, decisions, project), &mut todo, None);
         }
     }
     result
@@ -396,7 +409,7 @@ fn reused_input(
             cmp,
             &mut model,
         );
-        pending.extend(Inputs::collect(program, model, false).operands);
+        pending.extend(Inputs::collect(program, model, Purpose::Propagate).operands);
     }
     let mut seen = BTreeSet::new();
     let mut held = BTreeSet::new();
@@ -416,7 +429,7 @@ fn reused_input(
         for stage in &obs.stages {
             let inputs = match &stage.node {
                 Stage::Value(expr) => {
-                    let mut inputs = Inputs::value(program, expr, &[], false);
+                    let mut inputs = Inputs::value(program, expr, &[], Purpose::Propagate);
                     if !inputs.fixed.is_empty()
                         && !inputs.operands.is_empty()
                         && crate::claims::stationary_centres(
@@ -431,7 +444,9 @@ fn reused_input(
                     }
                     inputs
                 }
-                Stage::Transform { var, body } => Inputs::value(program, body, &[&var.text], false),
+                Stage::Transform { var, body } => {
+                    Inputs::value(program, body, &[&var.text], Purpose::Propagate)
+                }
                 _ => continue,
             };
             if matches!(stage.node, Stage::Value(_))
