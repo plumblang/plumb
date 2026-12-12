@@ -124,7 +124,7 @@ fn check_row(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Identity {
     Role(String),
-    Label(String),
+    Labels(BTreeSet<String>),
 }
 
 pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
@@ -142,9 +142,26 @@ pub(super) fn identity(expr: &Expr, scope: &Scope<'_>) -> Option<Identity> {
             None
         }
         ExprKind::Call { callee, .. } => callee.role_ref().map(|role| Identity::Role(role.into())),
+        ExprKind::Let { var, value, body } => {
+            let mut inner = scope.clone();
+            let bind = alias(value, scope, &Dim::Any).unwrap_or(Bind::Val(Dim::Any));
+            inner.push(&var.text, bind);
+            identity(body, &inner)
+        }
         ExprKind::If { yes, no, .. } => {
-            let yes = identity(yes, scope)?;
-            (identity(no, scope).as_ref() == Some(&yes)).then_some(yes)
+            // A role is guaranteed only on both branches. A forwarded label
+            // needs to match its receiving binder on either branch.
+            match (identity(yes, scope), identity(no, scope)) {
+                (Some(Identity::Labels(mut a)), Some(Identity::Labels(b))) => {
+                    a.extend(b);
+                    Some(Identity::Labels(a))
+                }
+                (label @ Some(Identity::Labels(_)), _) | (_, label @ Some(Identity::Labels(_))) => {
+                    label
+                }
+                (a, b) if a == b => a,
+                _ => None,
+            }
         }
         _ => None,
     }

@@ -3004,7 +3004,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let mut scope = Scope::in_theory(theory);
         for (binder, dim) in arm.binders.iter().zip(dimensions) {
-            let label = coordinates::Identity::Label(binder.text.clone());
+            let label = coordinates::Identity::Labels(BTreeSet::from([binder.text.clone()]));
             scope.push(&binder.text, Bind::Coordinate(label, dim));
         }
         let want = self
@@ -3052,9 +3052,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                 let (index, input) = unused.remove(at);
                 if self.p.roles[role].coordinates.is_empty()
                     && arg.name.is_none()
-                    && let Some(coordinates::Identity::Label(source)) =
+                    && let Some(coordinates::Identity::Labels(sources)) =
                         coordinates::identity(&arg.value, scope)
-                    && source != input
+                    && let Some(source) = sources.iter().find(|source| *source != input)
                 {
                     self.call_error(
                         arg.value.span,

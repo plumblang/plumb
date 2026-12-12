@@ -127,6 +127,7 @@ compare box_check: observed ~ model accept chi2 <= 1 by bounded_gaussian
         src.replace(" accept", " at z = 0.5 accept"),
         forwarded.clone(),
         forwarded.replace("mid(a)", "let z = a in mid(z)"),
+        forwarded.replace("mid(a)", "mid(let k = a in let z = k in z)"),
     ] {
         let bad = run(&source, ["a=0.5", "a=3"]);
         assert!(bad.diagnostics.is_empty(), "{:?}", bad.diagnostics);
@@ -264,6 +265,8 @@ theory model {{ predict demo.distance(z) = z * 1 m }}
         "distance(a)",
         "distance(z = a)",
         "let z = a in distance(z)",
+        "distance(let k = redshift(a) in let k = a in k)",
+        "distance(let k = redshift(a) in let k = 1 in k)",
         "distance(a + 0)",
         "distance(1 / a - 1)",
         "distance(z = 1 / a - 1)",
@@ -289,6 +292,55 @@ theory model {{ predict demo.distance(z) = z * 1 m }}
         "let z = redshift(a) in distance(z)",
     );
     result(&run(&alias, rows), "compared");
+    let nested = src.replace(
+        "distance(redshift(a))",
+        "distance(let k = a in let k = redshift(k) in k)",
+    );
+    result(&run(&nested, rows), "compared");
+    result(
+        &run(&nested.replace("1 / a - 1", "1 / a + 1"), rows),
+        "conflict",
+    );
+}
+
+#[test]
+fn positional_arguments_preserve_every_forwarded_label_across_lexical_scopes() {
+    let src = format!(
+        r#"{DATA}
+role demo.base: m
+rule read: (demo.base) -> demo.length {{ demo.length(z) = base(let k = z in k) }}
+theory model {{ predict demo.base(z) = z * 1 m }}
+{CHECK}
+compare bound: observed ~ model accept chi2 <= 1 by bounded_gaussian
+"#
+    );
+    let rows = ["z=0.5", "z=3"];
+    result(&run(&src, rows), "compared");
+    result(&run(&src.replace("z * 1 m", "z * 10 m"), rows), "conflict");
+    let other = src.replace("base(z) = z", "base(a) = a");
+    for expr in [
+        "let k = z in k",
+        "let k = z in let a = k in a",
+        "let k = 1 in let k = z in k",
+        "if z > 0 then (let k = z in k) else 0",
+        "let k = if z > 0 then 0 else z in k",
+    ] {
+        let report = run(&other.replace("let k = z in k", expr), rows);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for id in ["point", "joint", "bound"] {
+            let f = &report.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::AxisMismatch,
+                        ..
+                    }
+                ),
+                "{expr}: {f:?}"
+            );
+        }
+    }
 }
 
 #[test]
