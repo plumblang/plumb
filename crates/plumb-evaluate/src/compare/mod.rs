@@ -227,6 +227,43 @@ struct ComparisonEvidence<'a> {
 /// The plan of a comparison against a theory or a bridge; `None` for any other model.
 type Planned<'a> = Option<Result<Plan<'a>, PlanError>>;
 
+// A named scalar check can only verify the model axes it reads. Project the
+// generated audit point, never the check's own bindings or named witnesses.
+fn project_audit_point(
+    p: &ResolvedProgram,
+    compare: &ResolvedCompare,
+    plan: &Plan<'_>,
+) -> Option<ResolvedCompare> {
+    let theory = plan.theory?;
+    let scope = p.scopes.get(p.audit_scope.as_ref()?)?;
+    if p.audit_mode != plumb_syntax::ir::AuditMode::Search
+        || !p.audit_comparisons.contains(&compare.name)
+        || !p.audit_obligation_scopes.contains_key(&compare.name)
+        || theory.params.is_empty()
+        || !compare.judges.iter().any(|judge| judge.span == scope.span)
+    {
+        return None;
+    }
+    let local = plan.scalar_coordinates();
+    if local.is_empty() {
+        return None;
+    }
+    let mut read = plan.parameters_read();
+    read.retain(|name| !local.contains(name));
+    read.extend(crate::roles::domain_parameters_read(p, theory));
+    let mut projected = compare.clone();
+    projected.judges.retain_mut(|judge| {
+        if judge.span == scope.span
+            && let Judge::At(bindings) | Judge::Witness(bindings) = &mut judge.node
+        {
+            bindings.retain(|binding| read.contains(binding.name.text.as_str()));
+            return !read.is_empty();
+        }
+        true
+    });
+    Some(projected)
+}
+
 fn evaluate_with_kernel(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
@@ -236,6 +273,10 @@ fn evaluate_with_kernel(
     run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
     let planned = compare_plan(&program.resolved, Some(program), compare);
+    let projected = planned
+        .as_ref()
+        .and_then(|plan| project_audit_point(&program.resolved, compare, plan.as_ref().ok()?));
+    let compare = projected.as_ref().unwrap_or(compare);
     let mut kernel = Kernel {
         evidence,
         ..Kernel::for_plan(program, compare, memo, factors)

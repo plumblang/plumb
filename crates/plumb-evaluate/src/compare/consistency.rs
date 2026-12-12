@@ -1200,16 +1200,23 @@ impl Parameters {
             (*name, value)
         });
         let mut params = Self::read_bindings(ev, plan.theory, declared.chain(inherited))?;
+        let mut coordinates = BTreeSet::new();
         for (binder, role) in plan.fallback_binders() {
-            if let Some(role) = role
-                && let Some(unit) = Self::declared_unit(&ev.cx.program.resolved.units, &role.ty)
-            {
+            let Some(role) = role else { continue };
+            coordinates.insert(binder.text.as_str());
+            if let Some(unit) = Self::declared_unit(&ev.cx.program.resolved.units, &role.ty) {
                 params.units.insert(binder.text.clone(), unit);
             }
         }
         let mut proposed = BTreeMap::new();
+        let mut audit_seed = false;
         for judge in &compare.judges {
             if let Judge::Witness(bindings) = &judge.node {
+                let p = &ev.cx.program.resolved;
+                audit_seed |= p
+                    .audit_scope
+                    .as_ref()
+                    .is_some_and(|id| p.scopes[id].span == judge.span);
                 for binding in bindings {
                     let name = &binding.name.text;
                     let invalid = |why: &str| {
@@ -1246,6 +1253,13 @@ impl Parameters {
             for ((name, &pi_pow), domain) in
                 params.names.iter().zip(&params.pi_pow).zip(&params.inner)
             {
+                // A model seed proposes no scalar coordinate. Complete its trial
+                // point inside the independent box, leaving the full search free.
+                if audit_seed && coordinates.contains(name.as_str()) && !proposed.contains_key(name)
+                {
+                    point.push(Interval::point(domain.midpoint()));
+                    continue;
+                }
                 let coordinate = UnitScale {
                     exact: q_one(),
                     pi_pow,

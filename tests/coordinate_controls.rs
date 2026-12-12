@@ -402,6 +402,123 @@ fn one_binding_cannot_fix_an_independent_parameter_in_the_same_check() {
 }
 
 #[test]
+fn proposed_and_fixed_model_points_never_bind_a_scalar_coordinate() {
+    let study = SEARCH.replace("CHECKS", "check probe check other");
+    let point = BTreeMap::from([("z".to_owned(), "2 s".to_owned())]);
+    for (name, source) in [
+        ("z", study.clone()),
+        (
+            "u",
+            study
+                .replace("first(z: duration)", "first(u: duration)")
+                .replace("first(z) = z", "first(u) = u")
+                .replace("at z in", "at u in"),
+        ),
+    ] {
+        for binding in ["= 6 s", "in [5,7] s"] {
+            let library = source.replace("in [0,10] s accept", &format!("{binding} accept"));
+            for (seed, fixed) in [(Some(&point), None), (None, Some(&point))] {
+                let report = run(&library, seed, fixed);
+                assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{library}");
+                assert_eq!(report.findings["other"].measures["witness.z"], "2");
+                assert_eq!(
+                    summary.tested_domain.witness_obligation.as_deref(),
+                    Some("other")
+                );
+                assert!(!report.findings["probe"].measures.contains_key("witness.z"));
+                assert_eq!(
+                    report.findings["probe"].measures
+                        [&format!("coordinate.duration[{name}].witness")],
+                    "6"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_seed_keeps_the_actual_model_axis_next_to_a_free_coordinate() {
+    let study = SEARCH
+        .replace("CHECKS", "check probe")
+        .replace(
+            "predict first(z) = z",
+            "param x in [0,10] s predict first(z) = x + z",
+        )
+        .replace("at z in [0,10] s", "at z in [1,3] s");
+    let seed = BTreeMap::from([
+        ("z".to_owned(), "9 s".to_owned()),
+        ("x".to_owned(), "4 s".to_owned()),
+    ]);
+    for (name, source) in [
+        ("z", study.clone()),
+        (
+            "u",
+            study
+                .replace("first(z: duration)", "first(u: duration)")
+                .replace("first(z) = x + z", "first(u) = x + u")
+                .replace("at z in", "at u in"),
+        ),
+    ] {
+        let report = run(&source, Some(&seed), None);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+        assert_eq!(summary.tested_domain.unprobed, ["z"]);
+        let probe = &report.findings["probe"];
+        assert_eq!(probe.measures["witness.x"], "4");
+        assert!(!probe.measures.contains_key("witness.z"));
+        assert_eq!(
+            probe.measures[&format!("coordinate.duration[{name}].witness")],
+            "2"
+        );
+    }
+}
+
+#[test]
+fn a_local_box_cannot_admit_an_invalid_model_seed_or_override_a_named_witness() {
+    let study = SEARCH
+        .replace("CHECKS", "check probe")
+        .replace("param z in [0,10] s", "param z in [0,3] s");
+    let invalid = BTreeMap::from([("z".to_owned(), "6 s".to_owned())]);
+    for (seed, fixed) in [(Some(&invalid), None), (None, Some(&invalid))] {
+        let report = run(&study, seed, fixed);
+        assert!(report.audit_summary.is_none());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("declared box"))
+        );
+    }
+    let seed = BTreeMap::from([("z".to_owned(), "2 s".to_owned())]);
+    let explicit = study.replace("s accept chi2", "s witness z = 6 s accept chi2");
+    let valid = run(&explicit, Some(&seed), None);
+    assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
+    assert_eq!(
+        valid.audit_summary.unwrap().empirical,
+        EmpiricalResult::Agreement
+    );
+    assert_eq!(
+        valid.findings["probe"].measures["coordinate.duration[z].witness"],
+        "6"
+    );
+    let bad_local = run(
+        &explicit.replace("witness z = 6 s", "witness z = 11 s"),
+        Some(&seed),
+        None,
+    );
+    assert!(matches!(
+        bad_local.findings["probe"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn an_audit_point_cannot_supply_a_missing_scalar_coordinate() {
     let study = SEARCH
         .replace("CHECKS", "check probe")

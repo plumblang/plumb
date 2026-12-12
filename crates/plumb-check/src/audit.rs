@@ -1876,10 +1876,11 @@ impl Audit<'_> {
         let controls_only = p.audit_comparisons.is_empty();
         let check_seed = self.mode == AuditMode::Search
             && !witness.is_empty()
-            && !p
-                .audit_comparisons
-                .iter()
-                .any(|id| p.compares[id].method.name.text == "consistency_graph");
+            && !p.audit_comparisons.iter().any(|id| {
+                let compare = &p.compares[id];
+                compare.method.name.text == "consistency_graph"
+                    && scalar_coordinates(program, compare).is_some_and(|local| local.is_empty())
+            });
         let fixed = if self.mode == AuditMode::Parity {
             witness
         } else {
@@ -1898,8 +1899,8 @@ impl Audit<'_> {
         };
         plumb_evaluate::consistency::check_parameter_bounds(program, self.theory, point)
             .map_err(|diag| vec![*diag])?;
-        // Keep the checker's DomainViolation when it sees the point. Controls and exact-only
-        // comparisons cannot validate a proposed search seed.
+        // Keep the checker's DomainViolation when it sees the whole point.
+        // A scalar role coordinate can hide a namesake model axis from a graph.
         if (controls_only || check_seed)
             && let Some(constraint) = theory.constraints.first()
             && let result @ (Ok(false) | Err(_)) =
