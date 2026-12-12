@@ -752,7 +752,7 @@ fn verify_module_refs(
         }
     }
     if !refs.is_empty() {
-        for declared in supplied_files(&parses.get(&file).module) {
+        for declared in supplied_files(&parses.get(file).module) {
             check_provenance_pin(root, &lockfile.artifacts, declared)?;
         }
     }
