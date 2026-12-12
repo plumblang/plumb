@@ -4222,6 +4222,16 @@ impl Poly {
         self.0.len() == 1 && self.0.get(&Monomial::new()).is_some_and(One::is_one)
     }
 
+    fn coefficient_product(a: &Q, b: &Q) -> Q {
+        if a.is_one() {
+            b.clone()
+        } else if b.is_one() {
+            a.clone()
+        } else {
+            a * b
+        }
+    }
+
     fn scale(&self, factor: Q) -> Self {
         if factor.is_zero() {
             return Self::default();
@@ -4229,7 +4239,7 @@ impl Poly {
         Self(
             self.0
                 .iter()
-                .map(|(m, c)| (m.clone(), c * &factor))
+                .map(|(m, c)| (m.clone(), Self::coefficient_product(c, &factor)))
                 .collect(),
         )
     }
@@ -4279,7 +4289,7 @@ impl Poly {
                     }
                 }
                 monomial.retain(|_, degree| *degree != 0);
-                let mut term = Self::term(monomial, a * b);
+                let mut term = Self::term(monomial, Self::coefficient_product(a, b));
                 for radical in radicals {
                     term = term.mul(&radical)?;
                 }

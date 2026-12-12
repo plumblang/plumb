@@ -492,6 +492,28 @@ claim undefined_identity : forall x in [0, inf), x / x == 1
 }
 
 #[test]
+fn unit_coefficients_preserve_radicals_and_rational_bit_limits() {
+    let mul = |a, b| Scalar::binary(BinOp::Mul, a, b);
+    let normalize = |s| Ratio::of(&s).map(|ratio| ratio.expression());
+    let root = Scalar::Call(Function::Sqrt, vec![Scalar::int(2)]);
+    let scaled = mul(Scalar::Number(q_rat(-3, 7)), root.clone());
+    for expr in [mul(root.clone(), scaled.clone()), mul(scaled, root)] {
+        assert_eq!(normalize(expr), Some(Scalar::Number(q_rat(-6, 7))));
+    }
+
+    let x = Scalar::Variable("x".into());
+    for (shift, fits) in [(65_535usize, true), (65_536, false)] {
+        let q = plumb::evaluate::num::Q::from_integer(num_bigint::BigInt::from(1u8) << shift);
+        for coefficient in [q.clone(), q.recip()] {
+            let c = Scalar::Number(coefficient);
+            let expected = fits.then(|| mul(c.clone(), x.clone()));
+            assert_eq!(normalize(mul(c.clone(), x.clone())), expected);
+            assert_eq!(normalize(mul(x.clone(), c)), expected);
+        }
+    }
+}
+
+#[test]
 fn exact_quadrature_integrates_each_monomial_with_oriented_limits() {
     let source = r#"def integrate(lo : Dimensionless, hi : Dimensionless) =
   integral(u in range(lo, hi), u^4 + 2 * u - 1)
