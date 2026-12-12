@@ -73,7 +73,10 @@ module.exports = grammar({
     unit_declaration: $ => seq('unit', $.unit_entry),
     units_declaration: $ => seq('units', block(repeat($.unit_entry))),
     unit_entry: $ => seq(
-      field('symbol', $.identifier), optional(seq('=', field('scale', $._expression))), field('authority', $.string),
+      field('symbol', $.identifier),
+      optional(seq(field('display_name', $.string), ':', field('dimension', alias($._type_unit, $.unit)))),
+      optional(seq('=', field('scale', $._expression))),
+      field('authority', $.string),
     ),
 
     catalogue_declaration: $ => seq('catalogue', field('name', $.identifier), ':', $.string),

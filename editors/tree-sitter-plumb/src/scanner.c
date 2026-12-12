@@ -41,7 +41,7 @@ static bool scan_word(TSLexer *lexer, char *word, size_t capacity) {
 }
 
 static bool scan_symbol(TSLexer *lexer) {
-  // Kept in sync with KNOWN_UNITS by the Rust editor grammar test.
+  // Kept in sync with the embedded std.core by the Rust editor grammar test.
   static const char *const units[] = {
       "1",     "m",    "km",    "um",   "nm",    "cm",     "mm",    "fm",
       "AU",    "pc",   "kpc",   "Mpc",  "s",     "ms",     "us",    "ns",

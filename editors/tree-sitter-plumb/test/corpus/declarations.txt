@@ -487,8 +487,8 @@ Unit declarations and scaled column units
 
 unit m "SI 2019 base unit of length."
 units {
-  km = 1e3 m "SI prefix kilo."
-  pc = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."
+  km "kilometre": m = 1e3 m "SI prefix kilo."
+  pc "parsec": m = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."
 }
 artifact grbs: Table[Dimensionless, keV, 1e-8 erg/cm^2/s, 1e-3 1/s, 1e-9 Dimensionless]
   from "data/grbs.table.json"
@@ -505,12 +505,16 @@ def area(unit: m) = unit * unit
   (units_declaration
     (unit_entry
       (identifier)
+      (string)
+      (unit)
       (quantity
         (number)
         (unit))
       (string))
     (unit_entry
       (identifier)
+      (string)
+      (unit)
       (binary_expression
         (binary_expression
           (number)

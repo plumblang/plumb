@@ -145,7 +145,7 @@
           "begin": "^\\s*([A-Za-z_]\\w*)(?=\\s*(?:=|\"))",
           "beginCaptures": { "1": { "name": "keyword.other.unit.plumb" } },
           "end": "(?=--|\\})|$",
-          "patterns": [{ "include": "#string" }, { "include": "#expression" }]
+          "patterns": [{ "include": "#unit-dimension" }, { "include": "#string" }, { "include": "#expression" }]
         }
       ]
     },
@@ -156,7 +156,13 @@
         "2": { "name": "keyword.other.unit.plumb" }
       },
       "end": "(?=--)|$",
-      "patterns": [{ "include": "#string" }, { "include": "#expression" }]
+      "patterns": [{ "include": "#unit-dimension" }, { "include": "#string" }, { "include": "#expression" }]
+    },
+    "unit-dimension": {
+      "begin": ":",
+      "beginCaptures": { "0": { "name": "punctuation.separator.colon.plumb" } },
+      "end": "(?==|--)|$",
+      "patterns": [{ "include": "#type-content" }]
     },
     "roles-block": {
       "begin": "^\\s*(roles)\\s+([A-Za-z_][\\w.]*)\\s*(\\{)",
