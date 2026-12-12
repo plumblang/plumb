@@ -56,7 +56,11 @@ def york_transition(r: m): Hz = york_point_frequency + york_nuclear_shift(r)
 -- Thesis Eq. (5.5) and Horbatsch & Hessels Table VII. The 300 Hz already includes
 -- the CREMA radius. The tabulation also uses Parthey et al. (2011) 1S–2S in Eq. (30).
 prediction york_from_crema_2013: hydrogen.york_interval = 909874200 +- 300 Hz {
-  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, stat.radius_marginal
+  assuming ontology.common_em_radius,
+      ontology.crema_2013_levels,
+      ontology.crema_2013_structure,
+      ontology.electronic_hydrogen_levels,
+      stat.radius_marginal
   derived from crema_2013_radius, benchmark.parthey_2011_hydrogen_1s2s
 }
 
