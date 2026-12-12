@@ -226,6 +226,36 @@ fn witness_is_pinned_and_must_agree_with_fixed_coordinates() {
 }
 
 #[test]
+fn experiment_freedom_excludes_singletons_and_explicit_restrictions() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let source = SOURCE.split("audit mechanism").next().unwrap().replace(
+        "offset in [-1, 1]",
+        "offset in [-1, 1]\n  zero in [0, 1 - 1]",
+    );
+    fs::write(
+        root.join("test.plumb"),
+        format!(
+            "{source}\naudit profile: light_time against std.gravity.cassini {{ free offset }}\n\
+        audit explicit: light_time against std.gravity.cassini {{ fix offset = 0 }}\n\
+        audit bad: light_time against std.gravity.cassini {{ free offset\n free zero }}\n"
+        ),
+    )
+    .unwrap();
+    for (name, free) in [("profile", json!(["offset"])), ("explicit", json!([]))] {
+        let result = run(root, &["audit", "test.plumb", "--case", name, "--json"]);
+        let summary = &result["audit_summary"];
+        assert_eq!(summary["experiment"]["free_parameters"], free);
+        assert_eq!(summary["tested_domain"]["singletons"]["zero"], "0");
+    }
+    refuses(
+        root,
+        &["audit", "test.plumb", "--case", "bad", "--json"],
+        "zero",
+    );
+}
+
+#[test]
 fn invalid_experiments_cannot_silently_change_the_profile() {
     let dir = tempdir().unwrap();
     for (from, to, why) in [

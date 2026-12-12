@@ -940,8 +940,9 @@ cannot establish a separate claim in the candidate file.
 
 - `fix` restricts the trial within the theory's declared bounds. A conflict at
   that point alone cannot exclude the entire mechanism.
-- `free` lists the remaining coordinates. If you list any, list them all.
-  Omitting the list leaves all unfixed parameters available to the search.
+- `free` lists the coordinates that can vary. If you list any, list them all.
+  Leave out a fixed coordinate or a parameter whose bounds coincide. Omitting
+  the list leaves every varying coordinate available to the search.
 - `witness from "seed.json" sha256 "<digest>"` proposes a search point.
   Use the file's 64 lowercase SHA-256 digits and a relative path under
   the module's directory. The file maps parameter names to quoted values

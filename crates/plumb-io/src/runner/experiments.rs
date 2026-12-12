@@ -33,12 +33,12 @@ impl ExperimentPlan {
             .ok_or_else(|| {
                 RunnerError::Validation(format!("unknown audit theory `{}`", self.theory))
             })?;
-        let free_parameters = theory
-            .params
-            .iter()
-            .map(|p| p.name.text.clone())
-            .filter(|name| !self.fixed.contains_key(name))
-            .collect::<BTreeSet<_>>();
+        let free_parameters =
+            plumb_evaluate::consistency::free_parameters(&prepared.program, theory)
+                .into_iter()
+                .filter(|name| !self.fixed.contains_key(*name))
+                .map(str::to_owned)
+                .collect::<BTreeSet<_>>();
         if !self.free.is_empty() && self.free != free_parameters {
             let mismatch = self
                 .free
@@ -47,7 +47,7 @@ impl ExperimentPlan {
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(RunnerError::Validation(format!(
-                "audit `{}` must declare each remaining parameter free exactly once. Check {mismatch}",
+                "audit `{}` must declare each varying parameter free exactly once. Exclude fixed and singleton parameters. Check {mismatch}",
                 self.name
             )));
         }
