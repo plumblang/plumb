@@ -35,6 +35,7 @@ fn write_witness_scores(finding: &Finding, mut line: impl FnMut(&str, &str)) {
         if !group.split(',').all(|name| observed.contains(name)) {
             continue;
         }
+        let score = score_text(score);
         if shown == MAX_WITNESS_SCORES || group.len() + score.len() > MAX_SCORE_WIDTH {
             omitted += 1;
             continue;
@@ -387,17 +388,24 @@ fn write_audit_finding(out: &mut String, finding: &Finding, separate: bool) {
     } = &finding.disposition
         && let (Some(core), Some(lower)) = (get("conflict_core"), get("core.chi2_min.lo"))
     {
-        if core.split(',').count() < finding.observed.len() {
-            full_minimum = match finding
-                .measures
-                .get("chi2_min")
-                .and_then(Measure::as_interval)
-            {
-                Some(iv) if iv.lo == iv.hi => Some(format!("= {}", iv.lo)),
-                Some(iv) => Some(format!("in {iv}")),
-                None => get("chi2_min.lo").map(|lo| format!(">= {lo}")),
-            };
-        }
+        // Even when the core covers every observation, its lower bound alone
+        // doesn't say whether the full minimum is known exactly.
+        full_minimum = match finding
+            .measures
+            .get("chi2_min")
+            .and_then(Measure::as_interval)
+        {
+            Some(iv) if iv.lo == iv.hi => Some(format!("= {}", score_text(&iv.lo))),
+            Some(iv) => Some(format!(
+                "in [{}, {}]",
+                score_text(&iv.lo),
+                score_text(&iv.hi)
+            )),
+            None => get("chi2_min.lo")
+                .filter(|&lo| lo != lower || core.split(',').count() < finding.observed.len())
+                .map(|lo| format!(">= {}", score_text(lo))),
+        };
+        let lower = score_text(lower);
         format!(
             "CONFLICT({kind:?}): no shared assignment satisfies the declared budgets for core [{core}]. Core chi2 >= {lower}"
         )
@@ -624,6 +632,10 @@ fn short_decimal(score: &str) -> Option<String> {
     Some(format!("{} ({score})", decimal.trim_end_matches('0')))
 }
 
+fn score_text(score: &str) -> std::borrow::Cow<'_, str> {
+    short_decimal(score).map_or_else(|| score.into(), Into::into)
+}
+
 #[doc(hidden)]
 pub fn format_finding_line(f: &Finding) -> String {
     line_with_status(f, &finding_status(f))
@@ -647,9 +659,12 @@ fn finding_status(f: &Finding) -> String {
             }
             Outcome::Compared { record } => {
                 let mut value = quantity_text(&record.value, &record.unit);
-                if record.metric == "chi2" && chi2 == Some(value.as_str()) {
-                    if let Some(decimal) = short_decimal(&value) {
-                        value = decimal;
+                if record.metric == "chi2"
+                    && let Some(score) = chi2
+                    && record.value.as_str() == Some(score)
+                {
+                    if let Some(decimal) = short_decimal(score) {
+                        value = quantity_text(&Measure::Text(decimal), &record.unit);
                     }
                 } else if let Some(preview) = approx_decimal_preview(&record.value) {
                     value.push_str(&format!(" ({preview})"));

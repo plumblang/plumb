@@ -80,6 +80,16 @@ the same file share one history. Conflicting histories fail the check.
 Changing a pin changes the replay identity even when the result is unchanged.
 The field is omitted for runs without these declarations.
 
+### Reading audit scores in the terminal
+
+Short terminating scores appear with their exact fraction. For example,
+`6.25 (25/4)` is one value. A line such as `Core chi2 >= 6.25 (25/4)`
+gives a lower bound for the conflicting observations. Use `Full check`
+for the minimum over the whole check when Plumb can report it. An equals
+sign marks an exact value. Keep the inequality or interval when the
+output gives only a bound. At a shared witness, compare each block's
+score with the limit for that block.
+
 ### Reading numerical results in JSON
 
 Receipts and JSON reports use strings for exact scalars such as `"0"` or

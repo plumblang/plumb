@@ -253,7 +253,7 @@ fn terminal_audit_never_promotes_a_partial_or_conflicting_witness() {
             assert_eq!(joint.measures["low.chi2.hi"], "4");
         } else {
             assert!(
-                text.contains("core [high,low]. Core chi2 >= 52/5"),
+                text.contains("core [high,low]. Core chi2 >= 10.4 (52/5)"),
                 "{text}"
             );
         }
@@ -423,12 +423,81 @@ scope frozen { check mass: a, b, c accept chi2 <= 12 }"#;
     );
     let text = render(Some(("chi2_min.lo", "27/2".into())));
     assert!(
-        text.contains("Full check   minimum chi2 >= 27/2\n"),
+        text.contains("Full check   minimum chi2 >= 13.5 (27/2)\n"),
         "{text}"
     );
     let text = render(None);
     assert!(text.contains("Core chi2 >= 13"), "{text}");
     assert!(!text.contains("Full check"), "{text}");
+}
+
+#[test]
+fn terminal_audit_keeps_fractional_limits_and_scores_distinct() {
+    let study = r#"
+role lab.speed: m/s
+measurement speed: lab.speed = 35.5 +- 0.2 m/s
+scope frozen { check motion: speed accept chi2 <= 4 }"#;
+    let theory = "theory proposal { predict lab.speed = 36 m/s }";
+    let mut body = audit_mem(study, theory).to_audit_body(None);
+    let original = body.clone();
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("core [speed]. Core chi2 >= 6.25 (25/4)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Full check   minimum chi2 = 6.25 (25/4)\n"),
+        "{text}"
+    );
+    assert_eq!(body, original);
+    let key = "frozen::motion";
+    assert_eq!(body.findings[key].measures["core.chi2_min.lo"], "25/4");
+    let iv = plumb::domain::IntervalBound {
+        lo: "25/4".into(),
+        hi: "19/3".into(),
+    };
+    body.findings
+        .get_mut(key)
+        .unwrap()
+        .measures
+        .insert("chi2_min".into(), iv.into());
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("Full check   minimum chi2 in [6.25 (25/4), 19/3]\n"),
+        "{text}"
+    );
+    let measures = &mut body.findings.get_mut(key).unwrap().measures;
+    measures.remove("chi2_min");
+    measures.insert("chi2_min.lo".into(), "25/4".into());
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(text.contains("Core chi2 >= 6.25 (25/4)"), "{text}");
+    assert!(!text.contains("Full check"), "{text}");
+
+    let pass = audit_mem(&study.replace("<= 4", "<= 6.25"), theory).to_audit_body(None);
+    let text = plumb::report::render_terminal_summary(&pass);
+    assert!(
+        text.contains("COMPARED(chi2=6.25 (25/4) dimensionless)"),
+        "{text}"
+    );
+    assert_eq!(pass.findings[key].measures["chi2"], "25/4");
+    assert!(!text.contains("Core chi2"), "{text}");
+}
+
+#[test]
+fn terminal_audit_keeps_decimal_witness_scores_as_bounds() {
+    let readings = FORCE_READINGS.replace("18 +-", "18.5 +-");
+    let model = FORCE_MODEL.replace("[1,8]", "[5,5]");
+    let body = audit_mem(&readings, &model).to_audit_body(None);
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("[low]  chi2 upper bound = 2.25 (9/4)\n"),
+        "{text}"
+    );
+    assert!(text.contains("[high]  chi2 upper bound = 4\n"), "{text}");
+    assert_eq!(
+        body.findings["frozen::global_joint"].measures["low.chi2.hi"],
+        "9/4"
+    );
 }
 
 #[test]
