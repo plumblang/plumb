@@ -501,6 +501,198 @@ fn terminal_audit_keeps_decimal_witness_scores_as_bounds() {
 }
 
 #[test]
+fn terminal_audit_outward_bounds_long_conflict_scores_without_changing_the_receipt() {
+    let study = r#"
+role lab.speed: m/s
+measurement speed: lab.speed = 35.5 +- 0.2 m/s
+scope frozen { check motion: speed accept chi2 <= 4 }"#;
+    let theory = "theory proposal { predict lab.speed = 36 m/s }";
+    let fixture = Fixture::new(study, theory);
+    let dir = fixture.dir.path().join("results");
+    assert!(
+        fixture
+            .audit(&["--out", dir.to_str().unwrap()])
+            .status
+            .success()
+    );
+    let mut receipt = plumb::runner::load_receipt(&dir.join("receipt.json")).unwrap();
+    // The paired-stellar live study produces a similarly long rational near 19.77648522.
+    let long = format!("1977648522{}1/1{}", "0".repeat(460), "0".repeat(469));
+    let finding = receipt.body.findings.get_mut("frozen::motion").unwrap();
+    finding
+        .measures
+        .insert("core.chi2_min.lo".into(), long.clone().into());
+    finding.measures.insert(
+        "chi2_min".into(),
+        plumb::domain::IntervalBound {
+            lo: long.clone(),
+            hi: long.clone(),
+        }
+        .into(),
+    );
+    let body_before = receipt.body.clone();
+    for text in [
+        plumb::report::render_terminal_summary(&receipt.body),
+        plumb::report::render_receipt_summary(&receipt),
+    ] {
+        assert!(
+            text.contains("Core chi2 >= 19.77648522 (outward; --json for exact)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Full check   minimum chi2 in [19.77648522, 19.77648523] (outward; --json for exact)"),
+            "{text}"
+        );
+        assert!(!text.contains(&long), "{text}");
+    }
+    assert_eq!(receipt.body, body_before);
+    assert!(
+        !plumb::report::format_finding_line(&receipt.body.findings["frozen::motion"])
+            .contains("outward")
+    );
+    assert!(!plumb::report::render_markdown(&receipt).contains("outward"));
+    assert!(
+        serde_json::to_string(&receipt.body)
+            .unwrap()
+            .contains(&long)
+    );
+    let measures = &mut receipt
+        .body
+        .findings
+        .get_mut("frozen::motion")
+        .unwrap()
+        .measures;
+    measures.insert("core.chi2_min.lo".into(), "25/4".into());
+    measures.remove("chi2_min");
+    measures.insert("chi2_min.lo".into(), long.into());
+    let text = plumb::report::render_terminal_summary(&receipt.body);
+    assert!(
+        text.contains("Full check   minimum chi2 >= 19.77648522 (outward; --json for exact)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn terminal_audit_keeps_long_passing_scores_directional() {
+    let study = r#"
+role lab.speed: m/s
+measurement speed: lab.speed = 35.5 +- 0.2 m/s
+scope frozen { check motion: speed accept chi2 <= 25 }"#;
+    let theory = "theory proposal { predict lab.speed = 36 m/s }";
+    let mut body = audit_mem(study, theory).to_audit_body(None);
+    let long = format!("1977648522{}1/1{}", "0".repeat(460), "0".repeat(469));
+    let finding = body.findings.get_mut("frozen::motion").unwrap();
+    if let Disposition::Evaluated {
+        outcome: plumb::domain::Outcome::Compared { record },
+    } = &mut finding.disposition
+    {
+        record.metric = "chi2.hi".into();
+        record.value = long.clone().into();
+    } else {
+        panic!("expected a passing comparison");
+    }
+    finding.measures.remove("chi2");
+    finding
+        .measures
+        .insert("chi2.hi".into(), long.clone().into());
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("COMPARED(chi2.hi <= 19.77648523 dimensionless; outward; --json for exact)"),
+        "{text}"
+    );
+    assert!(!text.contains(&long), "{text}");
+
+    let finding = body.findings.get_mut("frozen::motion").unwrap();
+    if let Disposition::Evaluated {
+        outcome: plumb::domain::Outcome::Compared { record },
+    } = &mut finding.disposition
+    {
+        record.metric = "chi2".into();
+    }
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains(
+            "COMPARED(chi2 in [19.77648522, 19.77648523] dimensionless; outward; --json for exact)"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("chi2=19.77648522"), "{text}");
+}
+
+#[test]
+fn terminal_audit_outward_bounds_near_a_cut_and_very_large_scores() {
+    let study = format!(
+        "role reading\nmeasurement sample: reading = 2.{}1 +- 1\nscope frozen {{ check motion: sample accept chi2 <= 4 }}",
+        "0".repeat(110)
+    );
+    let theory = "theory proposal { predict reading = 0 }";
+    let mut body = audit_mem(&study, theory).to_audit_body(None);
+    assert_eq!(
+        body.audit_summary.as_ref().unwrap().status,
+        AuditStatus::Contradicted
+    );
+    assert!(
+        body.findings["frozen::motion"].measures["core.chi2_min.lo"]
+            .as_str()
+            .unwrap()
+            .len()
+            > 192
+    );
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("Core chi2 >= 4 (outward; --json for exact)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("minimum chi2 in [4, 4.00000001] (outward; --json for exact)"),
+        "{text}"
+    );
+    assert!(!text.contains("minimum chi2 = 4"), "{text}");
+
+    let huge = format!("1{}", "0".repeat(300));
+    let finding = body.findings.get_mut("frozen::motion").unwrap();
+    finding
+        .measures
+        .insert("core.chi2_min.lo".into(), huge.clone().into());
+    finding.measures.insert(
+        "chi2_min".into(),
+        plumb::domain::IntervalBound {
+            lo: huge.clone(),
+            hi: huge.clone(),
+        }
+        .into(),
+    );
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("Core chi2 >= 1e300 (outward; --json for exact)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("minimum chi2 in [1e300, 2e300] (outward; --json for exact)"),
+        "{text}"
+    );
+    assert!(!text.contains(&huge), "{text}");
+}
+
+#[test]
+fn terminal_audit_refusals_do_not_gain_score_bounds() {
+    let study = r#"
+role lab.speed: m/s
+measurement speed: lab.speed = 35.5 +- 0.2 m/s
+scope frozen { check motion: speed accept chi2 <= 4 }"#;
+    let mut body = audit_mem(study, "theory proposal {}").to_audit_body(None);
+    let finding = body.findings.get_mut("frozen::motion").unwrap();
+    assert_eq!(finding.disposition.class_key(), "blocked");
+    finding
+        .measures
+        .insert("chi2".into(), format!("1{}", "0".repeat(300)).into());
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(text.contains("BLOCKED(MissingBridge)"), "{text}");
+    assert!(!text.contains("outward"), "{text}");
+    assert!(!text.contains("chi2 in ["), "{text}");
+}
+
+#[test]
 fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     let f = Fixture::new(LIBRARY, CANDIDATE);
     let r = f.report(&[]);

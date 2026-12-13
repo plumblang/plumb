@@ -193,6 +193,14 @@ for an inline audit. With `--out` or `--parent`, the JSON is a full receipt.
 These fields describe a search audit. Explicit external backend points and
 `plumb parity` have their own results.
 
+When a χ² score is too long for the terminal, `plumb audit` and `plumb show`
+print decimal bounds marked `outward`. A conflict core uses a lower bound
+(`Core chi2 >= ...`), a passing `chi2.hi` score uses an upper inequality, and
+an exact scalar or full minimum uses an enclosing interval. These bounds are
+rounded with exact integer arithmetic; a displayed endpoint need not equal
+the score. Use `--json` for exact rational values, or read the saved receipt.
+Short scores retain their exact display.
+
 | Field in `audit_summary` | Question it answers |
 | --- | --- |
 | `empirical` | Did the candidate satisfy the observations and budgets in the tested domain? |

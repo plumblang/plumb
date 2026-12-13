@@ -1,3 +1,4 @@
+use num_traits::Zero;
 use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
     AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
@@ -395,22 +396,49 @@ fn write_audit_finding(out: &mut String, finding: &Finding, separate: bool) {
             .get("chi2_min")
             .and_then(Measure::as_interval)
         {
-            Some(iv) if iv.lo == iv.hi => Some(format!("= {}", score_text(&iv.lo))),
-            Some(iv) => Some(format!(
-                "in [{}, {}]",
-                score_text(&iv.lo),
-                score_text(&iv.hi)
-            )),
+            Some(iv) if iv.lo == iv.hi => {
+                let (lo, outward) = terminal_bound(&iv.lo, false, false);
+                if outward {
+                    let (hi, _) = terminal_bound(&iv.hi, true, true);
+                    Some(format!("in [{lo}, {hi}] (outward; --json for exact)"))
+                } else {
+                    Some(format!("= {lo}"))
+                }
+            }
+            Some(iv) => {
+                let force = iv.lo.len() + iv.hi.len() > MAX_SCORE_WIDTH;
+                let (lo, lo_outward) = terminal_bound(&iv.lo, false, force);
+                let (hi, hi_outward) = terminal_bound(&iv.hi, true, force);
+                let note = if lo_outward || hi_outward {
+                    " (outward; --json for exact)"
+                } else {
+                    ""
+                };
+                Some(format!("in [{lo}, {hi}]{note}"))
+            }
             None => get("chi2_min.lo")
                 .filter(|&lo| lo != lower || core.split(',').count() < finding.observed.len())
-                .map(|lo| format!(">= {}", score_text(lo))),
+                .map(|lo| {
+                    let (bound, outward) = terminal_bound(lo, false, false);
+                    let note = if outward {
+                        " (outward; --json for exact)"
+                    } else {
+                        ""
+                    };
+                    format!(">= {bound}{note}")
+                }),
         };
-        let lower = score_text(lower);
+        let (lower, outward) = terminal_bound(lower, false, false);
+        let note = if outward {
+            " (outward; --json for exact)"
+        } else {
+            ""
+        };
         format!(
-            "CONFLICT({kind:?}): no shared assignment satisfies the declared budgets for core [{core}]. Core chi2 >= {lower}"
+            "CONFLICT({kind:?}): no shared assignment satisfies the declared budgets for core [{core}]. Core chi2 >= {lower}{note}"
         )
     } else {
-        finding_status(finding)
+        terminal_audit_status(finding).unwrap_or_else(|| finding_status(finding))
     };
     if separate {
         status.insert_str(0, "[evaluated separately] ");
@@ -634,6 +662,82 @@ fn short_decimal(score: &str) -> Option<String> {
 
 fn score_text(score: &str) -> std::borrow::Cow<'_, str> {
     short_decimal(score).map_or_else(|| score.into(), Into::into)
+}
+
+fn outward_decimal(score: &str, upper: bool) -> Option<String> {
+    const SCALE: i64 = 100_000_000;
+    let value: num_rational::BigRational = score.parse().ok()?;
+    if value < num_rational::BigRational::from_integer(0.into()) {
+        return None;
+    }
+    let scaled = value * num_rational::BigRational::from_integer(SCALE.into());
+    let mut rounded = scaled.numer() / scaled.denom();
+    if upper && !(scaled.numer() % scaled.denom()).is_zero() {
+        rounded += 1;
+    }
+    let whole = &rounded / SCALE;
+    let whole_digits = whole.to_string();
+    if whole_digits.len() > 16 {
+        let leading = whole_digits.as_bytes()[0] - b'0';
+        return Some(format!(
+            "{}e{}",
+            leading + u8::from(upper),
+            whole_digits.len() - 1
+        ));
+    }
+    let fraction = (&rounded % SCALE).to_string();
+    let decimal = format!("{whole}.{fraction:0>8}");
+    Some(decimal.trim_end_matches('0').trim_end_matches('.').into())
+}
+
+fn terminal_bound(score: &str, upper: bool, force: bool) -> (String, bool) {
+    if (force || score.len() > MAX_SCORE_WIDTH)
+        && let Some(bound) = outward_decimal(score, upper)
+    {
+        (bound, true)
+    } else {
+        (score_text(score).into_owned(), false)
+    }
+}
+
+fn terminal_audit_status(finding: &Finding) -> Option<String> {
+    let Disposition::Evaluated { outcome } = &finding.disposition else {
+        return None;
+    };
+    match outcome {
+        Outcome::Compared { record } if matches!(record.metric.as_str(), "chi2" | "chi2.hi") => {
+            let score = record.value.as_str()?;
+            if score.len() <= MAX_SCORE_WIDTH {
+                return None;
+            }
+            let value = if record.metric == "chi2.hi" {
+                let bound = outward_decimal(score, true)?;
+                format!("<= {bound}")
+            } else {
+                let lo = outward_decimal(score, false)?;
+                let hi = outward_decimal(score, true)?;
+                format!("in [{lo}, {hi}]")
+            };
+            Some(format!(
+                "COMPARED({} {}; outward; --json for exact)",
+                record.metric,
+                quantity_text(&Measure::Text(value), &record.unit)
+            ))
+        }
+        Outcome::Conflict { kind, witness, .. } => {
+            let score = finding.measures.get("chi2")?.as_str()?;
+            if score.len() <= MAX_SCORE_WIDTH {
+                return None;
+            }
+            let rest = witness.strip_prefix(&format!("chi2 = {score} "))?;
+            let lo = outward_decimal(score, false)?;
+            let hi = outward_decimal(score, true)?;
+            Some(format!(
+                "CONFLICT({kind:?}): chi2 in [{lo}, {hi}] (outward; --json for exact) {rest}"
+            ))
+        }
+        _ => None,
+    }
 }
 
 #[doc(hidden)]
