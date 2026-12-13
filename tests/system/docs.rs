@@ -26,33 +26,48 @@ fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
         assert_eq!(cli(&["doc", "--skill", arg]).status.code(), Some(2));
     }
 
-    let source = skill
-        .split_once("```plumb\n")
-        .unwrap()
-        .1
-        .split_once("\n```")
-        .unwrap()
-        .0;
-    let check = |text: &str, dir: &str| {
+    let examples: Vec<_> = skill
+        .split("```plumb\n")
+        .skip(1)
+        .map(|code| code.split_once("\n```").unwrap().0)
+        .collect();
+    let [source, joint] = examples[..] else {
+        panic!("exercise every complete skill example");
+    };
+    let check = |text: &str, dir: &str, name: &str| {
         fs::write(project.path().join("main.plumb"), text).unwrap();
         run(&["check", "main.plumb", "--out", dir]);
         let receipt = fs::read(project.path().join(dir).join("receipt.json")).unwrap();
         let report: serde_json::Value = serde_json::from_slice(&receipt).unwrap();
-        report["body"]["findings"]["test"].clone()
+        let findings = report["body"]["findings"].as_object().unwrap();
+        assert_eq!(findings.len(), 1);
+        findings[name].clone()
     };
-    let pass = check(source, "result");
+    let pass = check(source, "result", "test");
     assert_eq!(pass["disposition"]["outcome"]["outcome"], "compared");
     assert_eq!(pass["measures"]["chi2"], "9/4");
     run(&["why", "result/receipt.json", "--obligation", "test"]);
     run(&["trace", "result/receipt.json"]);
-    let conflict = check(&source.replace("1.23 m", "1.26 m"), "conflict");
+    let conflict = check(&source.replace("1.23 m", "1.26 m"), "conflict", "test");
     assert_eq!(conflict["disposition"]["outcome"]["outcome"], "conflict");
     assert_eq!(conflict["measures"]["chi2"], "9");
     let blocked = check(
         &source.replace("  predict", "  where length <= 1 m\n  predict"),
         "blocked",
+        "test",
     );
     assert_eq!(blocked["disposition"]["reason"], "domain_violation");
+    let pass = check(joint, "joint", "joint");
+    assert_eq!(pass["disposition"]["outcome"]["outcome"], "compared");
+    assert_eq!(pass["measures"]["chi2"], "2");
+    let conflict = check(&joint.replace("10 kg", "14 kg"), "outside", "joint");
+    assert_eq!(conflict["disposition"]["outcome"]["outcome"], "conflict");
+    assert_eq!(conflict["measures"]["chi2"], "26");
+    let shared = check(&joint.replace("trace_b", "trace_a"), "shared", "joint");
+    assert_eq!(
+        shared["disposition"]["reason"],
+        "unknown_dataset_dependence"
+    );
 }
 
 #[test]
