@@ -287,6 +287,75 @@ claim boundary : (if 0 < 0 then 2 else 1) == 2 by exact_rational",
 }
 
 #[test]
+fn named_boolean_predicates_keep_exact_verdicts_guards_and_premises() {
+    let result = findings(
+        r#"assumption math.context: mathematical "A declared premise."
+  states 1 == 1
+table values(v)
+  | first => 2
+  | second => 3
+def pure(a,b) = a == b
+def same(a,b) = pure(a,b) and not (a < 0)
+def different(a,b) = not pure(a,b)
+def guarded(a,b) when a > 0 = pure(a,b)
+def numeric(a) = a
+def shadowed(pure) = pure
+claim pass: pure(5,5) assuming math.context by exact_rational
+claim conflict: pure(5,6) by exact_rational
+claim nested: same(5,5) and different(5,6) by exact_rational
+claim each_row: forall r in values, pure(r["v"],r["v"]) by exact_rational
+claim guarded_pass: guarded(5,5) by exact_rational
+claim guarded_refusal: guarded(-1,-1) by exact_rational
+claim numeric_refusal: numeric(1) by exact_rational
+claim shadowed_refusal: shadowed(1) by exact_rational
+claim quantified_limit: forall x in [0,1], pure(x,x) by exact_rational"#,
+    );
+    for name in ["pass", "nested", "each_row", "guarded_pass"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert!(matches!(
+        result["pass"].disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::ConditionalResult {
+                method: ANALYTIC,
+                ..
+            }
+        }
+    ));
+    assert!(result["pass"].assumptions.contains("math.context"));
+    assert_conflict(&result["conflict"], EXACT);
+    assert!(matches!(
+        result["guarded_refusal"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    for name in ["numeric_refusal", "shadowed_refusal", "quantified_limit"] {
+        assert_unresolved(&result[name], UnresolvedReason::OptimizerInconclusive);
+    }
+    rejects_math(
+        "def first() = second()\ndef second() = first()\nclaim cycle: first() by exact_rational",
+    );
+}
+
+#[test]
+fn shared_named_predicate_definitions_obey_the_claim_work_limit() {
+    let mut source = String::from("def p0() = 1 == 1\n");
+    for level in 1..=45 {
+        writeln!(
+            source,
+            "def p{level}() = p{}() and p{}()",
+            level - 1,
+            level - 1
+        )
+        .unwrap();
+    }
+    source.push_str("claim deep: p45() by exact_rational\n");
+    assert_unresolved(&findings(&source)["deep"], UnresolvedReason::WorkLimit);
+}
+
+#[test]
 fn lets_share_values_in_each_numeric_environment() {
     let mut body = String::from("let y0 = sin(x) in ");
     for n in 1..=26 {

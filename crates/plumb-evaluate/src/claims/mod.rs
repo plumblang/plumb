@@ -594,6 +594,12 @@ impl<'a> Expand<'a> {
         self.spend_nodes(1)?;
         let depth = self.deeper(depth)?;
         match &expr.kind {
+            ExprKind::Chain { .. }
+            | ExprKind::Unary { op: UnOp::Not, .. }
+            | ExprKind::Binary {
+                op: BinOp::And | BinOp::Or,
+                ..
+            } => self.predicate(expr, scope, depth),
             ExprKind::Unary {
                 op: UnOp::Neg,
                 operand,
@@ -1125,7 +1131,117 @@ impl<'a> Expand<'a> {
                     self.predicate(rhs, scope, depth)?,
                 ],
             )),
+            ExprKind::Name(path) if self.global_predicate(path, scope) => {
+                self.reference(path, Arguments::Reference, scope, depth)
+            }
+            ExprKind::Call { callee, args } if self.global_predicate(callee, scope) => {
+                self.reference(callee, Arguments::Call(args), scope, depth)
+            }
             _ => None,
+        }
+    }
+
+    fn global_predicate(&self, path: &Path, scope: &Scope<'_>) -> bool {
+        if scope.owner(self.program, path).is_some() {
+            return false;
+        }
+        if let [name] = path.segments.as_slice() {
+            if scope
+                .certified
+                .is_some_and(|inputs| inputs.functions.contains_key(&name.text))
+                || scope
+                    .formal_readings
+                    .is_some_and(|readings| readings.contains_key(&name.text))
+            {
+                return false;
+            }
+            if !path.declaration
+                && (scope.locals.contains_key(&name.text)
+                    || scope.captured_lets.contains_key(&name.text)
+                    || scope.rows.contains_key(&name.text)
+                    || scope.theories.contains_key(&name.text))
+            {
+                return false;
+            }
+        }
+        self.named_predicate(
+            path,
+            &mut BTreeSet::new(),
+            &mut BTreeMap::new(),
+            MAX_LOWERING_DEPTH,
+        )
+    }
+
+    fn named_predicate(
+        &self,
+        path: &Path,
+        seen: &mut BTreeSet<String>,
+        memo: &mut BTreeMap<String, bool>,
+        depth: u32,
+    ) -> bool {
+        let Some(depth) = self.deeper(depth) else {
+            return false;
+        };
+        if self.spend_nodes(1).is_none() {
+            return false;
+        }
+        let name = path.dotted();
+        if let Some(result) = memo.get(&name) {
+            return *result;
+        }
+        let Some(def) = self.program.defs.get(&name) else {
+            return false;
+        };
+        if !seen.insert(name.clone()) {
+            return false;
+        }
+        let bound = def
+            .def
+            .params
+            .iter()
+            .map(|param| param.name.text.clone())
+            .collect();
+        let result = self.predicate_shape(&def.def.body, seen, memo, &bound, depth);
+        seen.remove(&name);
+        memo.insert(name, result);
+        result
+    }
+
+    fn predicate_shape(
+        &self,
+        expr: &Expr,
+        seen: &mut BTreeSet<String>,
+        memo: &mut BTreeMap<String, bool>,
+        bound: &BTreeSet<String>,
+        depth: u32,
+    ) -> bool {
+        let Some(depth) = self.deeper(depth) else {
+            return false;
+        };
+        if self.spend_nodes(1).is_none() {
+            return false;
+        }
+        match &expr.kind {
+            ExprKind::Chain { .. } => true,
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+            } => self.predicate_shape(operand, seen, memo, bound, depth),
+            ExprKind::Binary {
+                op: BinOp::And | BinOp::Or,
+                lhs,
+                rhs,
+            } => {
+                self.predicate_shape(lhs, seen, memo, bound, depth)
+                    && self.predicate_shape(rhs, seen, memo, bound, depth)
+            }
+            ExprKind::Name(path) if !path_shadowed(path, bound) => {
+                self.named_predicate(path, seen, memo, depth)
+            }
+            ExprKind::Call { callee, .. } if !path_shadowed(callee, bound) => {
+                self.named_predicate(callee, seen, memo, depth)
+            }
+            _ => false,
         }
     }
 
@@ -4867,6 +4983,10 @@ impl Scalar {
     }
 }
 
+fn path_shadowed(path: &Path, bound: &BTreeSet<String>) -> bool {
+    !path.declaration && matches!(path.segments.as_slice(), [name] if bound.contains(&name.text))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum QuantifierKind {
     Forall,
@@ -5723,9 +5843,19 @@ fn collect_conjuncts<'a>(
         collect_conjuncts(expand, lhs, scope, bounds, result, depth)?;
         return collect_conjuncts(expand, rhs, scope, bounds, result, depth);
     }
+    let comparison = Comparison::from_expr(expand, scope, expr).or_else(|| {
+        if !matches!(&expr.kind, ExprKind::Name(_) | ExprKind::Call { .. }) {
+            return None;
+        }
+        Some(Comparison {
+            first: expand.predicate(expr, scope, depth)?,
+            links: vec![(CmpOp::Eq, Scalar::int(1))],
+            first_is_mod: false,
+        })
+    })?;
     result.push(Problem {
         bounds: bounds.to_vec(),
-        comparison: Comparison::from_expr(expand, scope, expr)?,
+        comparison,
     });
     Some(())
 }
