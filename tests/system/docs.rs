@@ -83,6 +83,83 @@ fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
         "unknown_dataset_dependence"
     );
     check_skill_audit(candidate, joint);
+    assert_eq!(run(&["doc", "--skill", "general"]), skill);
+    let study = run(&["doc", "--skill", "study"]);
+    assert_eq!(study, include_str!("../../skills/plumb-study/SKILL.md"));
+    let json: serde_json::Value =
+        serde_json::from_str(&run(&["doc", "--skill=study", "--json"])).unwrap();
+    assert_eq!(json["path"], "SKILL.md");
+    assert_eq!(json["content"], study);
+    for arg in ["quickstart", "--all", "--llms", "--search=units"] {
+        assert_eq!(
+            cli(&["doc", "--skill", "study", arg]).status.code(),
+            Some(2)
+        );
+    }
+}
+
+#[test]
+fn study_skill_checks_fixed_and_shared_predictions_against_a_locked_referee() {
+    let study = include_str!("../../skills/plumb-study/SKILL.md");
+    let examples: Vec<_> = study
+        .split("```plumb\n")
+        .skip(1)
+        .map(|code| code.split_once("\n```").unwrap().0)
+        .collect();
+    let [fixed, shared] = examples[..] else {
+        panic!("exercise every complete study example");
+    };
+    for (bright, dim, expected) in [
+        ("18", "11", ["consistent", "consistent"]),
+        ("22", "11", ["consistent", "contradicted"]),
+        ("24", "10", ["contradicted", "contradicted"]),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path();
+        let run = |args: &[&str]| {
+            let output = Command::new(env!("CARGO_BIN_EXE_plumb"))
+                .current_dir(path)
+                .arg("--offline")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+        };
+        let observations = format!(
+            "role lamp.bright: W\nrole lamp.dim: W\n\
+             measurement a: lamp.bright = {bright} +- 1 W\n\
+             measurement b: lamp.dim = {dim} +- 1 W\n\
+             scope lights {{\n  check light: a accept chi2 <= 4\n  check faint: b accept chi2 <= 4\n}}\n"
+        );
+        fs::write(path.join("observations.plumb"), &observations).unwrap();
+        run(&["lock", "."]);
+        let lock = fs::read(path.join("plumb.lock")).unwrap();
+        for ((file, out), verdict) in [(fixed, "point"), (shared, "family")]
+            .into_iter()
+            .zip(expected)
+        {
+            fs::write(path.join("candidate.plumb"), file).unwrap();
+            run(&[
+                "audit",
+                "candidate.plumb",
+                "--scope",
+                "lights",
+                "--theory",
+                "proposal",
+                "--out",
+                out,
+            ]);
+            let receipt: serde_json::Value =
+                serde_json::from_slice(&fs::read(path.join(out).join("receipt.json")).unwrap())
+                    .unwrap();
+            assert_eq!(receipt["body"]["audit_summary"]["status"], verdict);
+            assert_eq!(fs::read(path.join("plumb.lock")).unwrap(), lock);
+            assert_eq!(
+                fs::read_to_string(path.join("observations.plumb")).unwrap(),
+                observations
+            );
+        }
+    }
 }
 
 fn check_skill_audit(candidate: &str, joint: &str) {

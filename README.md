@@ -82,8 +82,10 @@ them and reruns the checks.
 Give your coding agent the [Plumb skill](skills/plumb/SKILL.md) with your
 question, data and acceptance criteria. The skill shows how to run a check
 and explain which assumptions and observations determine its outcome.
-If `plumb doc --help` lists `--skill`, use `plumb doc --skill` to print the
-copy bundled with your installation.
+For a project with an existing locked scope, give the agent the
+[study skill](skills/plumb-study/SKILL.md) and ask it to propose only the
+theory. If `plumb doc --help` lists `--skill`, print the bundled instructions
+with `plumb doc --skill` or `plumb doc --skill study`.
 
 ## Documentation
 

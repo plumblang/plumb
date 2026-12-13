@@ -54,8 +54,15 @@ plumb doc --llms
 
 ## Onboard your agent
 
-Run `plumb doc --skill` to print the Plumb skill for this installation.
-Save the output as `SKILL.md` in a new `plumb` skill directory or share
-the text with your agent. Include the data, the prediction and the criterion
-for agreement. Ask for the runnable analysis, the receipt or diagnostic and
-an explanation of any assumption the result depends on.
+Choose the instructions that match the work.
+
+- **New analysis.** Run `plumb doc --skill` and give the agent your data,
+  prediction, uncertainty model and acceptance criteria.
+- **Existing locked study.** Run `plumb doc --skill study`. Supply the
+  project, scope name and proposed predictions. Ask the agent to write
+  only the candidate theory. Preserve the study's observations and limits.
+
+Share the printed text or save it as `SKILL.md` in a new `plumb` or
+`plumb-study` skill directory respectively. Ask for the source, exact
+command, receipt or diagnostic, and the decisive evidence. Check that the
+agent tested your prediction and interpreted the result correctly.

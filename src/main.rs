@@ -527,13 +527,20 @@ enum Commands {
         /// Print the compact `llms.txt` reference.
         #[arg(long, conflicts_with_all = ["all", "search", "topic"])]
         llms: bool,
-        /// Print the Plumb agent skill as SKILL.md.
-        #[arg(long, conflicts_with_all = ["all", "llms", "search", "topic"])]
-        skill: bool,
+        /// Print SKILL.md for general work or for proposing a theory to a locked study.
+        #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "general",
+            conflicts_with_all = ["all", "llms", "search", "topic"])]
+        skill: Option<AgentSkill>,
         /// Search all guide pages for a query string.
         #[arg(long, conflicts_with_all = ["all", "llms", "topic"])]
         search: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AgentSkill {
+    General,
+    Study,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1195,11 +1202,11 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 }
                 return Ok(());
             }
-            if llms || skill {
-                let (path, content) = if skill {
-                    ("SKILL.md", doc::AGENT_SKILL)
-                } else {
-                    ("llms.txt", doc::LLMS_TXT)
+            if llms || skill.is_some() {
+                let (path, content) = match skill {
+                    Some(AgentSkill::General) => ("SKILL.md", doc::AGENT_SKILL),
+                    Some(AgentSkill::Study) => ("SKILL.md", doc::STUDY_SKILL),
+                    None => ("llms.txt", doc::LLMS_TXT),
                 };
                 if cli.json {
                     let payload = serde_json::json!({

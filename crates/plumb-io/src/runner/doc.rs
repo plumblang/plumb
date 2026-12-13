@@ -478,6 +478,7 @@ pub struct DocSearchHit {
 
 pub const LLMS_TXT: &str = include_str!("../../../../llms.txt");
 pub const AGENT_SKILL: &str = include_str!("../../../../skills/plumb/SKILL.md");
+pub const STUDY_SKILL: &str = include_str!("../../../../skills/plumb-study/SKILL.md");
 pub const SUMMARY_MD: &str = include_str!("../../../../guide/SUMMARY.md");
 
 pub const DOC_PAGES: &[DocPage] = &[
@@ -649,7 +650,8 @@ pub fn render_index() -> String {
     out.push_str(
         "  plumb doc --llms           Print the concise AI-agent index & cheatsheet (llms.txt)\n",
     );
-    out.push_str("  plumb doc --skill          Print the Plumb agent skill (SKILL.md)\n");
+    out.push_str("  plumb doc --skill          Print the general Plumb agent skill (SKILL.md)\n");
+    out.push_str("  plumb doc --skill study    Print the skill for a locked study (SKILL.md)\n");
     out.push_str("  plumb doc --search <term>  Search all guide pages\n");
     out.push_str("  plumb doc --json           Export structured JSON for tools and agents\n");
     out
