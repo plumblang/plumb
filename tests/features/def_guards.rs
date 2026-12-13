@@ -112,6 +112,128 @@ fn claim_guards_are_checked_before_numeric_or_symbolic_evaluation() {
 }
 
 #[test]
+fn predicate_lets_keep_lexical_values_guards_and_lazy_unused_bindings() {
+    let report = check(
+        r#"
+def same(a, b) = a == b
+def yes = 1 == 1
+def nested = let v = 2 in same(v, 2)
+def reciprocal(x) when x > 0 = 1 / x
+
+claim direct: let v = 2 in v == 2 by exact_rational
+claim named: let v = 2 in same(v, 2) by exact_rational
+claim negated: not (let v = 2 in v == 4) by exact_rational
+claim conjoined: let v = 2 in v == 2 and same(v, 2) by exact_rational
+claim disjoined: let v = 2 in v == 3 or same(v, 2) by exact_rational
+claim shadowed: let v = 2 in let v = v + 1 in v == 3 by exact_rational
+claim sibling: let v = 2 in yes by exact_rational
+claim nested_definition: nested by exact_rational
+claim units: let v = 1 km in v == 1000 m by exact_rational
+claim interval_pass: forall x in [1, 2], let y = x in y >= 1 by interval_enclosure
+claim interval_conflict: forall x in [1, 2], let y = x in y < 1 by interval_enclosure
+claim false_comparison: let v = 2 in v == 3 by exact_rational
+claim used_guard: let v = reciprocal(0) in v == 0 by exact_rational
+claim unused_guard: let v = reciprocal(0) in 2 == 2 by exact_rational
+claim guarded_body: let v = same(1, 1) in reciprocal(0) == 0 by exact_rational
+claim used_division: let v = 1 / 0 in v == 0 by exact_rational
+claim direct_division: (1 / 0) == 0 by exact_rational
+claim unused_division: let v = 1 / 0 in 2 == 2 by exact_rational
+"#,
+    );
+    check_clean(&report);
+    for name in [
+        "direct",
+        "named",
+        "negated",
+        "conjoined",
+        "disjoined",
+        "shadowed",
+        "sibling",
+        "nested_definition",
+        "units",
+        "interval_pass",
+        "unused_guard",
+        "unused_division",
+    ] {
+        assert_eq!(
+            disposition(&report, name).class_key(),
+            "conditional_result",
+            "{name}"
+        );
+    }
+    assert_eq!(
+        disposition(&report, "false_comparison").class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        disposition(&report, "interval_conflict").class_key(),
+        "conflict"
+    );
+    for name in ["used_guard", "guarded_body"] {
+        violation(disposition(&report, name), "reciprocal");
+    }
+    for name in ["used_division", "direct_division"] {
+        assert_eq!(disposition(&report, name).class_key(), "unresolved");
+    }
+}
+
+#[test]
+fn predicate_lets_do_not_turn_boolean_definitions_into_numbers_or_bypass_limits() {
+    let report = check(
+        r#"
+def same(a, b) = a == b
+def yes = 1 == 1
+claim arithmetic: (let v = same(1, 1) in v + 1) == 2 by exact_rational
+claim shadowed_boolean: let yes = 2 in yes by exact_rational
+"#,
+    );
+    check_clean(&report);
+    for name in ["arithmetic", "shadowed_boolean"] {
+        assert_eq!(disposition(&report, name).class_key(), "unresolved");
+    }
+
+    let source = (0..130)
+        .map(|index| {
+            format!(
+                "def d{index} = {}\n",
+                if index == 0 {
+                    "0".to_owned()
+                } else {
+                    format!("d{}", index - 1)
+                }
+            )
+        })
+        .collect::<String>()
+        + "claim deep: let v = d129 in v == 0 by exact_rational\n";
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            let report = check(&source);
+            check_clean(&report);
+            assert!(matches!(
+                disposition(&report, "deep"),
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::WorkLimit,
+                        ..
+                    }
+                }
+            ));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+
+    let report = check("claim bad: let v = 1 km in v == 1 s by exact_rational");
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+}
+
+#[test]
 fn guards_round_trip_and_change_the_ir_hash() {
     let file = SourceFile::new("guards.plumb", CLAIMS);
     let parsed = parse(&file);

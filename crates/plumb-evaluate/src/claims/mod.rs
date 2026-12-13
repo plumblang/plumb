@@ -770,8 +770,22 @@ impl<'a> Expand<'a> {
         scope: &Scope<'e>,
         depth: u32,
     ) -> Option<Scalar> {
+        self.lower_let_with(var, value, body, scope, depth, |inner| {
+            self.expr(body, inner, depth)
+        })
+    }
+
+    fn lower_let_with<'e>(
+        &self,
+        var: &plumb_syntax::ast::Ident,
+        value: &'e Expr,
+        body: &'e Expr,
+        scope: &Scope<'e>,
+        depth: u32,
+        lower_body: impl FnOnce(&Scope<'e>) -> Option<Scalar>,
+    ) -> Option<Scalar> {
         if !body.reads(&var.text) {
-            return self.expr(body, scope, depth);
+            return lower_body(scope);
         }
         let mut inner = scope.clone();
         inner.rows.remove(&var.text);
@@ -814,11 +828,11 @@ impl<'a> Expand<'a> {
                 .then(|| symbol.clone());
             let body = self
                 .guards
-                .with_coordinates(dependent, || self.expr(body, &inner, depth))?;
+                .with_coordinates(dependent, || lower_body(&inner))?;
             Some(Scalar::Call(Function::Let(symbol), vec![rhs, body]))
         } else {
             inner.locals.insert(var.text.clone(), rhs);
-            self.expr(body, &inner, depth)
+            lower_body(&inner)
         }
     }
 
@@ -1129,6 +1143,11 @@ impl<'a> Expand<'a> {
                     self.predicate(rhs, scope, depth)?,
                 ],
             )),
+            ExprKind::Let { var, value, body } => {
+                self.lower_let_with(var, value, body, scope, depth, |inner| {
+                    self.predicate(body, inner, depth)
+                })
+            }
             ExprKind::Name(path) => self.named_predicate(path, &[], scope, depth),
             ExprKind::Call { callee, args } => self.named_predicate(callee, args, scope, depth),
             _ => None,
@@ -5777,7 +5796,14 @@ fn collect_conjuncts<'a>(
         return collect_conjuncts(expand, rhs, scope, bounds, result, depth);
     }
     let comparison = Comparison::from_expr(expand, scope, expr).or_else(|| {
-        if !matches!(&expr.kind, ExprKind::Name(_) | ExprKind::Call { .. }) {
+        if !matches!(
+            &expr.kind,
+            ExprKind::Name(_)
+                | ExprKind::Call { .. }
+                | ExprKind::Let { .. }
+                | ExprKind::Unary { op: UnOp::Not, .. }
+                | ExprKind::Binary { op: BinOp::Or, .. }
+        ) {
             return None;
         }
         Some(Comparison {

@@ -30,8 +30,12 @@ def same_length(a: m, b: m) = a == b
 claim equivalent: same_length(1 km, 1000 m)
   expect conditional_result
   by exact_rational
+claim locally_equivalent: let distance = 1 km in same_length(distance, 1000 m)
+  expect conditional_result
+  by exact_rational
 ```
 
+A claim can bind a value before its comparison or named predicate with `let`.
 A predicate expresses a condition. For a numerical indicator use
 `if a == b then 1 else 0`. Write the comparison directly inside
 `if` and `when` guards.
