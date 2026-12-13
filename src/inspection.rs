@@ -50,6 +50,7 @@ fn warnings(checked: &CheckRun) {
 pub(super) fn requirements(
     json: bool,
     target: Option<PathBuf>,
+    template: bool,
     inspection: Inspection,
     sink: &mut Out,
     cache: &mut CheckCache,
@@ -60,7 +61,7 @@ pub(super) fn requirements(
         let mut requirements = Requirements::default();
         let checked = inspection
             .run_with(target, cache, Some(&mut requirements))
-            .map_err(on_error)?;
+            .map_err(&mut on_error)?;
         if !json {
             warnings(&checked);
         }
@@ -70,8 +71,16 @@ pub(super) fn requirements(
             .scope_only()
             .map_err(|s| on_error(RunnerError::Validation(s.into())))?;
         let std = inspection.std.clone().or_else(default_std_root);
-        scope_requirements(scope, inspection.options(std.as_deref()), cache).map_err(on_error)?
+        let mut options = inspection.options(std.as_deref());
+        if template {
+            options.cache = false;
+        }
+        scope_requirements(scope, options, cache, template).map_err(&mut on_error)?
     };
+    if template {
+        print!("{}", report.template().map_err(on_error)?);
+        return Ok(());
+    }
     if json {
         return sink.json(&report);
     }

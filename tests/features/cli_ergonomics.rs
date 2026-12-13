@@ -1,5 +1,6 @@
 use crate::cli;
 use plumb::evidence::sha256_hex;
+use plumb::runner::lock_dir;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -65,6 +66,232 @@ fn write(dir: &Path, path: &str, content: &str) {
 
 fn read_json(dir: &Path, path: &str) -> Value {
     serde_json::from_slice(&fs::read(dir.join(path)).unwrap()).unwrap()
+}
+
+#[test]
+fn requirements_template_starts_a_scalar_candidate_without_copying_observations() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "referee.plumb",
+        "role lab.distance: m\nmeasurement near: lab.distance = 1 +- 1 m\nmeasurement far: lab.distance = 2 +- 1 m\nscope weighing { check both: near, far accept chi2 <= 4 }\n",
+    );
+    lock_dir(root).unwrap();
+    let before = fs::read_dir(root).unwrap().count();
+    let source =
+        String::from_utf8(ok(root, &["requirements", "--scope", "weighing", "--template"]).stdout)
+            .unwrap();
+    assert_eq!(fs::read_dir(root).unwrap().count(), before);
+    assert!(source.starts_with("import referee\n"), "{source}");
+    assert!(source.contains("theory proposal {"), "{source}");
+    assert_eq!(source.matches("predict lab.distance = ?").count(), 1);
+    assert!(source.contains("expected unit m"), "{source}");
+    assert!(source.contains("weighing::both (accept chi2 <= 4)"));
+    assert!(!source.contains("measurement "));
+    write(root, "candidate.plumb", &source);
+    refuses(
+        root,
+        &[
+            "audit",
+            "candidate.plumb",
+            "--theory",
+            "proposal",
+            "--scope",
+            "weighing",
+        ],
+        "unfilled expression",
+    );
+    let edited = source.replace("predict lab.distance = ?", "predict lab.distance = 1 m");
+    write(root, "candidate.plumb", &edited);
+    let pass: Value = serde_json::from_slice(
+        &ok(
+            root,
+            &[
+                "audit",
+                "candidate.plumb",
+                "--theory",
+                "proposal",
+                "--scope",
+                "weighing",
+                "--json",
+            ],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        pass["findings"]["weighing::both"]["disposition"]["outcome"]["outcome"],
+        "compared"
+    );
+    write(root, "candidate.plumb", &edited.replace("1 m", "10 m"));
+    let conflict: Value = serde_json::from_slice(
+        &ok(
+            root,
+            &[
+                "audit",
+                "candidate.plumb",
+                "--theory",
+                "proposal",
+                "--scope",
+                "weighing",
+                "--json",
+            ],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        conflict["findings"]["weighing::both"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+    write(
+        root,
+        "candidate.plumb",
+        &source.replace("predict lab.distance = ?", "predict lab.distance = 1 s"),
+    );
+    refuses(
+        root,
+        &[
+            "audit",
+            "candidate.plumb",
+            "--theory",
+            "proposal",
+            "--scope",
+            "weighing",
+        ],
+        "unit",
+    );
+    assert_eq!(
+        String::from_utf8(ok(root, &["requirements", "--scope", "weighing", "--template"]).stdout)
+            .unwrap(),
+        source
+    );
+    for args in [
+        vec!["requirements", "--template"],
+        vec![
+            "requirements",
+            "--scope",
+            "weighing",
+            "--template",
+            "--json",
+        ],
+        vec![
+            "requirements",
+            "candidate.plumb",
+            "--scope",
+            "weighing",
+            "--template",
+        ],
+        vec![
+            "requirements",
+            "--scope",
+            "weighing",
+            "--theory",
+            "proposal",
+            "--template",
+        ],
+    ] {
+        assert_eq!(cli(root, &args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn requirements_template_refuses_non_scalar_and_indirect_checks() {
+    for (source, refusal) in [
+        (
+            "role reading\nmeasurement a: reading = 1 +- 1\ntheory fixed { predict reading = 1 }\ncompare c: a ~ fixed accept chi2 <= 4 by gaussian_ldlt\nscope study { check c }\n",
+            "referenced check",
+        ),
+        (
+            "scope study { open gap \"Needs an independent observation\" }\n",
+            "no direct scalar prediction roles",
+        ),
+        (
+            "assumption regime.foo: regime\nrole reading\ninference a: reading = 1 +- 1 { conditioned on calibration requires regime.foo }\nscope study { check c: a accept chi2 <= 4 }\n",
+            "conditioning or supersession",
+        ),
+    ] {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        write(root, "referee.plumb", source);
+        lock_dir(root).unwrap();
+        refuses(
+            root,
+            &["requirements", "--scope", "study", "--template"],
+            refusal,
+        );
+    }
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "axes.json", AXES);
+    write(root, "readings.csv", CSV);
+    write(
+        root,
+        "referee.plumb",
+        "role demo.signal\nartifact samples : Axes from \"axes.json\" rows 1\nartifact readings : CSV from \"readings.csv\" axes samples labels \"id\" rows 1\nmeasurement observed: Vector[samples, Dimensionless] { value readings[\"signal\"] noise gaussian(sigma = readings[\"sigma\"]) }\nscope study { check data: observed accept chi2 <= 4 }\n",
+    );
+    lock_dir(root).unwrap();
+    refuses(
+        root,
+        &["requirements", "--scope", "study", "--template"],
+        "vector or non-observation templates are unsupported",
+    );
+}
+
+#[test]
+fn requirements_template_avoids_a_role_named_proposal() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "referee.plumb",
+        "role proposal\nmeasurement a: proposal = 0 +- 1\nscope study { check first: a accept chi2 <= 1 }\n",
+    );
+    lock_dir(root).unwrap();
+    let source =
+        String::from_utf8(ok(root, &["requirements", "--scope", "study", "--template"]).stdout)
+            .unwrap();
+    assert!(source.contains("theory proposal_2 {"), "{source}");
+    assert!(source.contains("predict proposal = ?"), "{source}");
+    write(root, "candidate.plumb", &source);
+    refuses(
+        root,
+        &[
+            "audit",
+            "candidate.plumb",
+            "--theory",
+            "proposal_2",
+            "--scope",
+            "study",
+        ],
+        "unfilled expression",
+    );
+    write(
+        root,
+        "candidate.plumb",
+        &source.replace("predict proposal = ?", "predict proposal = 0"),
+    );
+    let pass: Value = serde_json::from_slice(
+        &ok(
+            root,
+            &[
+                "audit",
+                "candidate.plumb",
+                "--theory",
+                "proposal_2",
+                "--scope",
+                "study",
+                "--json",
+            ],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        pass["findings"]["study::first"]["disposition"]["outcome"]["outcome"],
+        "compared"
+    );
 }
 
 #[test]

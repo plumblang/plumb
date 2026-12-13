@@ -32,6 +32,8 @@ pub struct Requirements {
     pub coverage: Option<CoverageMatrix>,
     pub open_goals: Vec<OpenGoal>,
     pub axioms: Option<AxiomReport>,
+    #[serde(skip)]
+    template: Option<Result<String, String>>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -95,6 +97,7 @@ pub fn scope_requirements(
     scope: &str,
     options: RunOptions,
     cache: &mut CheckCache,
+    template: bool,
 ) -> Result<Requirements, RunnerError> {
     prepare_embedded_std(std::path::Path::new("."), options.cache)?;
     let mut loaded = load_scope_in(
@@ -102,6 +105,7 @@ pub fn scope_requirements(
         options.std_root,
         options.locked,
         options.offline,
+        template,
         cache.artifacts(),
     )?;
     warm_std_parses(&loaded.modules);
@@ -159,10 +163,22 @@ pub fn scope_requirements(
         ..Default::default()
     };
     requirements.declarations(&program);
+    requirements.template = template.then(|| build_template(&requirements, &program, scope));
     Ok(requirements)
 }
 
 impl Requirements {
+    /// Source is available only for scope-only inspection; ordinary reports keep their shape.
+    pub fn template(&self) -> Result<&str, RunnerError> {
+        match self.template.as_ref() {
+            Some(Ok(source)) => Ok(source),
+            Some(Err(reason)) => Err(RunnerError::Validation(reason.clone())),
+            None => Err(RunnerError::Validation(
+                "a template requires --scope without a candidate file".into(),
+            )),
+        }
+    }
+
     pub(in crate::runner) fn record(
         &mut self,
         program: &ElaboratedProgram,
@@ -337,6 +353,152 @@ impl Requirements {
             }
         }
     }
+}
+
+fn build_template(
+    requirements: &Requirements,
+    program: &ElaboratedProgram,
+    primary: &str,
+) -> Result<String, String> {
+    let p = &program.resolved;
+    let unsupported = |reason: String| format!("cannot template scope `{primary}`: {reason}");
+    let owner = requirements
+        .scopes
+        .get(primary)
+        .map(|scope| scope.module.as_str())
+        .filter(|module| !module.is_empty())
+        .ok_or_else(|| unsupported("scope owner is unavailable".into()))?;
+    let mut roles = BTreeMap::<String, (String, BTreeSet<String>)>::new();
+    let mut open = BTreeSet::new();
+    let superseded: BTreeSet<_> = p
+        .observables
+        .values()
+        .flat_map(|observable| &observable.stages)
+        .filter_map(|stage| match &stage.node {
+            Stage::Supersedes { target, .. } => Some(target.dotted()),
+            _ => None,
+        })
+        .collect();
+    for scope_name in requirements.scopes.keys() {
+        let declared = &p.scopes[scope_name];
+        for entry in &declared.entries {
+            let Some(id) = declared.obligation_id(&entry.node) else {
+                continue;
+            };
+            match &entry.node {
+                ScopeEntry::Open { .. } => {
+                    open.insert(id);
+                }
+                ScopeEntry::Obligation { .. } => {
+                    return Err(unsupported(format!(
+                        "`{id}` is a referenced check; only direct scalar observation blocks are supported"
+                    )));
+                }
+                ScopeEntry::AuditBlock {
+                    observed,
+                    accept,
+                    replacements,
+                    ..
+                } => {
+                    if accept.is_empty() || !replacements.is_empty() {
+                        return Err(unsupported(format!(
+                            "`{id}` has an endpoint or replacement budget; its prediction requirements may change"
+                        )));
+                    }
+                    let requirement = &requirements.obligations[&id];
+                    let mut block_roles = BTreeSet::new();
+                    for observation in observed {
+                        let name = observation.dotted();
+                        if !p.observables.contains_key(&name) {
+                            return Err(unsupported(format!(
+                                "`{id}` references `{name}` outside a declared observation"
+                            )));
+                        }
+                        let Some(ObservableShape::Scalar { role, .. }) =
+                            program.observable_shapes.get(&name)
+                        else {
+                            return Err(unsupported(format!(
+                                "`{id}` observes `{name}` without a scalar role; vector or non-observation templates are unsupported"
+                            )));
+                        };
+                        let Some(decl) = p.roles.get(role) else {
+                            return Err(unsupported(format!(
+                                "`{id}` has no declared role for `{name}`"
+                            )));
+                        };
+                        if !decl.coordinates.is_empty() {
+                            return Err(unsupported(format!(
+                                "`{id}` needs the coordinate-dependent role `{role}`; its argument and model cannot be inferred"
+                            )));
+                        }
+                        let Some(observation_info) = requirements.observations.get(&name) else {
+                            return Err(unsupported(format!(
+                                "`{id}` has no resolved observation details for `{name}`"
+                            )));
+                        };
+                        if observation_info.roles.len() != 1
+                            || !observation_info.roles.contains_key(role)
+                        {
+                            return Err(unsupported(format!(
+                                "`{id}` has ambiguous prediction roles for `{name}`"
+                            )));
+                        }
+                        if !observation_info.conditioning.is_empty() || superseded.contains(&name) {
+                            return Err(unsupported(format!(
+                                "`{id}` has conditioning or supersession; required roles depend on candidate premises"
+                            )));
+                        }
+                        let expected_unit = &observation_info.roles[role].expected_unit;
+                        let (unit, blocks) = roles
+                            .entry(role.clone())
+                            .or_insert_with(|| (expected_unit.clone(), BTreeSet::new()));
+                        if unit != expected_unit {
+                            return Err(unsupported(format!(
+                                "role `{role}` has inconsistent expected units"
+                            )));
+                        }
+                        blocks.insert(format!("{id} (accept {})", requirement.accept.join(", ")));
+                        block_roles.insert(role.clone());
+                    }
+                    if block_roles != requirement.required_roles {
+                        return Err(unsupported(format!(
+                            "`{id}` has prediction requirements beyond its direct scalar observations"
+                        )));
+                    }
+                }
+                ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => {}
+            }
+        }
+    }
+    if roles.is_empty() {
+        return Err(unsupported(
+            "no direct scalar prediction roles were found".into(),
+        ));
+    }
+    let mut theory = "proposal".to_owned();
+    for suffix in 2.. {
+        if !p.symbol_origins.contains_key(&theory) && !p.roles.contains_key(&theory) {
+            break;
+        }
+        theory = format!("proposal_{suffix}");
+    }
+    let mut source = format!(
+        "import {owner}\n\n-- Scope {primary}. Replace every ? with a proposed expression; ? is an unfilled hole.\n-- Add only the parameters, premises, and imports your model actually needs.\n-- Run: plumb audit <candidate-file>.plumb --theory {theory} --scope {primary}\ntheory {theory} {{\n"
+    );
+    for (role, (unit, blocks)) in roles {
+        source.push_str(&format!(
+            "  -- {role}: expected unit {unit}; required by {}\n  predict {role} = ?\n",
+            blocks.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    source.push_str("}\n");
+    if !open.is_empty() {
+        source.push_str(&format!(
+            "\n-- Open obligations are not predictions: {}.\n",
+            open.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    Ok(source)
 }
 
 impl Scope {

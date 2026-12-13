@@ -319,6 +319,9 @@ enum Commands {
     Requirements {
         /// A .plumb file. Omit with --scope to inspect the referee before writing a candidate.
         target: Option<PathBuf>,
+        /// Print an unfilled candidate source for a locked scalar scope.
+        #[arg(long, requires = "scope", conflicts_with_all = ["target", "case", "theory", "json"])]
+        template: bool,
         #[command(flatten)]
         inspection: Inspection,
     },
@@ -704,12 +707,14 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
         }
         Commands::Requirements {
             target,
+            template,
             mut inspection,
         } => {
             inspection.offline = cli.offline;
             inspection::requirements(
                 cli.json,
                 target,
+                template,
                 inspection,
                 &mut Out::Stdout,
                 &mut CheckCache::default(),

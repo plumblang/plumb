@@ -1514,6 +1514,7 @@ pub(crate) fn load_scope_in(
     std_root: Option<&Path>,
     locked: bool,
     offline: bool,
+    read_only: bool,
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
@@ -1523,7 +1524,11 @@ pub(crate) fn load_scope_in(
         true,
         Some(scope),
         None,
-        LoadMode::Run { locked, offline },
+        if read_only {
+            LoadMode::ReadOnly { locked }
+        } else {
+            LoadMode::Run { locked, offline }
+        },
         memo,
     )
 }
@@ -1547,7 +1552,14 @@ pub(crate) fn load_replay_program(
 }
 
 enum LoadMode {
-    Run { locked: bool, offline: bool },
+    Run {
+        locked: bool,
+        offline: bool,
+    },
+    /// Scope inspection may coexist with an unpinned candidate but must not cache data.
+    ReadOnly {
+        locked: bool,
+    },
     Replay,
 }
 
@@ -1564,6 +1576,7 @@ fn load_library(
 ) -> Result<LoadedProgram, LoaderError> {
     let (locked, offline) = match mode {
         LoadMode::Run { locked, offline } => (locked, offline),
+        LoadMode::ReadOnly { locked } => (locked, true),
         LoadMode::Replay => (true, true),
     };
     let discovery = entry.is_none();
@@ -1949,7 +1962,7 @@ fn load_library(
                 .map(String::as_str)
                 .chain(entry_file.module()),
         )?;
-        data_config.replay = matches!(mode, LoadMode::Replay);
+        data_config.replay = matches!(mode, LoadMode::Replay | LoadMode::ReadOnly { .. });
         let suggested = if audit
             && std_has_scope
             && let Some(scope_name) = scope

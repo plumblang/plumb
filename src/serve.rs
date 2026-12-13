@@ -331,7 +331,9 @@ impl Server {
                     if let Err(message) = valid {
                         return invalid(Some(id), "invalid_params", message);
                     }
-                    super::inspection::requirements(true, p.target, inspection, &mut out, cache)
+                    super::inspection::requirements(
+                        true, p.target, false, inspection, &mut out, cache,
+                    )
                 } else {
                     let Some(target) = p.target else {
                         return invalid(Some(id), "invalid_params", "goals requires a target");
