@@ -1722,6 +1722,21 @@ impl<'a> Parser<'a> {
         };
         self.expect(TokenKind::Eq, "`=`")?;
         let body = self.expr()?;
+        if self.at(TokenKind::Ident)
+            && !self.current().newline_before
+            && self.units.contains(self.file.slice(self.current().span))
+            && !matches!(
+                self.next().kind,
+                TokenKind::Dot | TokenKind::Eq | TokenKind::LParen
+            )
+        {
+            let unit = self.file.slice(self.current().span);
+            return Err(self.error(
+                Code::UnexpectedToken,
+                format!("`{unit}` cannot directly follow this expression"),
+                format!("attach units to numeric literals, as in `10 {unit} + k * 5 {unit}`, or multiply the whole expression by a quantity, as in `(10 + 5*k) * 1 {unit}`"),
+            ));
+        }
         let mut shared = Vec::new();
         while shifts && self.eat_kw(Kw::Shared).is_some() {
             let systematic = self.path()?;

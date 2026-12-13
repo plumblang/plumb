@@ -69,6 +69,43 @@ fn read_json(dir: &Path, path: &str) -> Value {
 }
 
 #[test]
+fn prediction_unit_suffix_reports_how_to_scale_an_expression() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let source = |body: &str| {
+        format!(
+            "role circuit.monitor_a : V\ntheory circuit {{ param k in [0, 1] predict circuit.monitor_a = {body} }}\n"
+        )
+    };
+
+    for body in ["(10 + 5*k) V", "10 + 5*k V", "k V"] {
+        write(root, "model.plumb", &source(body));
+        let out = refuses(root, &["check", "model.plumb"], "P0102");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("attach units to numeric literals"),
+            "{body}: {stderr}"
+        );
+        assert!(stderr.contains("10 V + k * 5 V"), "{body}: {stderr}");
+        assert!(stderr.contains("(10 + 5*k) * 1 V"), "{body}: {stderr}");
+    }
+
+    for body in ["10 V + k * 5 V", "(10 + 5*k) * 1 V", "k * 1 V"] {
+        write(root, "model.plumb", &source(body));
+        ok(root, &["check", "model.plumb"]);
+    }
+
+    for body in ["k voltz", "k V = 2"] {
+        write(root, "model.plumb", &source(body));
+        let out = refuses(root, &["check", "model.plumb"], "P0102");
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("attach units to numeric literals"),
+            "{body}: {out:?}"
+        );
+    }
+}
+
+#[test]
 fn requirements_template_starts_a_scalar_candidate_without_copying_observations() {
     let dir = tempdir().unwrap();
     let root = dir.path();
