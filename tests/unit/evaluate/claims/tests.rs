@@ -340,6 +340,31 @@ claim quantified_limit: forall x in [0,1], pure(x,x) by exact_rational"#,
 }
 
 #[test]
+fn predicate_truth_values_do_not_become_numbers() {
+    let result = findings(
+        r#"def equal(x, y) = x == y
+def alias = equal(2, 2)
+def first(x, y) = x
+claim bool_alias: alias by exact_rational
+claim numeric_alias: alias + 1 == 2 by exact_rational
+claim numeric_inline: 0 - (1 < 3) == -1 by exact_rational
+claim nested: equal(equal(2, 2), 1) by exact_rational
+claim unused: first(1, equal(2, 2)) == 1 by exact_rational
+claim numeric_compound: (equal(2, 2) and equal(3, 3)) == 1 by exact_rational"#,
+    );
+    assert_class(&result["bool_alias"], "conditional_result");
+    for name in [
+        "numeric_alias",
+        "numeric_inline",
+        "nested",
+        "unused",
+        "numeric_compound",
+    ] {
+        assert_unresolved(&result[name], UnresolvedReason::OptimizerInconclusive);
+    }
+}
+
+#[test]
 fn shared_named_predicate_definitions_obey_the_claim_work_limit() {
     let mut source = String::from("def p0() = 1 == 1\n");
     for level in 1..=45 {

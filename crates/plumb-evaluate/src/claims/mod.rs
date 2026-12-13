@@ -594,12 +594,10 @@ impl<'a> Expand<'a> {
         self.spend_nodes(1)?;
         let depth = self.deeper(depth)?;
         match &expr.kind {
-            ExprKind::Chain { .. }
-            | ExprKind::Unary { op: UnOp::Not, .. }
-            | ExprKind::Binary {
+            ExprKind::Binary {
                 op: BinOp::And | BinOp::Or,
                 ..
-            } => self.predicate(expr, scope, depth),
+            } => None,
             ExprKind::Unary {
                 op: UnOp::Neg,
                 operand,
@@ -1131,122 +1129,78 @@ impl<'a> Expand<'a> {
                     self.predicate(rhs, scope, depth)?,
                 ],
             )),
-            ExprKind::Name(path) if self.global_predicate(path, scope) => {
-                self.reference(path, Arguments::Reference, scope, depth)
-            }
-            ExprKind::Call { callee, args } if self.global_predicate(callee, scope) => {
-                self.reference(callee, Arguments::Call(args), scope, depth)
-            }
+            ExprKind::Name(path) => self.named_predicate(path, &[], scope, depth),
+            ExprKind::Call { callee, args } => self.named_predicate(callee, args, scope, depth),
             _ => None,
         }
-    }
-
-    fn global_predicate(&self, path: &Path, scope: &Scope<'_>) -> bool {
-        if scope.owner(self.program, path).is_some() {
-            return false;
-        }
-        if let [name] = path.segments.as_slice() {
-            if scope
-                .certified
-                .is_some_and(|inputs| inputs.functions.contains_key(&name.text))
-                || scope
-                    .formal_readings
-                    .is_some_and(|readings| readings.contains_key(&name.text))
-            {
-                return false;
-            }
-            if !path.declaration
-                && (scope.locals.contains_key(&name.text)
-                    || scope.captured_lets.contains_key(&name.text)
-                    || scope.rows.contains_key(&name.text)
-                    || scope.theories.contains_key(&name.text))
-            {
-                return false;
-            }
-        }
-        self.named_predicate(
-            path,
-            &mut BTreeSet::new(),
-            &mut BTreeMap::new(),
-            MAX_LOWERING_DEPTH,
-        )
     }
 
     fn named_predicate(
         &self,
         path: &Path,
-        seen: &mut BTreeSet<String>,
-        memo: &mut BTreeMap<String, bool>,
+        args: &[Arg],
+        caller: &Scope<'_>,
         depth: u32,
-    ) -> bool {
-        let Some(depth) = self.deeper(depth) else {
-            return false;
+    ) -> Option<Scalar> {
+        let [id] = path.segments.as_slice() else {
+            return None;
         };
-        if self.spend_nodes(1).is_none() {
-            return false;
+        let name = &id.text;
+        if caller.owner(self.program, path).is_some()
+            || caller
+                .certified
+                .is_some_and(|inputs| inputs.functions.contains_key(name))
+            || caller
+                .formal_readings
+                .is_some_and(|readings| readings.contains_key(name))
+            || (!path.declaration
+                && (caller.locals.contains_key(name)
+                    || caller.captured_lets.contains_key(name)
+                    || caller.rows.contains_key(name)
+                    || caller.theories.contains_key(name)))
+        {
+            return None;
         }
-        let name = path.dotted();
-        if let Some(result) = memo.get(&name) {
-            return *result;
+        let def = &self.program.defs.get(name)?.def;
+        if self.candidate_only && !self.program.candidate_files.contains(&def.body.span.file) {
+            return None;
         }
-        let Some(def) = self.program.defs.get(&name) else {
-            return false;
-        };
-        if !seen.insert(name.clone()) {
-            return false;
-        }
-        let bound = def
-            .def
-            .params
-            .iter()
-            .map(|param| param.name.text.clone())
-            .collect();
-        let result = self.predicate_shape(&def.def.body, seen, memo, &bound, depth);
-        seen.remove(&name);
-        memo.insert(name, result);
-        result
+        // Only a predicate may be the body. Keep its internal truth value
+        // out of arithmetic, including inside the arguments of another call.
+        let scope = self.global_frame(def, args, caller, depth)?;
+        self.definition_guard(def, &scope, depth)?;
+        let value = self.in_formal_frame(&def.body, &scope, |frame| {
+            self.predicate(&def.body, frame, depth)
+        })?;
+        self.checked_call(value, &scope)
     }
 
-    fn predicate_shape(
+    fn global_frame<'e>(
         &self,
-        expr: &Expr,
-        seen: &mut BTreeSet<String>,
-        memo: &mut BTreeMap<String, bool>,
-        bound: &BTreeSet<String>,
+        def: &Def,
+        args: &[Arg],
+        caller: &Scope<'e>,
         depth: u32,
-    ) -> bool {
-        let Some(depth) = self.deeper(depth) else {
-            return false;
-        };
-        if self.spend_nodes(1).is_none() {
-            return false;
-        }
-        match &expr.kind {
-            ExprKind::Chain { .. } => true,
-            ExprKind::Unary {
-                op: UnOp::Not,
-                operand,
-            } => self.predicate_shape(operand, seen, memo, bound, depth),
-            ExprKind::Binary {
-                op: BinOp::And | BinOp::Or,
-                lhs,
-                rhs,
-            } => {
-                self.predicate_shape(lhs, seen, memo, bound, depth)
-                    && self.predicate_shape(rhs, seen, memo, bound, depth)
-            }
-            ExprKind::Name(path) if !path_shadowed(path, bound) => {
-                self.named_predicate(path, seen, memo, depth)
-            }
-            ExprKind::Call { callee, .. } if !path_shadowed(callee, bound) => {
-                self.named_predicate(callee, seen, memo, depth)
-            }
-            _ => false,
-        }
+    ) -> Option<Scope<'e>> {
+        self.spend_definition()?;
+        let locals = self.bind(
+            &param_names(&def.params),
+            args,
+            &caller.unpruned_call_inputs(&def.body),
+            depth,
+        )?;
+        (locals.len() == def.params.len()).then(|| Scope {
+            locals,
+            ..caller.global()
+        })
     }
 
     fn framed_call(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
         let value = self.framed(body, scope, depth)?;
+        self.checked_call(value, scope)
+    }
+
+    fn checked_call(&self, value: Scalar, scope: &Scope<'_>) -> Option<Scalar> {
         let mut checks = Vec::new();
         for argument in scope.locals.values() {
             if argument.items().is_some() {
@@ -1706,25 +1660,8 @@ impl<'a> Expand<'a> {
                     Scalar::Call(Function::Parameter("@lib".into(), name.into()), args)
                 });
             }
-            self.spend_definition()?;
-            let locals = self.bind(
-                &param_names(&def.def.params),
-                args,
-                &caller.unpruned_call_inputs(&def.def.body),
-                depth,
-            )?;
-            if locals.len() != def.def.params.len() {
-                return None;
-            }
-            return self.definition(
-                name,
-                &def.def,
-                &Scope {
-                    locals,
-                    ..caller.global()
-                },
-                depth,
-            );
+            let scope = self.global_frame(&def.def, args, caller, depth)?;
+            return self.definition(name, &def.def, &scope, depth);
         }
         if matches!(arguments, Arguments::Reference)
             && let Some(convention) = self.program.conventions.get(name)
@@ -4981,10 +4918,6 @@ impl Scalar {
             .collect::<Vec<_>>();
         defined_on(self, &bounds)
     }
-}
-
-fn path_shadowed(path: &Path, bound: &BTreeSet<String>) -> bool {
-    !path.declaration && matches!(path.segments.as_slice(), [name] if bound.contains(&name.text))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
