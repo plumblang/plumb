@@ -3,6 +3,55 @@ use plumb_domain::{
     AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
     DischargedBy, Disposition, DomainKind, Finding, GoalKind, Measure, OpenGoal, Outcome, Receipt,
 };
+use std::collections::BTreeSet;
+
+const MAX_WITNESS_SCORES: usize = 8;
+const MAX_SCORE_WIDTH: usize = 192;
+
+fn witness_parameters(finding: &Finding) -> impl Iterator<Item = String> {
+    finding.measures.iter().filter_map(|(key, value)| {
+        let name = key.strip_prefix("witness.")?;
+        if name.contains('.') {
+            return None;
+        }
+        let unit = finding
+            .measures
+            .get(&format!("{key}.unit"))
+            .and_then(Measure::as_str)
+            .unwrap_or_default();
+        Some(format!("{name} = {}", quantity_text(value, unit)))
+    })
+}
+
+fn write_witness_scores(finding: &Finding, mut line: impl FnMut(&str, &str)) {
+    // A shift such as witness.systematic.chi2.hi can have the same suffix.
+    let observed: BTreeSet<_> = finding.observed.iter().map(|o| o.name.as_str()).collect();
+    let mut shown = 0;
+    let mut omitted = 0;
+    for (key, value) in &finding.measures {
+        let (Some(group), Some(score)) = (key.strip_suffix(".chi2.hi"), value.as_str()) else {
+            continue;
+        };
+        if !group.split(',').all(|name| observed.contains(name)) {
+            continue;
+        }
+        if shown == MAX_WITNESS_SCORES || group.len() + score.len() > MAX_SCORE_WIDTH {
+            omitted += 1;
+            continue;
+        }
+        line(
+            "at witness",
+            &format!("[{group}]  chi2 upper bound = {score}"),
+        );
+        shown += 1;
+    }
+    if omitted != 0 {
+        line(
+            "at witness",
+            &format!("See --json for omitted chi2 upper bounds ({omitted})"),
+        );
+    }
+}
 
 fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, markdown: bool) {
     let domain = &summary.tested_domain;
@@ -47,22 +96,11 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
     if let Some(id) = &domain.witness_obligation {
         line("witness", &format!("verified assignment in {id}"));
         if let Some(finding) = body.findings.get(id) {
-            for (key, value) in &finding.measures {
-                let Some(name) = key.strip_prefix("witness.") else {
-                    continue;
-                };
-                if name.contains('.') {
-                    continue;
-                }
-                let unit = finding
-                    .measures
-                    .get(&format!("{key}.unit"))
-                    .and_then(Measure::as_str)
-                    .unwrap_or_default();
-                line(
-                    "verified",
-                    &format!("{name} = {}", quantity_text(value, unit)),
-                );
+            for parameter in witness_parameters(finding) {
+                line("verified", &parameter);
+            }
+            if !markdown {
+                write_witness_scores(finding, &mut line);
             }
         }
     }
@@ -277,8 +315,29 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         out.push_str(&format!("joint_excl   {}\n", joint_excluded.join(", ")));
     }
     out.push('\n');
+    let blocks: BTreeSet<_> = body
+        .findings
+        .values()
+        .filter_map(multiple_blocks)
+        .flat_map(|ids| ids.split(','))
+        .chain(joint_excluded.iter().map(String::as_str))
+        .collect();
     for finding in body.findings.values() {
-        out.push_str(&format_finding_line(finding));
+        if let Some(summary) = &body.audit_summary {
+            let local_joint = multiple_blocks(finding).is_some()
+                && summary
+                    .tested_domain
+                    .witness_obligation
+                    .as_ref()
+                    .is_some_and(|id| id != &finding.obligation_id);
+            write_audit_finding(
+                &mut out,
+                finding,
+                local_joint || blocks.contains(finding.obligation_id.as_str()),
+            );
+        } else {
+            out.push_str(&format_finding_line(finding));
+        }
         write_assumption_hitting_sets(&mut out, finding, false);
         if body.scope_id.is_some() {
             for (key, value) in &finding.measures {
@@ -310,6 +369,71 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         }
     }
     out
+}
+
+fn multiple_blocks(finding: &Finding) -> Option<&str> {
+    finding
+        .measures
+        .get("joint.blocks")?
+        .as_str()
+        .filter(|ids| ids.contains(','))
+}
+
+fn write_audit_finding(out: &mut String, finding: &Finding, separate: bool) {
+    let get = |key| finding.measures.get(key).and_then(Measure::as_str);
+    let mut full_minimum = None;
+    let mut status = if let Disposition::Evaluated {
+        outcome: Outcome::Conflict { kind, .. },
+    } = &finding.disposition
+        && let (Some(core), Some(lower)) = (get("conflict_core"), get("core.chi2_min.lo"))
+    {
+        if core.split(',').count() < finding.observed.len() {
+            full_minimum = match finding
+                .measures
+                .get("chi2_min")
+                .and_then(Measure::as_interval)
+            {
+                Some(iv) if iv.lo == iv.hi => Some(format!("= {}", iv.lo)),
+                Some(iv) => Some(format!("in {iv}")),
+                None => get("chi2_min.lo").map(|lo| format!(">= {lo}")),
+            };
+        }
+        format!(
+            "CONFLICT({kind:?}): no shared assignment satisfies the declared budgets for core [{core}]. Core chi2 >= {lower}"
+        )
+    } else {
+        finding_status(finding)
+    };
+    if separate {
+        status.insert_str(0, "[evaluated separately] ");
+        let mut parameters = witness_parameters(finding);
+        if matches!(
+            finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Compared { .. }
+            }
+        ) && let Some(parameter) = parameters.next()
+            && parameter.len() <= 48
+            && parameters.next().is_none()
+        {
+            status.push_str(&format!(" at {parameter}"));
+        }
+    }
+    out.push_str(&line_with_status(finding, &status));
+    if let Some(minimum) = full_minimum {
+        if minimum.len() <= MAX_SCORE_WIDTH {
+            out.push_str(&format!("    Full check   minimum chi2 {minimum}\n"));
+        } else {
+            out.push_str("    Full check   see --json for the minimum chi2 bounds\n");
+        }
+    }
+    if multiple_blocks(finding).is_some()
+        && ["chi2", "chi2.hi", "chi2_with_sys.hi", "core.chi2_min.lo"]
+            .iter()
+            .any(|key| finding.measures.contains_key(*key))
+    {
+        out.push_str("    Each block's limits must hold at the same point. Plumb does not pool them into a joint chi2 cutoff.\n");
+    }
 }
 
 const TOP_GOALS: usize = 3;
@@ -502,9 +626,13 @@ fn short_decimal(score: &str) -> Option<String> {
 
 #[doc(hidden)]
 pub fn format_finding_line(f: &Finding) -> String {
+    line_with_status(f, &finding_status(f))
+}
+
+fn finding_status(f: &Finding) -> String {
     // Only decorate a matching scalar. A witness can instead describe a bound or a conflict core.
     let chi2 = f.measures.get("chi2").and_then(Measure::as_str);
-    let status = match &f.disposition {
+    match &f.disposition {
         Disposition::OutOfScope { reason } => format!("OUT_OF_SCOPE({reason:?})"),
         Disposition::Unassessed { reason } => {
             match f.measures.get("phenomenon").and_then(Measure::as_str) {
@@ -558,7 +686,10 @@ pub fn format_finding_line(f: &Finding) -> String {
             }
             Outcome::Unresolved { reason, detail } => format!("UNRESOLVED({reason:?}): {detail}"),
         },
-    };
+    }
+}
+
+fn line_with_status(f: &Finding, status: &str) -> String {
     let ontology_count = f
         .assumptions
         .by_kind(AssumptionKind::PhysicalOntology)

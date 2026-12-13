@@ -161,6 +161,276 @@ fn reason(finding: &Finding) -> RefusalReason {
     }
 }
 
+const FORCE_READINGS: &str = r#"
+role force.small: N
+role force.large: N
+measurement low: force.small = 18 +- 1 N
+measurement high: force.large = 37 +- 1 N
+scope frozen {
+  check small: low accept chi2 <= 4
+  check large: high accept chi2 <= 4
+}"#;
+const FORCE_MODEL: &str = r#"
+theory proposal {
+  param g in [1,8]
+  predict force.small = g * 4 N
+  predict force.large = g * 7 N
+}"#;
+
+#[test]
+fn terminal_audit_distinguishes_the_common_point_from_separate_checks() {
+    let fixture = Fixture::new(FORCE_READINGS, FORCE_MODEL);
+    let dir = fixture.dir.path().join("results");
+    let run = fixture.audit(&["--out", dir.to_str().unwrap()]);
+    assert!(run.status.success(), "{run:?}");
+    let terminal = String::from_utf8(run.stdout).unwrap();
+    let receipt = plumb::runner::load_receipt(&dir.join("receipt.json")).unwrap();
+    let findings = &receipt.body.findings;
+    let joint = &findings["frozen::global_joint"].measures;
+    assert_eq!(joint["witness.g"], "5");
+    assert_eq!(joint["chi2"], "8");
+    assert_eq!(joint["chi2_min"].as_interval().unwrap().lo, "484/65");
+    assert_eq!(joint["low.chi2.hi"], "4");
+    assert_eq!(joint["high.chi2.hi"], "4");
+    assert_eq!(findings["frozen::small"].measures["witness.g"], "9/2");
+    assert_eq!(findings["frozen::large"].measures["witness.g"], "37/7");
+    assert_eq!(fixture.report(&[]).findings, *findings);
+    for text in [&terminal, &plumb::report::render_receipt_summary(&receipt)] {
+        for expected in [
+            "verified     g = 5\n",
+            "at witness   [high]  chi2 upper bound = 4\n",
+            "at witness   [low]  chi2 upper bound = 4\n",
+            "COMPARED(chi2=8 dimensionless)",
+            "does not pool them into a joint chi2 cutoff",
+        ] {
+            assert!(text.contains(expected), "missing {expected} in {text}");
+        }
+        assert_eq!(text.matches("[evaluated separately]").count(), 2);
+        for (block, g) in [("small", "9/2"), ("large", "37/7")] {
+            let id = format!("frozen::{block} ");
+            let score =
+                format!("[evaluated separately] COMPARED(chi2=0 dimensionless) at g = {g} ");
+            assert!(
+                text.lines()
+                    .any(|line| line.contains(&id) && line.contains(&score)),
+                "{text}"
+            );
+        }
+        assert!(!text.contains("484/65"), "{text}");
+    }
+    let markdown = fs::read_to_string(dir.join("report.md")).unwrap();
+    for label in ["at witness", "[evaluated separately]", "joint chi2 cutoff"] {
+        assert!(!markdown.contains(label), "{markdown}");
+    }
+}
+
+#[test]
+fn terminal_audit_never_promotes_a_partial_or_conflicting_witness() {
+    let partial = FORCE_READINGS.replace(
+        "scope frozen {",
+        "scope frozen { open extra \"Missing data\"",
+    );
+    let conflict = FORCE_READINGS.replace("37 +-", "38 +-");
+    for (library, status) in [
+        (partial, AuditStatus::Incomplete),
+        (conflict, AuditStatus::Contradicted),
+    ] {
+        let body = audit_mem(&library, FORCE_MODEL).to_audit_body(None);
+        let summary = body.audit_summary.as_ref().unwrap();
+        assert_eq!(summary.status, status);
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        let text = plumb::report::render_terminal_summary(&body);
+        assert!(!text.contains("at witness"), "{text}");
+        assert!(!text.contains("verified assignment"), "{text}");
+        assert_eq!(
+            text.matches("[evaluated separately] COMPARED(chi2=0 dimensionless)")
+                .count(),
+            2
+        );
+        if status == AuditStatus::Incomplete {
+            let joint = &body.findings["frozen::global_joint"];
+            assert_eq!(joint.measures["witness.g"], "5");
+            assert_eq!(joint.measures["low.chi2.hi"], "4");
+        } else {
+            assert!(
+                text.contains("core [high,low]. Core chi2 >= 52/5"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn terminal_audit_uses_the_linked_witness_and_keeps_overlapping_groups_intact() {
+    let linked = FORCE_READINGS.replace(
+        "check small: low accept chi2 <= 4",
+        "check both: low, high accept chi2 <= 12 accept low.chi2 <= 4
+         check local: low accept chi2 <= 4
+         share witness with other
+        }
+        scope other {",
+    );
+    let body = audit_mem(&linked, FORCE_MODEL).to_audit_body(None);
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(
+        text.contains("verified assignment in frozen::shared_witness"),
+        "{text}"
+    );
+    assert_eq!(text.matches("at witness").count(), 3);
+    assert!(
+        text.contains("[low,high]  chi2 upper bound = 8\n"),
+        "{text}"
+    );
+    assert!(text.contains("[low]  chi2 upper bound = 4\n"), "{text}");
+    assert!(text.contains("[high]  chi2 upper bound = 4\n"), "{text}");
+    assert_ne!(body.findings["frozen::both"].measures["low.chi2.hi"], "4");
+    assert_ne!(
+        body.findings["frozen::global_joint"].measures["witness.g"],
+        "5"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line.contains("frozen::global_joint ")
+                && line.contains("[evaluated separately] COMPARED(")),
+        "{text}"
+    );
+    assert_eq!(text.matches("[evaluated separately]").count(), 4);
+}
+
+#[test]
+fn terminal_audit_leaves_single_fixed_checks_and_non_scores_alone() {
+    let one = FORCE_READINGS.replace("check large: high accept chi2 <= 4", "");
+    let point = FORCE_MODEL.replace("[1,8]", "[5,5]");
+    let missing = FORCE_MODEL.replace("predict force.small = g * 4 N", "");
+    for (model, expected) in [
+        (point, "COMPARED(chi2=4 dimensionless)"),
+        (missing, "BLOCKED(MissingBridge)"),
+    ] {
+        let body = audit_mem(&one, &model).to_audit_body(None);
+        let text = plumb::report::render_terminal_summary(&body);
+        assert!(text.contains(expected), "{text}");
+        for label in ["at witness", "evaluated separately", "joint chi2 cutoff"] {
+            assert!(!text.contains(label), "{text}");
+        }
+    }
+    let contour = r#"
+role signal
+assumption stat.published: statistical
+inference endpt: signal { noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published }
+scope frozen { check edge: endpt by exclusion_contour }"#;
+    let body = audit_mem(
+        contour,
+        "theory proposal { param x in [1,2] predict signal = x }",
+    )
+    .to_audit_body(None);
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(text.contains("by exclusion_contour"), "{text}");
+    assert!(!text.contains("chi2"), "{text}");
+}
+
+#[test]
+fn terminal_audit_distinguishes_a_systematic_shift_from_a_score_with_the_same_suffix() {
+    let library = r#"
+role reading
+measurement chi2: reading {
+  value 4
+  bounded hi: abs(delta) <= 8 along 1
+  noise gaussian(sigma = 1)
+}
+measurement b: reading = 0 +- 1
+scope frozen { check left: chi2 accept chi2 <= 1 check right: b accept chi2 <= 1 }"#;
+    let candidate = "theory proposal { param x in [0,0] predict reading = x }";
+    let body = audit_mem(library, candidate).to_audit_body(None);
+    let joint = &body.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "systematics_limited");
+    assert_eq!(joint.measures["witness.systematic.chi2.hi"], "4");
+    let text = plumb::report::render_terminal_summary(&body);
+    assert_eq!(text.matches("at witness").count(), 2);
+    assert!(text.contains("[chi2]  chi2 upper bound = 0\n"), "{text}");
+    assert!(text.contains("[b]  chi2 upper bound = 0\n"), "{text}");
+    assert!(!text.contains("[witness.systematic]"), "{text}");
+}
+
+#[test]
+fn terminal_audit_bounds_the_list_without_rounding_or_splitting_scores() {
+    let mut library = String::from("role reading\n");
+    for i in 0..10 {
+        let value = if i == 0 { "1e-120" } else { "1" };
+        library.push_str(&format!("measurement obs{i}: reading = {value} +- 3\n"));
+    }
+    library.push_str("scope frozen {\n");
+    for i in 0..10 {
+        library.push_str(&format!("check block{i}: obs{i} accept chi2 <= 1\n"));
+    }
+    library.push('}');
+    let body = audit_mem(
+        &library,
+        "theory proposal { param x in [0,0] predict reading = x }",
+    )
+    .to_audit_body(None);
+    let text = plumb::report::render_terminal_summary(&body);
+    assert_eq!(text.matches("chi2 upper bound = 1/9\n").count(), 8);
+    assert!(!text.contains("at witness   [obs0]"), "{text}");
+    assert!(!text.contains("at witness   [obs9]"), "{text}");
+    assert!(
+        text.contains("See --json for omitted chi2 upper bounds (2)"),
+        "{text}"
+    );
+    assert_eq!(
+        body.findings["frozen::global_joint"].measures["obs0.chi2.hi"],
+        format!("1/9{}", "0".repeat(240))
+    );
+}
+
+#[test]
+fn terminal_audit_distinguishes_the_conflict_core_from_the_full_minimum() {
+    let library = r#"
+role sample.mass: kg
+measurement a: sample.mass = 84 +- 2 kg
+measurement b: sample.mass = 94 +- 2 kg
+measurement c: sample.mass = 93 +- 3 kg
+scope frozen { check mass: a, b, c accept chi2 <= 12 }"#;
+    let candidate = "theory proposal { predict sample.mass = 90 kg }";
+    let mut body = audit_mem(library, candidate).to_audit_body(None);
+    let finding = &body.findings["frozen::mass"];
+    assert_eq!(finding.measures["conflict_core"], "a,b");
+    assert_eq!(finding.measures["core.chi2_min.lo"], "13");
+    assert!(plumb::report::format_finding_line(finding).contains("joint chi2 >= 13"));
+    let text = plumb::report::render_terminal_summary(&body);
+    assert!(text.contains("core [a,b]. Core chi2 >= 13"), "{text}");
+    assert!(text.contains("Full check   minimum chi2 = 14\n"), "{text}");
+    assert!(!text.contains("joint chi2 >= 13"), "{text}");
+    assert!(!text.contains("evaluated separately"), "{text}");
+    assert!(!text.contains("joint chi2 cutoff"), "{text}");
+    // A non-point enclosure, a one-sided bound and no full score are distinct.
+    let mut render = |entry: Option<(&str, plumb::domain::Measure)>| {
+        let measures = &mut body.findings.get_mut("frozen::mass").unwrap().measures;
+        measures.remove("chi2_min");
+        measures.remove("chi2_min.lo");
+        if let Some((key, value)) = entry {
+            measures.insert(key.into(), value);
+        }
+        plumb::report::render_terminal_summary(&body)
+    };
+    let interval = plumb::domain::IntervalBound {
+        lo: "13".into(),
+        hi: "15".into(),
+    };
+    let text = render(Some(("chi2_min", interval.into())));
+    assert!(
+        text.contains("Full check   minimum chi2 in [13, 15]\n"),
+        "{text}"
+    );
+    let text = render(Some(("chi2_min.lo", "27/2".into())));
+    assert!(
+        text.contains("Full check   minimum chi2 >= 27/2\n"),
+        "{text}"
+    );
+    let text = render(None);
+    assert!(text.contains("Core chi2 >= 13"), "{text}");
+    assert!(!text.contains("Full check"), "{text}");
+}
+
 #[test]
 fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     let f = Fixture::new(LIBRARY, CANDIDATE);
