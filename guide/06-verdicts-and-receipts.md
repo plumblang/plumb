@@ -365,6 +365,7 @@ plumb requirements test.plumb --case null --json
 plumb requirements test.plumb --theory light_time --scope std.gravity.cassini
 plumb why test.plumb --case null --obligation std.gravity.cassini::cassini
 plumb audit test.plumb --case null --out runs/null
+plumb show runs/null/receipt.json
 plumb why runs/null/receipt.json --obligation std.gravity.cassini::cassini --json
 ```
 
@@ -382,6 +383,8 @@ the exact `finding`, its `provenance`, the audit's `coverage` and a
 comparison found a conflict. Follow `upstream` from the immediate blocker
 to its cause. `missing_upstream` names a prerequisite whose finding the
 receipt did not retain. Neither command changes assumptions or source files.
+`plumb explain P0312` explains a diagnostic code; it does not inspect a run or
+receipt. Give `show` or `why` the `receipt.json` inside a saved run directory.
 
 ### Open goals
 

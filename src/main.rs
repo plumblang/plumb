@@ -877,11 +877,9 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
         Commands::Explain { code } => {
             let norm = code.trim().to_ascii_uppercase();
             let Some(found) = Code::ALL.iter().copied().find(|c| c.as_str() == norm) else {
-                let codes: Vec<_> = Code::ALL.iter().map(|code| code.as_str()).collect();
-                let hint = doc::suggestion(&norm, codes.iter().map(String::as_str));
                 return Err(CliError::Message(
                     2,
-                    format!("unknown diagnostic code `{code}`.{hint}"),
+                    unknown_diagnostic_message(&code, &norm),
                 ));
             };
             if cli.json {
@@ -1319,6 +1317,45 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             Ok(())
         }
     }
+}
+
+fn unknown_diagnostic_message(code: &str, norm: &str) -> String {
+    let path = Path::new(code);
+    let receipt_path = if path.is_dir() {
+        Some(path.join("receipt.json"))
+    } else if path
+        .extension()
+        .is_some_and(|extension| extension == "json")
+    {
+        Some(path.to_path_buf())
+    } else {
+        None
+    };
+    let codes: Vec<_> = Code::ALL.iter().map(|code| code.as_str()).collect();
+    let matches = plumb::domain::names::closest_names(norm, codes.iter().map(String::as_str), 1);
+    let hint = if receipt_path.is_none() && !matches.is_empty() {
+        format!(
+            "\nhelp: did you mean {}?",
+            matches
+                .iter()
+                .map(|code| format!("`{code}`"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        )
+    } else {
+        String::new()
+    };
+    let inspection = if let Some(path) = receipt_path {
+        let path = shell_path(&path);
+        format!(
+            "Inspect the receipt with `plumb show {path}`, or inspect one finding with `plumb why {path} --obligation <id>`."
+        )
+    } else {
+        "Inspect a saved receipt with `plumb show <receipt.json>`, or inspect one finding with `plumb why <receipt.json> --obligation <id>`. For a run directory, use its `receipt.json`.".to_owned()
+    };
+    format!(
+        "unknown diagnostic code `{code}`. `plumb explain` takes a diagnostic code such as `P0312`.{hint}\nhelp: {inspection}"
+    )
 }
 
 fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), CliError> {

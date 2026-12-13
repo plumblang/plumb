@@ -759,6 +759,82 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
     assert!(String::from_utf8_lossy(&err.stderr).contains("plumb list modules"));
 }
 
+#[test]
+fn explain_distinguishes_diagnostic_codes_from_receipts() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let explained = ok(root, &["--json", "explain", "p0312"]);
+    let explained: Value = serde_json::from_slice(&explained.stdout).unwrap();
+    assert_eq!(explained["code"], "P0312");
+    assert!(
+        explained["explanation"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+
+    write(
+        root,
+        "model.plumb",
+        "claim identity: 1 == 1\n  expect conditional_result\n  by exact_rational\n",
+    );
+    ok(root, &["check", "model.plumb", "--out", "result"]);
+    let shown = ok(root, &["--json", "show", "result/receipt.json"]);
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let obligation = shown["body"]["findings"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap()
+        .as_str();
+    ok(
+        root,
+        &["why", "result/receipt.json", "--obligation", obligation],
+    );
+
+    let typo = refuses(root, &["explain", "P0312x"], "did you mean `P0312`?");
+    assert!(String::from_utf8_lossy(&typo.stderr).contains("takes a diagnostic code"));
+
+    for (input, path) in [
+        ("result/receipt.json", "result/receipt.json"),
+        ("result", "result/receipt.json"),
+    ] {
+        let err = refuses(root, &["explain", input], "takes a diagnostic code");
+        let message = String::from_utf8_lossy(&err.stderr);
+        assert!(message.contains(&format!("plumb show {path}")), "{message}");
+        assert!(
+            message.contains(&format!("plumb why {path} --obligation <id>")),
+            "{message}"
+        );
+        assert!(!message.contains("did you mean"), "{message}");
+    }
+
+    let arbitrary = refuses(root, &["explain", "whatever"], "takes a diagnostic code");
+    let message = String::from_utf8_lossy(&arbitrary.stderr);
+    assert!(message.contains("plumb show <receipt.json>"), "{message}");
+    assert!(!message.contains("did you mean"), "{message}");
+
+    let odd_dir = "run's $(touch bad); result";
+    fs::create_dir(root.join(odd_dir)).unwrap();
+    fs::copy(
+        root.join("result/receipt.json"),
+        root.join(odd_dir).join("receipt.json"),
+    )
+    .unwrap();
+    let err = refuses(root, &["explain", odd_dir], "takes a diagnostic code");
+    let message = String::from_utf8_lossy(&err.stderr);
+    let quoted = "'run'\\''s $(touch bad); result/receipt.json'";
+    assert!(
+        message.contains(&format!("plumb show {quoted}")),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("plumb why {quoted} --obligation <id>")),
+        "{message}"
+    );
+    assert!(!root.join("bad").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn class_and_camb_hash_live_backends_and_enforce_explicit_pins() {
