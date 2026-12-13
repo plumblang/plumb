@@ -1512,6 +1512,13 @@ impl<'a> Parser<'a> {
     fn theory(&mut self, predictions: &mut Vec<Item>) -> Parsed<ItemKind> {
         let name = self.ident()?;
         let extends = self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?;
+        if self.at(TokenKind::Colon) {
+            return Err(self.error(
+                Code::UnexpectedToken,
+                "a theory declares its predictions inside braces",
+                "remove the role after the theory name and put it after `predict`, as in `theory ruler { predict lab.length = 5 m }`",
+            ));
+        }
         let members = self.theory_body(&name, predictions, false)?;
         Ok(ItemKind::Theory {
             name,
@@ -1598,6 +1605,13 @@ impl<'a> Parser<'a> {
         };
         let typed = self.at(TokenKind::Colon);
         let mut ty = self.optional_type(name.span)?;
+        if axis.is_none() && self.at(TokenKind::Eq) {
+            return Err(self.error(
+                Code::UnexpectedToken,
+                "a parameter cannot be assigned with `=`",
+                "use `def length = 5 m` for a fixed value, or declare `param length: m` and set `at length = 5 m` in the comparison",
+            ));
+        }
         let bounds = if axis.is_none() && self.eat_kw(Kw::In).is_some() {
             let bracket = self.expect(TokenKind::LBracket, "`[`")?;
             let mut lo = self.expr()?;

@@ -4,6 +4,49 @@ use plumb::syntax::parser::{dump, format, parse, parse_expr};
 use plumb::syntax::span::SourceFile;
 
 #[test]
+fn common_declaration_errors_show_a_concrete_repair() {
+    for (bad, token, code, repair, good) in [
+        ("# source", "#", Code::UnexpectedChar, "`--`", "-- source"),
+        (
+            "theory ruler: lab.length { predict lab.length = 5 m }",
+            ":",
+            Code::UnexpectedToken,
+            "`theory ruler { predict lab.length = 5 m }`",
+            "theory ruler { predict lab.length = 5 m }",
+        ),
+        (
+            "theory ruler { param length: m = 5 m }",
+            "=",
+            Code::UnexpectedToken,
+            "`def length = 5 m`",
+            "theory ruler { def length = 5 m predict lab.length = length }",
+        ),
+        (
+            "theory ruler { param length = 5 }",
+            "=",
+            Code::UnexpectedToken,
+            "`at length = 5 m`",
+            "theory ruler { param length: m predict lab.length = length }",
+        ),
+    ] {
+        let file = SourceFile::new("repair.plumb", format!("{bad}\ndef kept = 1"));
+        let parsed = parse(&file);
+        let first = &parsed.diagnostics[0];
+        assert_eq!(first.code, code);
+        assert_eq!(file.slice(first.primary.span), token);
+        assert!(first.help.iter().any(|h| h.contains(repair)), "{first:?}");
+        assert!(matches!(&parsed.module.items.last().unwrap().kind,
+            ItemKind::Def(def) if def.name.text == "kept"));
+        let corrected = parse(&SourceFile::new("fixed.plumb", good));
+        assert!(
+            corrected.diagnostics.is_empty(),
+            "{:?}",
+            corrected.diagnostics
+        );
+    }
+}
+
+#[test]
 fn recovery_reports_two_errors_and_keeps_surrounding_items() {
     let text = "def a = 1\nclaim wrong : x by ?\n-- recovery\nunknown noise\nformula junk\ncompare bad : y ~ a < b > c by meth\nclaim ok : x == 0 by proof\n";
     let file = SourceFile::new("recover.plumb", text);

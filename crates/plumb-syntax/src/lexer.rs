@@ -570,6 +570,7 @@ impl Lexer<'_> {
             _ => {
                 let span = self.span(start, self.offset);
                 let help = match ch {
+                    '#' => "start a line comment with `--`, as in `-- measured at the detector`",
                     'Ω' => "use Greek `Ω` (U+03A9) for a variable or `Ohm` for the unit",
                     'µ' => "use Greek `μ` (U+03BC) for a variable or `u` in a unit such as `um`",
                     '\\' => {
