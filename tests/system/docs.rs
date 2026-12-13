@@ -31,7 +31,7 @@ fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
         .skip(1)
         .map(|code| code.split_once("\n```").unwrap().0)
         .collect();
-    let [source, joint] = examples[..] else {
+    let [candidate, source, joint] = examples[..] else {
         panic!("exercise every complete skill example");
     };
     let check = |text: &str, dir: &str, name: &str| {
@@ -68,6 +68,85 @@ fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
         shared["disposition"]["reason"],
         "unknown_dataset_dependence"
     );
+    check_skill_audit(candidate, joint);
+}
+
+fn check_skill_audit(candidate: &str, joint: &str) {
+    let (observations, _) = joint.split_once("theory scale").unwrap();
+    let referee = format!(
+        "{observations}scope weighing {{\n  check joint: fit_a, fit_b accept chi2 <= 6\n}}\n"
+    );
+    for (input, theory, status) in [
+        (referee.clone(), candidate.to_owned(), "consistent"),
+        (
+            referee.clone(),
+            candidate.replace("10 kg", "14 kg"),
+            "contradicted",
+        ),
+        (
+            referee.replace("trace_b", "trace_a"),
+            candidate.to_owned(),
+            "incomplete",
+        ),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path();
+        let invoke = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_plumb"))
+                .current_dir(path)
+                .arg("--offline")
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        fs::write(path.join("observations.plumb"), input).unwrap();
+        assert!(invoke(&["lock", "."]).status.success());
+        let pin = fs::read(path.join("plumb.lock")).unwrap();
+        let file = path.join("candidate.plumb");
+        fs::write(&file, &theory).unwrap();
+        let args = [
+            "audit",
+            "candidate.plumb",
+            "--scope",
+            "weighing",
+            "--theory",
+            "proposal",
+            "--out",
+            "result",
+        ];
+        let audit = invoke(&args);
+        assert!(audit.status.success(), "{audit:?}");
+        let body = fs::read(path.join("result/receipt.json")).unwrap();
+        let receipt: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(receipt["body"]["audit_summary"]["status"], status);
+        if status == "incomplete" {
+            assert_eq!(
+                receipt["body"]["findings"]["weighing::joint"]["disposition"]["reason"],
+                "unknown_dataset_dependence"
+            );
+            let copied = theory.replace(
+                "import observations",
+                &format!("import observations\n{observations}"),
+            );
+            fs::write(&file, copied).unwrap();
+            let err = invoke(&[
+                "audit",
+                "candidate.plumb",
+                "--scope",
+                "weighing",
+                "--theory",
+                "proposal",
+                "--out",
+                "shadow",
+            ]);
+            assert_eq!(err.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&err.stderr).contains("P0342"),
+                "{err:?}"
+            );
+        }
+        assert_eq!(fs::read(path.join("plumb.lock")).unwrap(), pin);
+    }
 }
 
 #[test]

@@ -5,11 +5,28 @@ description: Use the Plumb CLI to write, run or review .plumb physics analyses, 
 
 # Check a physics claim with Plumb
 
-Write a plain `.plumb` file. Start from the closest example below. Keep its keywords and punctuation. Replace the example's data with the researcher's observations, units, uncertainty model, parameter domain and threshold. Identify any missing evidence.
+First identify who supplies the evidence. For an existing study, keep its observations and write only the proposal. For a new analysis from raw inputs, start from the closest standalone example below. Preserve the units, uncertainty model, domain and acceptance criteria.
 
 Run `plumb --version`. If unavailable, point to https://plumb-lang.sh/download. Use the installed guide for exact syntax. `plumb doc quickstart` includes a CSV example, `plumb doc --search "conditioned on"` finds relevant sections and `plumb doc std.core` shows module source. Start in the researcher's workspace or a fresh directory. An ordinary check needs no lockfile.
 
-## Make the prediction executable
+## Test against an existing study
+
+Read the supplied files. Discover published studies with `plumb list scopes`, `plumb requirements --scope SCOPE` and `plumb doc MODULE`. A workspace scope must already be locked with its dependencies. Preserve the supplied lock.
+
+Suppose `observations.plumb` defines a scope called `weighing` that tests the role `lab.mass`. Your entire `candidate.plumb` can be this short.
+
+```plumb
+import observations
+theory proposal {
+  predict lab.mass = 10 kg
+}
+```
+
+Run `plumb audit candidate.plumb --scope weighing --theory proposal --out result`. Use the actual module name without the `.plumb` suffix, the study's role and scope, and the proposed prediction. Use `--case NAME` for a named experiment. Inspect `body.open_goals` and `plumb doc verdicts` for gaps.
+
+Never copy the study's roles, observations, cuts or scope into the candidate. A local definition can hide an import in an ordinary check. A lock pins file contents. An audit also enforces which evidence and tests the proposal must face. If given an observation module without a scope, import it and use its original names in your `compare`.
+
+## Make a standalone prediction executable
 
 A role identifies the physical quantity. Use it after the measurement name and after `predict`. Write `theory name {` with no role in the header. Comments start with `--`. Here is a complete `main.plumb` for one fixed test point.
 
@@ -65,10 +82,6 @@ Before running, count the supplied results and check each against the file. Remo
 - Record model dependence with `conditioned on fit_name requires regime.premise`. If the proposed physics breaks that premise, find an earlier usable observation or report the gap. See `plumb doc ladders`.
 - Use the supplied covariance. Declare each common Gaussian calibration once as a `nuisance` and each hard error limit as `bounded`. Attach the same symbol with the signed `shared … along …` response wherever it acts. Account for terms already included in covariance. Unknown overlap requires evidence before combining results. See `plumb doc biases`.
 - Use `at` for specified values. A parameter's `in` interval is a default search range. Use `where` for a hard physical restriction. For a range, look up `plumb show consistency_graph`. Test jointly when one assignment must satisfy all observations. Passing separate checks may use incompatible values. Never refit a supplied point or loosen a cut to force agreement.
-
-## Check against an existing study
-
-Discover constraints with `plumb list scopes`, `plumb list modules --filter TERM` and `plumb requirements --scope SCOPE`. Inspect the relevant module with `plumb doc MODULE`. Preserve the study's observations, budgets and locks. Run `plumb audit candidate.plumb --scope SCOPE --theory THEORY --out run` or use `--case NAME` for a named experiment. For a workspace scope verify the supplied lock. For gaps inspect `body.open_goals` in the receipt and `plumb doc verdicts`.
 
 ## Report what the evidence supports
 
