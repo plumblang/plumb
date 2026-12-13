@@ -48,6 +48,20 @@ fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
     assert_eq!(pass["measures"]["chi2"], "9/4");
     run(&["why", "result/receipt.json", "--obligation", "test"]);
     run(&["trace", "result/receipt.json"]);
+    let unpinned = cli(&["replay", "result", "--target", "main.plumb"]);
+    assert!(!unpinned.status.success());
+    assert!(String::from_utf8_lossy(&unpinned.stderr).contains("--locked"));
+    run(&["lock", "."]);
+    run(&["check", "main.plumb", "--locked", "--out", "archived"]);
+    let reproduced: serde_json::Value = serde_json::from_str(&run(&[
+        "replay",
+        "archived",
+        "--target",
+        "main.plumb",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(reproduced["status"], "reproduced");
     let conflict = check(&source.replace("1.23 m", "1.26 m"), "conflict", "test");
     assert_eq!(conflict["disposition"]["outcome"]["outcome"], "conflict");
     assert_eq!(conflict["measures"]["chi2"], "9");
@@ -114,6 +128,15 @@ fn check_skill_audit(candidate: &str, joint: &str) {
             "--out",
             "result",
         ];
+        let locked = invoke(&[
+            "audit",
+            "candidate.plumb",
+            "--scope",
+            "weighing",
+            "--locked",
+        ]);
+        assert_eq!(locked.status.code(), Some(2), "{locked:?}");
+        assert_eq!(fs::read(path.join("plumb.lock")).unwrap(), pin);
         let audit = invoke(&args);
         assert!(audit.status.success(), "{audit:?}");
         let body = fs::read(path.join("result/receipt.json")).unwrap();

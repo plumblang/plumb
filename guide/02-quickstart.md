@@ -4,6 +4,12 @@ In an empty directory, run `plumb init` and `plumb check main.plumb`.
 To start with a different example, pass `--template basic|data|audit|lean`
 and choose one of the four names.
 
+The basic example works offline. A standard observation may need a
+one-time data download. For `plumb init --template audit`, run
+`plumb data fetch std.gravity.cassini` while online. Then try
+`plumb --offline check main.plumb`. For another scope, substitute its
+name or use the fetch command in the missing-data diagnostic.
+
 ## Check your first theory in 60 seconds
 
 Save this as `demo.plumb`. It compares two predicted speeds with a measurement
@@ -213,7 +219,8 @@ For archival or CI, pin the inputs of a shared study from its project folder.
 
 ```sh
 plumb lock .
-plumb check analysis.plumb --locked
+plumb check analysis.plumb --locked --out runs/archived
+plumb replay runs/archived --target analysis.plumb
 plumb validate .
 ```
 
@@ -223,6 +230,11 @@ the pins and reruns the checks and expectations in the project. Keep the
 lockfile with the study and regenerate it after intentional changes. A
 subfolder with its own `plumb.lock` is a separate project: the outer `lock`
 and `validate` skip it, so slow checks can live there and run on their own.
+
+An ordinary `--out` run saves evidence you can inspect. Strict
+[`plumb replay`](06-verdicts-and-receipts.md#reproduce-a-locked-attempt-offline-plumb-replay)
+requires the original run to have verified the pins with `--locked`.
+Save the matching executable, inputs and lock alongside the receipt.
 
 A scope defined in your workspace and used as an audit referee must already
 be locked with its dependencies, even for a live audit or an inline
@@ -234,8 +246,12 @@ study and its lock untouched. Import the observation module by name
 theory in a new candidate file. For example, if the supplied scope is
 `weighing` and the theory is `proposal`, run
 `plumb audit candidate.plumb --scope weighing --theory proposal --out result`.
-An ordinary `check` can use a local observation that hides an imported name.
-An audit refuses to let the proposal supply its own observations or cuts.
+Omit `--locked` when the supplied lock predates your new candidate.
+The audit still checks the referee's pins. An ordinary `check` can use a
+local observation that hides an imported name. An audit refuses to let
+the proposal supply its own observations or cuts. To archive your new
+candidate for strict replay, make a separate copy of the complete study,
+verify the original pins and lock the copy with your candidate included.
 
 ## Share an independent library
 
