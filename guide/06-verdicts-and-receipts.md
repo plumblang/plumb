@@ -383,8 +383,8 @@ the exact `finding`, its `provenance`, the audit's `coverage` and a
 comparison found a conflict. Follow `upstream` from the immediate blocker
 to its cause. `missing_upstream` names a prerequisite whose finding the
 receipt did not retain. Neither command changes assumptions or source files.
-`plumb explain P0312` explains a diagnostic code; it does not inspect a run or
-receipt. Give `show` or `why` the `receipt.json` inside a saved run directory.
+Use `plumb explain P0312` for a diagnostic code. To inspect a saved run,
+give `show` or `why` the `receipt.json` inside the run directory.
 
 ### Open goals
 
