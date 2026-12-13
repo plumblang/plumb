@@ -69,6 +69,103 @@ fn read_json(dir: &Path, path: &str) -> Value {
 }
 
 #[test]
+fn live_audit_reports_the_declared_limit_and_honours_the_recorded_route() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let study = r#"assumption ontology.early : ontology
+role lab.radius : Dimensionless
+role lab.angle : Dimensionless
+inference radius : lab.radius = 147 +- 1 {
+  conditioned on initial_fit requires ontology.early
+}
+measurement angle : lab.angle = 7 +- 1 {
+  supersedes radius when not ontology.early
+}
+scope instrument {
+  check ruler: radius accept chi2 <= 4
+    when angle accept chi2 < 9
+}
+"#;
+    write(root, "observations.plumb", study);
+    lock_dir(root).unwrap();
+    for (prediction, status) in [(7, "COMPARED"), (10, "CONFLICT")] {
+        write(
+            root,
+            "candidate.plumb",
+            &format!(
+                "import observations\ntheory proposal {{ predict lab.angle = {prediction} }}\n"
+            ),
+        );
+        let args = ["audit", "candidate.plumb", "--scope", "instrument"];
+        let terminal = String::from_utf8(ok(root, &args).stdout).unwrap();
+        assert!(terminal.contains(status), "{terminal}");
+        assert!(terminal.contains("Replacement history"), "{terminal}");
+        assert!(
+            terminal.contains("when angle accept chi2 < 9"),
+            "{terminal}"
+        );
+        assert!(!terminal.contains("chi2 <= 4"), "{terminal}");
+        assert!(terminal.contains("suggested follow-up"));
+    }
+}
+
+#[test]
+fn live_audit_distinguishes_blocked_calibrated_and_separate_limits() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let study = r#"role lab.reading : Dimensionless
+inference left_fit : lab.reading = 1 +- 1 { derived from benchmark.same }
+inference right_fit : lab.reading = 3 +- 1 { derived from benchmark.same }
+measurement third : lab.reading = 3 +- 1 {}
+scope paired {
+  check both: left_fit, right_fit accept chi2 <= 6
+}
+scope separate {
+  check a: left_fit accept chi2 <= 1
+  check b: third accept chi2 < 2
+}
+scope calibrated {
+  alpha 0.05
+  check one: third accept chi2 <= alpha
+}
+"#;
+    write(root, "observations.plumb", study);
+    lock_dir(root).unwrap();
+    write(
+        root,
+        "candidate.plumb",
+        "import observations\ntheory proposal { predict lab.reading = 2 }\n",
+    );
+    let run = |scope: &str| {
+        let args = ["audit", "candidate.plumb", "--scope", scope, "--out", scope];
+        String::from_utf8(ok(root, &args).stdout).unwrap()
+    };
+    let blocked = run("paired");
+    assert!(blocked.contains("BLOCKED"), "{blocked}");
+    assert!(
+        blocked.contains("Declared limit (blocked)   chi2 <= 6"),
+        "{blocked}"
+    );
+    let calibrated = run("calibrated");
+    assert!(
+        calibrated.contains("chi2 calibrated at alpha = 0.05"),
+        "{calibrated}"
+    );
+    assert!(!calibrated.contains("chi2 <= 0.05"));
+    let separate = run("separate");
+    assert_eq!(separate.matches("Declared limit").count(), 2, "{separate}");
+    assert!(
+        separate.contains("Declared limit   chi2 <= 1"),
+        "{separate}"
+    );
+    assert!(separate.contains("Declared limit   chi2 < 2"), "{separate}");
+    let saved = String::from_utf8(ok(root, &["show", "separate/receipt.json"]).stdout).unwrap();
+    assert!(!saved.contains("Declared limit"));
+    let report = read_json(root, "separate/receipt.json");
+    assert!(!report.to_string().contains("declared_limits"));
+}
+
+#[test]
 fn prediction_unit_suffix_reports_how_to_scale_an_expression() {
     let dir = tempdir().unwrap();
     let root = dir.path();

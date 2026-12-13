@@ -169,6 +169,7 @@ struct CachedAudit {
     build_id: String,
     ir_sha256: String,
     report: Report,
+    declared_limits: BTreeMap<String, String>,
 }
 
 /// The authenticated identity of a checked module, echoed in its body and re-checked on load.
@@ -403,7 +404,11 @@ impl DiskMemo {
     }
 
     #[doc(hidden)]
-    pub fn audit_report(&self, input: &AuditCacheInput<'_>, expected_ir: &str) -> Option<Report> {
+    pub fn audit_report(
+        &self,
+        input: &AuditCacheInput<'_>,
+        expected_ir: &str,
+    ) -> Option<(Report, BTreeMap<String, String>)> {
         if !is_sha256_hex(expected_ir) {
             return None;
         }
@@ -423,11 +428,16 @@ impl DiskMemo {
         {
             return None;
         }
-        Some(cached.report)
+        Some((cached.report, cached.declared_limits))
     }
 
     #[doc(hidden)]
-    pub fn save_audit_report(&self, input: &AuditCacheInput<'_>, report: &Report) -> Option<()> {
+    pub fn save_audit_report(
+        &self,
+        input: &AuditCacheInput<'_>,
+        report: &Report,
+        limits: &BTreeMap<String, String>,
+    ) -> Option<()> {
         if !is_sha256_hex(&report.ir_sha256)
             || report
                 .diagnostics
@@ -442,6 +452,7 @@ impl DiskMemo {
             build_id: BUILD_ID.to_owned(),
             ir_sha256: report.ir_sha256.clone(),
             report: report.clone(),
+            declared_limits: limits.clone(),
         };
         let body = serde_json::to_vec(&entry).ok()?;
         if body.len() as u64 > MAX_AUDIT_CACHE_BYTES {

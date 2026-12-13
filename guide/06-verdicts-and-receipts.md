@@ -197,9 +197,21 @@ When a χ² score is too long for the terminal, `plumb audit` and `plumb show`
 print decimal bounds marked `outward`. A conflict core uses a lower bound
 (`Core chi2 >= ...`), a passing `chi2.hi` score uses an upper inequality, and
 an exact scalar or full minimum uses an enclosing interval. These bounds are
-rounded with exact integer arithmetic; a displayed endpoint need not equal
+rounded with exact integer arithmetic. A displayed endpoint need not equal
 the score. Use `--json` for exact rational values, or read the saved receipt.
 Short scores retain their exact display.
+
+During a native `plumb audit`, **Declared limit** shows a block's scope
+rule. Compare the whole block's score with that rule. A blocked block has
+no decision against its limit. When the evidence changes under a
+replacement rule, **Replacement history** traces the route and any
+replacement limits. A calibrated rule reports its significance level.
+Read `next` as a suggested follow-up. A conflict or a refusal can be the
+answer to the question you asked. Keep the submitted model and receipt.
+
+`plumb show` reads only a receipt. To inspect the original scope limits,
+run `plumb requirements` with the candidate and scope from the same
+workspace. The receipt alone does not include the source declarations.
 
 | Field in `audit_summary` | Question it answers |
 | --- | --- |

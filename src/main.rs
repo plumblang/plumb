@@ -2,7 +2,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use plumb::evaluate::CheckerRegistry;
 use plumb::loader::{data_clean, data_fetch, data_path};
 use plumb::report::{
-    render_axioms, render_goals, render_receipt_summary, render_terminal_summary, render_trace,
+    render_axioms, render_goals, render_live_summary, render_receipt_summary, render_trace,
 };
 use plumb::runner::modules::CheckCache;
 use plumb::runner::{
@@ -1914,7 +1914,10 @@ fn check_command(
         for d in &checked.report.diagnostics {
             eprint!("{}", render_diag(d, &checked.sources));
         }
-        print!("{}", render_terminal_summary(&checked.receipt.body));
+        print!(
+            "{}",
+            render_live_summary(&checked.receipt.body, &checked.declared_limits)
+        );
         if let Some(dir) = out {
             println!("\nreceipt written: {}", dir.join("receipt.json").display());
             println!("report written:  {}", dir.join("report.md").display());

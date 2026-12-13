@@ -242,6 +242,9 @@ impl RunnerError {
 pub struct CheckRun {
     pub report: Report,
     pub receipt: Receipt,
+    /// Display text for the loaded referee's cuts. A receipt alone lacks these declarations.
+    #[serde(skip)]
+    pub declared_limits: BTreeMap<String, String>,
     #[serde(skip)]
     pub sources: Vec<SourceFile>,
     #[serde(skip)]
@@ -656,8 +659,8 @@ fn audit_in(
             .ok()
             .map(|bytes| crate::evidence::sha256_hex(&bytes))
     });
-    let finish = |loaded, report, hits| {
-        finish_run(
+    let finish = |loaded, report, hits, limits| {
+        let mut run = finish_run(
             target,
             options,
             loaded,
@@ -665,7 +668,9 @@ fn audit_in(
             predecessor,
             hits,
             Some(request.inputs.clone()),
-        )
+        )?;
+        run.declared_limits = limits;
+        Ok(run)
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     if let Some(pin) = options.boltzmann {
@@ -689,7 +694,7 @@ fn audit_in(
         let session = warm.session();
         let report = class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?;
         let (hits, _) = warm.persist(&session);
-        return finish(loaded, report, hits);
+        return finish(loaded, report, hits, BTreeMap::new());
     }
 
     let (std_lock_sha256, inputs_sha256) =
@@ -711,9 +716,9 @@ fn audit_in(
         && let Some(disk) = disk.as_ref()
         && let Some(pack) = disk.scope_pack(&cache_input)
         && !pack.has_lean_claims
-        && let Some(report) = disk.audit_report(&cache_input, &pack.ir_sha256)
+        && let Some((report, limits)) = disk.audit_report(&cache_input, &pack.ir_sha256)
     {
-        return finish(loaded, report, Vec::new());
+        return finish(loaded, report, Vec::new(), limits);
     }
 
     crate::loader::warm_std_parses(&loaded.modules);
@@ -735,7 +740,7 @@ fn audit_in(
     let lean_claims = has_lean_claims(&prepared);
     if !lean_claims
         && let Some(disk) = disk.as_ref()
-        && let Some(report) = disk.audit_report(&cache_input, &prepared.program.ir_sha256)
+        && let Some((report, limits)) = disk.audit_report(&cache_input, &prepared.program.ir_sha256)
     {
         if let Some(inspect) = inspect {
             inspect.record(&prepared.program, Some(theory), &report);
@@ -748,7 +753,7 @@ fn audit_in(
                 &std::collections::BTreeSet::new(),
             );
         }
-        return finish(loaded, report, Vec::new());
+        return finish(loaded, report, Vec::new(), limits);
     }
 
     let certificates = cache.certificates();
@@ -792,6 +797,7 @@ fn audit_in(
     replays.persist(&replay_session);
     cache.stats.baseline_replays_reused += replay_session.reused();
     let (hits, keys) = warm.persist(&session);
+    let limits = inspection::declared_limits(&prepared.program, scope);
     let has_errors = report
         .diagnostics
         .iter()
@@ -801,10 +807,10 @@ fn audit_in(
             disk.save_scope_pack(&cache_input, &report.ir_sha256, lean_claims, &keys);
         }
         if !lean_claims {
-            disk.save_audit_report(&cache_input, &report);
+            disk.save_audit_report(&cache_input, &report, &limits);
         }
     }
-    finish(loaded, report, hits)
+    finish(loaded, report, hits, limits)
 }
 
 /// Establishes the embedded standard library for this run: in full once per build when the
@@ -1030,6 +1036,7 @@ fn finish_run(
     Ok(CheckRun {
         report,
         receipt,
+        declared_limits: BTreeMap::new(),
         sources: all_sources,
         modules: modules::ModuleStats::default(),
     })

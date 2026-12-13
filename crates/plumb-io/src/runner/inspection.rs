@@ -8,6 +8,7 @@ use plumb_domain::Receipt;
 use serde::Serialize;
 use std::path::Path;
 
+pub(super) use requirements::declared_limits;
 pub use requirements::{Requirements, scope_requirements};
 pub use why::{Explanation, explain};
 

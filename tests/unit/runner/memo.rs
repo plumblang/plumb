@@ -110,11 +110,13 @@ mod tests {
         let mut report = check(&[], &MemoryStore::default());
         report.ir_sha256 = ir.clone();
         report.scope_id = Some("std.demo.scope".into());
+        let limits =
+            std::collections::BTreeMap::from([("std.demo.scope::x".into(), "chi2 <= 9".into())]);
         cache
-            .save_audit_report(&input, &report)
+            .save_audit_report(&input, &report, &limits)
             .expect("save audit report");
         let restored = cache.audit_report(&input, &ir).expect("read audit report");
-        assert_eq!(restored, report);
+        assert_eq!(restored, (report, limits));
         assert!(cache.audit_report(&input, &"6".repeat(64)).is_none());
 
         let audit_file = cache_entry(&cache.audits);

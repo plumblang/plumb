@@ -181,6 +181,14 @@ theory linear_demo {
             "{}",
             String::from_utf8_lossy(&nocache_res.stderr)
         );
+        for result in [&cold_res, &warm_res, &repack_res, &force_res, &nocache_res] {
+            let terminal = String::from_utf8_lossy(&result.stdout);
+            assert_eq!(
+                terminal.matches("Declared limit   chi2 <= 9").count(),
+                2,
+                "{terminal}"
+            );
+        }
         assert!(!empty_cache.exists());
         assert_eq!(
             normalize_receipt_json(&cold_out.join("receipt.json")),

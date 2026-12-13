@@ -4,7 +4,7 @@ use plumb_domain::{
     AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
     DischargedBy, Disposition, DomainKind, Finding, GoalKind, Measure, OpenGoal, Outcome, Receipt,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_WITNESS_SCORES: usize = 8;
 const MAX_SCORE_WIDTH: usize = 192;
@@ -218,6 +218,10 @@ fn write_admission(out: &mut String, summary: &AuditSummary, markdown: bool) {
 }
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
+    render_live_summary(body, &BTreeMap::new())
+}
+
+pub fn render_live_summary(body: &AuditBody, declared_limits: &BTreeMap<String, String>) -> String {
     render_summary_with_header(
         if body.scope_id.is_some() {
             "plumb audit"
@@ -226,14 +230,25 @@ pub fn render_terminal_summary(body: &AuditBody) -> String {
         },
         body,
         None,
+        declared_limits,
     )
 }
 
 pub fn render_receipt_summary(receipt: &Receipt) -> String {
-    render_summary_with_header("plumb show", &receipt.body, Some(&receipt.envelope.target))
+    render_summary_with_header(
+        "plumb show",
+        &receipt.body,
+        Some(&receipt.envelope.target),
+        &BTreeMap::new(),
+    )
 }
 
-fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&str>) -> String {
+fn render_summary_with_header(
+    header: &str,
+    body: &AuditBody,
+    target: Option<&str>,
+    declared_limits: &BTreeMap<String, String>,
+) -> String {
     let mut out = String::new();
     let short_ir = &body.ir_sha256[..12.min(body.ir_sha256.len())];
     out.push_str(&format!("{header:<12} ir={short_ir}"));
@@ -277,7 +292,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
             ));
         }
         out.push_str(&format!(
-            "audit        {}  next={}\n",
+            "audit        {}  next={} (suggested follow-up)\n",
             summary.status.as_str(),
             summary.next_action.as_str(),
         ));
@@ -337,6 +352,24 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 finding,
                 local_joint || blocks.contains(finding.obligation_id.as_str()),
             );
+            if let Some(route) = finding
+                .measures
+                .get("supersession")
+                .and_then(Measure::as_str)
+            {
+                out.push_str(&format!("    Replacement history   {route}\n"));
+            } else if let Some(cut) = declared_limits.get(&finding.obligation_id)
+                && !finding.measures.contains_key("supersession.refused")
+            {
+                let label = match &finding.disposition {
+                    Disposition::Blocked { .. } => "Declared limit (blocked)",
+                    Disposition::OutOfScope { .. } | Disposition::Unassessed { .. } => {
+                        "Declared limit (not assessed)"
+                    }
+                    Disposition::Evaluated { .. } => "Declared limit",
+                };
+                out.push_str(&format!("    {label}   {cut}\n"));
+            }
         } else {
             out.push_str(&format_finding_line(finding));
         }

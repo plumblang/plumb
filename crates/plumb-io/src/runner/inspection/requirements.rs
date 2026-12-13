@@ -501,6 +501,38 @@ fn build_template(
     Ok(source)
 }
 
+/// Only scoped comparisons have independent limits. A joint finding has no implicit cut.
+pub(crate) fn declared_limits(
+    program: &ElaboratedProgram,
+    primary: &str,
+) -> BTreeMap<String, String> {
+    let p = &program.resolved;
+    let mut limits = BTreeMap::new();
+    for key in p.scope_closure(primary) {
+        let scope = &p.scopes[key];
+        for entry in &scope.entries {
+            if let ScopeEntry::AuditBlock { name, accept, .. } = &entry.node
+                && !accept.is_empty()
+            {
+                let cuts = accept
+                    .iter()
+                    .map(|expr| {
+                        if plumb_syntax::ast::is_alpha_cut(expr)
+                            && let Some(alpha) = scope.alpha()
+                        {
+                            format!("chi2 calibrated at alpha = {alpha}")
+                        } else {
+                            expr_text(expr, 0)
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                limits.insert(scope.block_id(&name.text), cuts.join(", "));
+            }
+        }
+    }
+    limits
+}
+
 impl Scope {
     fn read(
         scope: &ResolvedScope,
