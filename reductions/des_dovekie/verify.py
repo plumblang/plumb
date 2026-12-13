@@ -18,7 +18,7 @@ from sn_verify import check_factor, matrix_values, native_check, table_values
 
 def verify(cache, plumb):
     artifacts = ROOT / "data"
-    factors = native_check(plumb, ROOT, "dovekie")
+    factors = native_check(plumb, ROOT, "dovekie", {"survey_split", "duplicate_des"})
     _, precision, raw_design, response = observations(cache)
     np.testing.assert_array_equal(fits.getdata(artifacts / "precision.fits"), precision)
     staged_design = np.loadtxt(artifacts / "design.csv", delimiter=",", dtype=int)

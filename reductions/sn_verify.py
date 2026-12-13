@@ -10,13 +10,29 @@ import numpy as np
 from sn_staging import STD_DATA
 
 
-def native_check(plumb, root, module):
+def native_check(plumb, root, module, expected):
     subprocess.run([plumb, "lock", "--check", "."], cwd=root, check=True)
-    result = subprocess.check_output([plumb, "--json", "check", f"{module}.plumb"], cwd=root)
+    result = subprocess.check_output([plumb, "--json", "check", f"{module}.plumb", "--locked"], cwd=root)
     report = json.loads(result)
-    if not report["expectations"] or not all(report["expectations"].values()):
+    if report["expectations"] != dict.fromkeys(expected, True):
         raise ValueError(f"Unmet Plumb expectation in {module}")
     return report["emitted"]
+
+
+def check_axes(path, expected):
+    manifest = json.loads(path.read_text())
+    if manifest != dict(schema_version="plumb.axis_manifest/v1", id=path.stem, items=expected):
+        raise ValueError(f"Staged labels, roles, units or coordinates differ from std in {path}")
+
+
+def check_rows(path, labels, role):
+    check_axes(path, [dict(id=label, role=role, unit="mag", coordinate="") for label in labels])
+
+
+def check_emission(factor, expected):
+    axes = [{key: item[key] for key in ("id", "role", "unit")} for item in expected]
+    if factor["axes"] != axes:
+        raise ValueError(f"Emitted labels, roles or units differ from std in {factor['fit']}")
 
 
 def table_values(name, column="value"):

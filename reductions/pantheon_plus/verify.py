@@ -25,7 +25,8 @@ def projector(cov, design):
 def verify(cache, plumb):
     _, _, cov, cal, retain = load(cache)
     artifacts = ROOT / "data"
-    factors = native_check(plumb, ROOT, "pantheon")
+    factors = native_check(plumb, ROOT, "pantheon",
+                           {"calibrator", "nominal", "hoyt", "refused_independent_calibrator"})
 
     estimators = {}
     for tag, design_name, mask, offset, mean_path, column, cov_path in (
