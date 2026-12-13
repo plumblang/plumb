@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sn_staging import (axis, bin_axes, bin_redshifts, check_bin_redshifts,
-                        design_for, reference_modulus, verify_sources, write_image)
+                        design_for, reference_modulus, verify_sources, write_axis, write_image)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -70,14 +70,14 @@ def observations(cache):
     bin_z = bin_redshifts(z, design, np.diag(precision))
     check_bin_redshifts(items, bin_z)
     baseline = reference_modulus(z, z_hel) - design @ reference_modulus(bin_z, bin_z)
-    return items, precision, design, mu - baseline - 40
+    return items, precision, design, mu - baseline
 
 
 def prepare(cache):
     items, precision, design, response = observations(cache)
     dest = ROOT / "data"
     dest.mkdir(exist_ok=True)
-    axis(dest / "bins.json", (item["id"] for item in items), (item["role"] for item in items))
+    write_axis(dest / "bins.json", items)
     stage(dest, precision, design, response)
     print("DES-Dovekie bin counts", design.sum(axis=0).tolist())
 

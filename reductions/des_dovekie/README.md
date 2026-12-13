@@ -10,7 +10,13 @@ last 16 coordinates of the joint result. It retains information from both
 surveys and its covariance is the principal submatrix of the 22-bin
 covariance.
 
-$W$ denotes the entries of the released precision in mag⁻². For the centered response $y$ and the 0/1 bin design $X$,
+The staged response $y$ is `MU - mu_ref(zHD, zHEL) + mu_ref(z_bin, z_bin)`.
+The reference uses the unrounded bin redshift. Each fitted modulus is
+emitted directly on the corresponding eight-place `z` coordinate from the
+standard library.
+
+$W$ denotes the entries of the released precision in mag⁻². For the
+bin-adjusted response $y$ and the 0/1 bin design $X$,
 the reduction states `noise gaussian(precision = released_precision)` directly
 on $(y, X, W)$. Plumb certifies that $W$ is positive definite and minimizes
 $(y - Xq)^T W (y - Xq)$ without inverting $W$.
@@ -28,11 +34,15 @@ in the same cache directory. Follow the release's Hubble-diagram row order.
 Run these commands from the reduction directory.
 
 ```sh
+python -m pip install numpy scipy astropy mpmath==1.3.0
 python prepare.py /path/to/cache
 plumb lock --check .
 python verify.py /path/to/cache --plumb /path/to/plumb
 ```
 
-The checked replay used NumPy 2.5.5, Astropy 8.0.3, SciPy 1.18.1 and a
-release build of Plumb. The study's cosmological comparisons and its
-additional `MUERR` cut are separate from this reduction.
+The releases of NumPy, Astropy and SciPy tested together were 2.5.5,
+8.0.3 and 1.18.1, and separately 2.3.5, 7.2.0 and 1.16.3. Both produced
+the same artifact hashes with Python 3.12 and mpmath 1.3.0. The verifier
+also checks the row and bin identities, the DES-only view and the
+expected refusal to reuse those observations. The study's cosmological
+comparisons and its additional `MUERR` cut are separate from this reduction.
