@@ -68,6 +68,119 @@ fn read_json(dir: &Path, path: &str) -> Value {
 }
 
 #[test]
+fn check_shows_exact_chi2_for_comparisons_and_conflicts_but_not_refusals() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "model.plumb",
+        r#"
+role reading
+measurement a: reading = 3 +- 2
+measurement b: reading = 7 +- 2
+measurement c: reading = 1 +- 1
+measurement third: reading = 1 +- 3
+theory zero { predict reading = 0 }
+theory positive { param p where p > 0 predict reading = p }
+compare agrees: a ~ zero accept chi2 <= 4 by gaussian_ldlt
+compare joint: b, c ~ zero accept chi2 <= 4 by gaussian_ldlt
+compare inclusive: a ~ zero accept chi2 <= 2.25 by gaussian_ldlt
+compare strict: a ~ zero accept chi2 < 2.25 by gaussian_ldlt
+compare integer: c ~ zero accept chi2 <= 4 by gaussian_ldlt
+compare repeating: third ~ zero accept chi2 <= 1/9 by gaussian_ldlt
+compare refused: a ~ positive at p = 0 accept chi2 <= 4 by gaussian_ldlt
+"#,
+    );
+    let output = ok(root, &["check", "model.plumb", "--out", "run"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let markdown = fs::read_to_string(root.join("run/report.md")).unwrap();
+    let line = |name: &str| {
+        let prefix = format!("- {name} ");
+        stdout
+            .lines()
+            .find(|l| l.trim_start().starts_with(&prefix))
+            .unwrap_or_else(|| panic!("missing {name} in {stdout}"))
+    };
+    for (name, expected) in [
+        ("agrees", "COMPARED(chi2=2.25 (9/4))"),
+        (
+            "joint",
+            "CONFLICT(DeclaredBudgetExceeded): chi2 = 13.25 (53/4) lies outside",
+        ),
+        ("inclusive", "COMPARED(chi2=2.25 (9/4))"),
+        (
+            "strict",
+            "CONFLICT(DeclaredBudgetExceeded): chi2 = 2.25 (9/4) lies outside",
+        ),
+        ("integer", "COMPARED(chi2=1)"),
+        ("repeating", "COMPARED(chi2=1/9)"),
+        ("refused", "BLOCKED(DomainViolation):"),
+    ] {
+        assert!(line(name).contains(expected), "{stdout}");
+        assert!(markdown.contains(line(name)), "{markdown}");
+    }
+    assert!(!line("refused").contains("chi2"), "{stdout}");
+
+    let json = ok(root, &["check", "model.plumb", "--json"]);
+    let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let receipt = read_json(root, "run/receipt.json");
+    assert_eq!(report["findings"], receipt["body"]["findings"]);
+    assert_eq!(report["findings"]["agrees"]["measures"]["chi2"], "9/4");
+    assert_eq!(report["findings"]["joint"]["measures"]["chi2"], "53/4");
+    assert_eq!(
+        report["findings"]["joint"]["disposition"]["outcome"]["witness"],
+        "chi2 = 53/4 lies outside the declared acceptance budget"
+    );
+}
+
+#[test]
+fn check_never_rounds_a_score_onto_the_cut_or_down_to_zero() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "model.plumb",
+        r#"
+role reading
+measurement below: reading = 2.9999999999999999 +- 2
+measurement above: reading = 3.0000000000000001 +- 2
+measurement huge: reading = 1e200 +- 3
+measurement tiny: reading = 1e-200 +- 3
+measurement small: reading = 1 +- 10000
+theory zero { predict reading = 0 }
+compare inside: below ~ zero accept chi2 <= 2.25 by gaussian_ldlt
+compare outside: above ~ zero accept chi2 <= 2.25 by gaussian_ldlt
+compare enormous: huge ~ zero accept chi2 <= 1e401 by gaussian_ldlt
+compare minute: tiny ~ zero accept chi2 <= 1 by gaussian_ldlt
+compare short: small ~ zero accept chi2 <= 1 by gaussian_ldlt
+"#,
+    );
+    let output = ok(root, &["check", "model.plumb"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let zeros = "0".repeat(400);
+    let scale = 10_u128.pow(16);
+    let score_near_cut = |n: u128| format!("{}/{}", n.pow(2), (2 * scale).pow(2));
+    for score in [
+        &score_near_cut(3 * scale - 1),
+        &format!("1{zeros}/9"),
+        &format!("1/9{zeros}"),
+        "0.00000001 (1/100000000)",
+    ] {
+        assert!(
+            stdout.contains(&format!("COMPARED(chi2={score})")),
+            "{stdout}"
+        );
+    }
+    let above = score_near_cut(3 * scale + 1);
+    assert!(
+        stdout.contains(&format!(
+            "CONFLICT(DeclaredBudgetExceeded): chi2 = {above} lies outside"
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn live_check_loads_csv_and_json_and_binds_their_exact_bytes() {
     let dir = tempdir().unwrap();
     let root = dir.path();

@@ -481,8 +481,29 @@ fn approx_decimal_preview(value: &Measure) -> Option<String> {
     }
 }
 
+// Require an exact decimal with at most eight digits on either side of the point.
+fn short_decimal(score: &str) -> Option<String> {
+    const WIDTH: usize = 8;
+    const SCALE: u128 = 10_u128.pow(WIDTH as u32);
+    let (numerator, denominator) = score.split_once('/')?;
+    let scaled = numerator.parse::<u128>().ok()?.checked_mul(SCALE)?;
+    let denominator = denominator.parse::<u128>().ok()?;
+    if scaled.checked_rem(denominator)? != 0 {
+        return None;
+    }
+    let digits = scaled / denominator;
+    let (whole, fraction) = (digits / SCALE, digits % SCALE);
+    if whole >= SCALE || fraction == 0 {
+        return None;
+    }
+    let decimal = format!("{whole}.{fraction:0WIDTH$}");
+    Some(format!("{} ({score})", decimal.trim_end_matches('0')))
+}
+
 #[doc(hidden)]
 pub fn format_finding_line(f: &Finding) -> String {
+    // Only decorate a matching scalar. A witness can instead describe a bound or a conflict core.
+    let chi2 = f.measures.get("chi2").and_then(Measure::as_str);
     let status = match &f.disposition {
         Disposition::OutOfScope { reason } => format!("OUT_OF_SCOPE({reason:?})"),
         Disposition::Unassessed { reason } => {
@@ -497,16 +518,26 @@ pub fn format_finding_line(f: &Finding) -> String {
                 format!("CONDITIONAL({method:?}): {detail}")
             }
             Outcome::Compared { record } => {
-                let preview = approx_decimal_preview(&record.value)
-                    .map(|p| format!(" ({p})"))
-                    .unwrap_or_default();
-                format!(
-                    "COMPARED({}={}{preview})",
-                    record.metric,
-                    quantity_text(&record.value, &record.unit)
-                )
+                let mut value = quantity_text(&record.value, &record.unit);
+                if record.metric == "chi2" && chi2 == Some(value.as_str()) {
+                    if let Some(decimal) = short_decimal(&value) {
+                        value = decimal;
+                    }
+                } else if let Some(preview) = approx_decimal_preview(&record.value) {
+                    value.push_str(&format!(" ({preview})"));
+                }
+                format!("COMPARED({}={value})", record.metric)
             }
-            Outcome::Conflict { kind, witness, .. } => format!("CONFLICT({kind:?}): {witness}"),
+            Outcome::Conflict { kind, witness, .. } => {
+                if let Some(score) = chi2
+                    && let Some(decimal) = short_decimal(score)
+                    && let Some(rest) = witness.strip_prefix(&format!("chi2 = {score} "))
+                {
+                    format!("CONFLICT({kind:?}): chi2 = {decimal} {rest}")
+                } else {
+                    format!("CONFLICT({kind:?}): {witness}")
+                }
+            }
             Outcome::NonIdentifiable {
                 degeneracy_witness, ..
             } => format!("NON_IDENTIFIABLE: {degeneracy_witness}"),
