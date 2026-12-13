@@ -77,6 +77,14 @@ receipt to see which assumptions and uncertainties contributed to a result. For
 archival or CI, `plumb lock` records exact inputs and `plumb validate` verifies
 them and reruns the checks.
 
+## Onboard your agent
+
+Give your coding agent the [Plumb skill](skills/plumb/SKILL.md) with your
+question, data and acceptance criteria. The skill shows how to run a check
+and explain which assumptions and observations determine its outcome.
+If `plumb doc --help` lists `--skill`, use `plumb doc --skill` to print the
+copy bundled with your installation.
+
 ## Documentation
 
 Read the [guide](guide/SUMMARY.md) or visit [plumb-lang.sh](https://plumb-lang.sh).

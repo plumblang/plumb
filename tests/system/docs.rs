@@ -1,6 +1,61 @@
 use std::{fs, process::Command};
 
 #[test]
+fn agent_skill_exports_offline_and_its_example_distinguishes_three_outcomes() {
+    let project = tempfile::tempdir().unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(project.path())
+            .arg("--offline")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let run = |args: &[&str]| {
+        let out = cli(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let skill = run(&["doc", "--skill"]);
+    assert_eq!(skill, include_str!("../../skills/plumb/SKILL.md"));
+    let json: serde_json::Value =
+        serde_json::from_str(&run(&["doc", "--skill", "--json"])).unwrap();
+    assert_eq!(json["path"], "SKILL.md");
+    assert_eq!(json["content"], skill);
+    for arg in ["quickstart", "--all", "--llms", "--search=units"] {
+        assert_eq!(cli(&["doc", "--skill", arg]).status.code(), Some(2));
+    }
+
+    let source = skill
+        .split_once("```plumb\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let check = |text: &str, dir: &str| {
+        fs::write(project.path().join("main.plumb"), text).unwrap();
+        run(&["check", "main.plumb", "--out", dir]);
+        let receipt = fs::read(project.path().join(dir).join("receipt.json")).unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&receipt).unwrap();
+        report["body"]["findings"]["test"].clone()
+    };
+    let pass = check(source, "result");
+    assert_eq!(pass["disposition"]["outcome"]["outcome"], "compared");
+    assert_eq!(pass["measures"]["chi2"], "9/4");
+    run(&["why", "result/receipt.json", "--obligation", "test"]);
+    run(&["trace", "result/receipt.json"]);
+    let conflict = check(&source.replace("1.23 m", "1.26 m"), "conflict");
+    assert_eq!(conflict["disposition"]["outcome"]["outcome"], "conflict");
+    assert_eq!(conflict["measures"]["chi2"], "9");
+    let blocked = check(
+        &source.replace("  predict", "  where length <= 1 m\n  predict"),
+        "blocked",
+    );
+    assert_eq!(blocked["disposition"]["reason"], "domain_violation");
+}
+
+#[test]
 fn readme_prediction_and_its_counterexample_match_the_reported_scores() {
     let (_, block) = include_str!("../../README.md")
         .split_once("```plumb\n")

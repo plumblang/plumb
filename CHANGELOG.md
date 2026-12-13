@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+- Export the bundled Plumb agent skill with `plumb doc --skill`. The skill
+  includes a runnable comparison and guidance on shared errors, missing
+  evidence and the limits of a verdict.
+
 ## [0.4.0] - 2026-12-12
 
 ### CLI & Data Distribution

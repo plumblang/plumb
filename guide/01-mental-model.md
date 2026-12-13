@@ -51,3 +51,11 @@ plumb doc --search "covariance"
 plumb doc --all
 plumb doc --llms
 ```
+
+## Onboard your agent
+
+Run `plumb doc --skill` to print the Plumb skill for this installation.
+Save the output as `SKILL.md` in a new `plumb` skill directory or share
+the text with your agent. Include the data, the prediction and the criterion
+for agreement. Ask for the runnable analysis, the receipt or diagnostic and
+an explanation of any assumption the result depends on.

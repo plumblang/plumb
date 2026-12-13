@@ -527,6 +527,9 @@ enum Commands {
         /// Print the compact `llms.txt` reference.
         #[arg(long, conflicts_with_all = ["all", "search", "topic"])]
         llms: bool,
+        /// Print the Plumb agent skill as SKILL.md.
+        #[arg(long, conflicts_with_all = ["all", "llms", "search", "topic"])]
+        skill: bool,
         /// Search all guide pages for a query string.
         #[arg(long, conflicts_with_all = ["all", "llms", "topic"])]
         search: Option<String>,
@@ -1179,6 +1182,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             topic,
             all,
             llms,
+            skill,
             search,
         } => {
             if let Some(query) = search {
@@ -1193,18 +1197,23 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 }
                 return Ok(());
             }
-            if llms {
+            if llms || skill {
+                let (path, content) = if skill {
+                    ("SKILL.md", doc::AGENT_SKILL)
+                } else {
+                    ("llms.txt", doc::LLMS_TXT)
+                };
                 if cli.json {
                     let payload = serde_json::json!({
-                        "path": "llms.txt",
-                        "content": doc::LLMS_TXT,
+                        "path": path,
+                        "content": content,
                     });
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&payload).map_err(|e| (3, e.to_string()))?
                     );
                 } else {
-                    print!("{}", doc::LLMS_TXT);
+                    print!("{content}");
                 }
                 return Ok(());
             }

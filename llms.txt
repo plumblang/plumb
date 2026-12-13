@@ -6,6 +6,9 @@
 
 ## Start here
 
+Use `plumb doc --skill` for the agent skill bundled with this build.
+Use `plumb doc quickstart` for worked examples.
+
 ```sh
 plumb init
 plumb check main.plumb --out runs/demo
