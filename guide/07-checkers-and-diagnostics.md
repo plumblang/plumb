@@ -21,6 +21,21 @@ compare agreement: reading ~ fixed
 
 Plumb never supplies a noise model, assumption or threshold. Other cases need an explicit method (`P0106`), including symbolic or interval proofs, Lean proofs, fits, coordinate-dependent predictions, bounded shifts and parameter searches. The selected checker has the same evidence requirements as an explicit check. A refusal or inconclusive result never triggers a second method. `plumb fmt` preserves the omission. `plumb show`, `plumb trace` and the receipt’s `checker_id` identify the checker.
 
+To give a comparison a name, put it in a top-level definition and select
+`by exact_rational` explicitly when you use it as a claim.
+
+<!-- plumb:check -->
+```plumb
+def same_length(a: m, b: m) = a == b
+claim equivalent: same_length(1 km, 1000 m)
+  expect conditional_result
+  by exact_rational
+```
+
+A predicate expresses a condition. For a numerical indicator use
+`if a == b then 1 else 0`. Write the comparison directly inside
+`if` and `when` guards.
+
 ## Built-In Claim Checkers (`claim ... by <method>`)
 
 | Method | Best for | What it certifies |
