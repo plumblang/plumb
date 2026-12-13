@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sn_staging import (axis, bin_axes, bin_redshifts, check_bin_redshifts,
-                        design_for, reference_modulus, verify_sources, write_image)
+                        design_for, reference_modulus, verify_sources, write_axis, write_image)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -67,10 +67,7 @@ def load(cache):
     return nominal, hoyt, 0.5 * (cov + cov.T), cal, retain
 
 
-def prepare(cache):
-    nominal, hoyt, cov, cal, retain = load(cache)
-    dest = ROOT / "data"
-    dest.mkdir(exist_ok=True)
+def shape_data(nominal, cov, retain):
     items = bin_axes("pantheon_disjoint")
     z = np.array([float(row["zHD"]) for row in nominal])[retain]
     z_hel = np.array([float(row["zHEL"]) for row in nominal])[retain]
@@ -79,26 +76,32 @@ def prepare(cache):
     bin_z = bin_redshifts(z, design, 1 / np.diag(cov_shape))
     check_bin_redshifts(items, bin_z)
     baseline = reference_modulus(z, z_hel) - design @ reference_modulus(bin_z, bin_z)
+    return items, design, baseline
+
+
+def prepare(cache):
+    nominal, hoyt, cov, cal, retain = load(cache)
+    dest = ROOT / "data"
+    dest.mkdir(exist_ok=True)
+    items, design, baseline = shape_data(nominal, cov, retain)
     for name, table in (("nominal", nominal), ("hoyt", hoyt)):
         apparent = np.array([float(row["m_b_corr"]) for row in table])[retain]
-        write_image(dest, name, apparent - baseline - 20)
+        write_image(dest, name, apparent - baseline)
     calibrators = [row for row, keep in zip(nominal, cal, strict=True) if keep]
     response = [float(Decimal(row["m_b_corr"]) - Decimal(row["CEPH_DIST"]) + 19)
                 for row in calibrators]
     for tag, mask, params, matrix, cov_block in (
         ("cal", cal, bin_axes("pantheon_calibrator"), np.ones((1, 77)), cov[np.ix_(cal, cal)]),
-        ("shape", retain, items, design.T, cov_shape),
+        ("shape", retain, items, design.T, cov[np.ix_(retain, retain)]),
     ):
         row_ids = [f"pp_{i:04d}" for i in np.flatnonzero(mask)]
         axis(dest / f"{tag}_rows.json", row_ids, ["pp_replay.equation"] * len(row_ids))
-        axis(dest / f"{tag}_bins.json", (item["id"] for item in params),
-             (item["role"] for item in params))
+        write_axis(dest / f"{tag}_bins.json", params)
         write_image(dest, f"{tag}_design", matrix)
         write_image(dest, f"{tag}_cov", cov_block)
     joint_params = bin_axes("pantheon_calibrator") + items
-    axis(dest / "joint_bins.json", (item["id"] for item in joint_params),
-         (item["role"] for item in joint_params))
-    write_image(dest, "joint_design", np.vstack([np.zeros(len(z)), design.T]))
+    write_axis(dest / "joint_bins.json", joint_params)
+    write_image(dest, "joint_design", np.vstack([np.zeros(len(baseline)), design.T]))
     write_image(dest, "cal", response)
     print("Pantheon+ shape bin counts", design.sum(axis=0).tolist())
 

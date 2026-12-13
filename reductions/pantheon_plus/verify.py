@@ -2,16 +2,19 @@
 
 import argparse
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 from astropy.io import fits
 from scipy.linalg import cholesky, solve_triangular, svd
 
-from prepare import ROOT, load
+from prepare import ROOT, load, shape_data
 
 sys.path.insert(0, str(ROOT.parent))
-from sn_verify import check_factor, matrix_values, native_check, table_values
+from sn_staging import bin_axes
+from sn_verify import (check_axes, check_emission, check_factor, check_rows, matrix_values,
+                       native_check, table_values)
 
 
 def projector(cov, design):
@@ -23,8 +26,25 @@ def projector(cov, design):
 
 
 def verify(cache, plumb):
-    _, _, cov, cal, retain = load(cache)
+    nominal, hoyt, cov, cal, retain = load(cache)
     artifacts = ROOT / "data"
+    items, shape, baseline = shape_data(nominal, cov, retain)
+    axes = {"cal": bin_axes("pantheon_calibrator"), "shape": items}
+    check_axes(artifacts / "joint_bins.json", axes["cal"] + axes["shape"])
+    for tag, mask in (("cal", cal), ("shape", retain)):
+        check_axes(artifacts / f"{tag}_bins.json", axes[tag])
+        check_rows(artifacts / f"{tag}_rows.json", (f"pp_{i:04d}" for i in np.flatnonzero(mask)),
+                   "pp_replay.equation")
+    np.testing.assert_array_equal(fits.getdata(artifacts / "cal_design.fits"), np.ones((1, cal.sum())))
+    np.testing.assert_array_equal(fits.getdata(artifacts / "shape_design.fits"), shape.T)
+    np.testing.assert_array_equal(fits.getdata(artifacts / "joint_design.fits"),
+                                  np.vstack([np.zeros(retain.sum()), shape.T]))
+    response = [float(Decimal(nominal[i]["m_b_corr"]) - Decimal(nominal[i]["CEPH_DIST"]) + 19)
+                for i in np.flatnonzero(cal)]
+    np.testing.assert_array_equal(fits.getdata(artifacts / "cal.fits"), response)
+    for tag, table in (("nominal", nominal), ("hoyt", hoyt)):
+        apparent = np.array([float(table[i]["m_b_corr"]) for i in np.flatnonzero(retain)])
+        np.testing.assert_array_equal(fits.getdata(artifacts / f"{tag}.fits"), apparent - baseline)
     factors = native_check(plumb, ROOT, "pantheon",
                            {"calibrator", "nominal", "hoyt", "refused_independent_calibrator"})
 
@@ -32,12 +52,15 @@ def verify(cache, plumb):
     for tag, design_name, mask, offset, mean_path, column, cov_path in (
         ("calibrator", "cal", cal, -19, "pantheon_calibrator_mean.json", "value",
          "pantheon_calibrator_cov.csv"),
-        ("nominal", "shape", retain, 20, "pantheon_disjoint_means.json", "value",
+        ("nominal", "shape", retain, 0, "pantheon_disjoint_means.json", "value",
          "pantheon_disjoint_cov.csv"),
-        ("hoyt", "shape", retain, 20, "pantheon_disjoint_means.json", "hoyt_value",
+        ("hoyt", "shape", retain, 0, "pantheon_disjoint_means.json", "hoyt_value",
          "pantheon_disjoint_cov.csv"),
     ):
+        check_emission(factors[tag], axes[design_name])
         design = fits.getdata(artifacts / f"{design_name}_design.fits").T
+        np.testing.assert_array_equal(fits.getdata(artifacts / f"{design_name}_cov.fits"),
+                                      cov[np.ix_(mask, mask)])
         y = fits.getdata(artifacts / f"{'cal' if tag == 'calibrator' else tag}.fits")
         lower, white_design, white_weights = projector(cov[np.ix_(mask, mask)], design)
         white_y = solve_triangular(lower, y, lower=True)

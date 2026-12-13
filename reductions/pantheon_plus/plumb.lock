@@ -3,9 +3,10 @@
   "modules": {
     "pantheon": {
       "path": "pantheon.plumb",
-      "sha256": "a77e71dbe18e9f11bb3b8be41227d8535771ab54fc72df2ee9ccbe4cefd9fd6e",
-      "byte_length": 6976,
-      "revision": 1,
+      "sha256": "a851ec1e56abd9a3a32dca74414ff552a4c5a91390a37f8d736bdae60ece7755",
+      "byte_length": 6616,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae.pantheon_plus",
@@ -59,13 +60,13 @@
     },
     "data/hoyt.fits": {
       "path": "data/hoyt.fits",
-      "sha256": "d1c491524f25566f049066e0a8a8da550ec537381d93f7a2b0f7cc777f5c2431",
+      "sha256": "8c1ccac8c9e95ef30e23b38736908e1915fdbdb3bc4d75cb212e34d8e2d599c4",
       "byte_length": 14400
     },
     "data/joint_bins.json": {
       "path": "data/joint_bins.json",
-      "sha256": "521b160c0b223b579e9a13276462cc80d6351626d2b49a0a57956c085f838c19",
-      "byte_length": 1874
+      "sha256": "07125ffd69273c31667117979c1d4c8439430644959e9ecebe20ee250651629b",
+      "byte_length": 2114
     },
     "data/joint_design.fits": {
       "path": "data/joint_design.fits",
@@ -74,13 +75,13 @@
     },
     "data/nominal.fits": {
       "path": "data/nominal.fits",
-      "sha256": "f9c0f81425824f67500744fe858468df1d518e8491ce54c877082c98645150e4",
+      "sha256": "2d6e9afb38d2faf90b2f3648bd2e1fcb1d0ec566c8abbfbaecef879dd9d40b3a",
       "byte_length": 14400
     },
     "data/shape_bins.json": {
       "path": "data/shape_bins.json",
-      "sha256": "011c0fb6168ec9d02b2c7b009b16fe5e44b9537740eca96cb9eea0871b70101f",
-      "byte_length": 1792
+      "sha256": "958fd3c3209ac12c88fb58dbc696b9171b92db394cd3e258610254697c4cffee",
+      "byte_length": 2032
     },
     "data/shape_cov.fits": {
       "path": "data/shape_cov.fits",
