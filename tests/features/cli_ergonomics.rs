@@ -86,7 +86,12 @@ fn requirements_template_starts_a_scalar_candidate_without_copying_observations(
     assert!(source.starts_with("import referee\n"), "{source}");
     assert!(source.contains("theory proposal {"), "{source}");
     assert_eq!(source.matches("predict lab.distance = ?").count(), 1);
-    assert!(source.contains("expected unit m"), "{source}");
+    assert!(source.contains("expected unit is m"), "{source}");
+    assert!(
+        source.contains(
+            "plumb audit candidate.plumb --theory proposal --scope weighing --out result"
+        )
+    );
     assert!(source.contains("weighing::both (accept chi2 <= 4)"));
     assert!(!source.contains("measurement "));
     write(root, "candidate.plumb", &source);
@@ -253,6 +258,7 @@ fn requirements_template_avoids_a_role_named_proposal() {
         String::from_utf8(ok(root, &["requirements", "--scope", "study", "--template"]).stdout)
             .unwrap();
     assert!(source.contains("theory proposal_2 {"), "{source}");
+    assert!(source.contains("--theory proposal_2 --scope study --out result"));
     assert!(source.contains("predict proposal = ?"), "{source}");
     write(root, "candidate.plumb", &source);
     refuses(

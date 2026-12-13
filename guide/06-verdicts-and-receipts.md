@@ -360,15 +360,15 @@ For a direct scalar scope, run `plumb requirements --scope weighing --template`
 to print a starter candidate to stdout. Save it as a new `.plumb` file and
 replace every `?` expression hole with your model's prediction. The template
 imports the scope's module and lists each distinct required role, its unit,
-and the relevant scope cuts. Add your own parameters, assumptions, and other
-imports when the model calls for them; the template supplies none. An unfilled
-hole is rejected by `plumb audit`. Templates refuse scopes whose requirements
+and the relevant scope cuts. Add parameters, assumptions and imports when
+your model calls for them. An unfilled hole is rejected by `plumb audit`.
+Templates refuse scopes whose requirements
 depend on coordinates, conditioning, routing, or other check kinds. Use the
 ordinary `requirements` report to inspect those cases. The template reads
 existing pinned data without fetching or writing cache files.
 
-For example, after saving and filling `candidate.plumb`, run
-`plumb audit candidate.plumb --theory proposal --scope weighing`.
+After filling `candidate.plumb`, use the audit command in the template.
+Plumb picks another theory name if `proposal` is taken.
 
 Try the [named experiment](03-language.md#run-a-named-experiment) in
 `test.plumb`. Use `--case` for its fixed coordinates or select a theory and

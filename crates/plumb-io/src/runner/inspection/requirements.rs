@@ -483,18 +483,18 @@ fn build_template(
         theory = format!("proposal_{suffix}");
     }
     let mut source = format!(
-        "import {owner}\n\n-- Scope {primary}. Replace every ? with a proposed expression; ? is an unfilled hole.\n-- Add only the parameters, premises, and imports your model actually needs.\n-- Run: plumb audit <candidate-file>.plumb --theory {theory} --scope {primary}\ntheory {theory} {{\n"
+        "import {owner}\n\n-- Replace each ? with your model's prediction.\n-- Add only the parameters, premises and imports your model needs.\n-- If saved as candidate.plumb, run\n-- plumb audit candidate.plumb --theory {theory} --scope {primary} --out result\ntheory {theory} {{\n"
     );
     for (role, (unit, blocks)) in roles {
         source.push_str(&format!(
-            "  -- {role}: expected unit {unit}; required by {}\n  predict {role} = ?\n",
+            "  -- The expected unit is {unit} for {}\n  predict {role} = ?\n",
             blocks.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
     source.push_str("}\n");
     if !open.is_empty() {
         source.push_str(&format!(
-            "\n-- Open obligations are not predictions: {}.\n",
+            "\n-- These obligations remain open independently of the predictions.\n-- {}\n",
             open.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
