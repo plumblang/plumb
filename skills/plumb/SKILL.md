@@ -5,7 +5,7 @@ description: Use the Plumb CLI to write, run or review .plumb physics analyses, 
 
 # Check a physics claim with Plumb
 
-Write a plain `.plumb` file. Start from the closest example below. Keep the researcher's observations, units, uncertainty model, parameter domain and threshold fixed. Identify any missing evidence.
+Write a plain `.plumb` file. Start from the closest example below. Keep its keywords and punctuation. Replace the example's data with the researcher's observations, units, uncertainty model, parameter domain and threshold. Identify any missing evidence.
 
 Run `plumb --version`. If unavailable, point to https://plumb-lang.sh/download. Use the installed guide for exact syntax. `plumb doc quickstart` includes a CSV example, `plumb doc --search "conditioned on"` finds relevant sections and `plumb doc std.core` shows module source. Start in the researcher's workspace or a fresh directory. An ordinary check needs no lockfile.
 
@@ -56,6 +56,8 @@ compare joint: fit_a, fit_b ~ scale
 
 The joint χ² is 1 + 1 = 2. If both fits used the same raw trace, give both the same source tag. With no cross-covariance the joint check then reports `unknown_dataset_dependence`. Report the missing information. Never invent distinct sources to clear a block.
 
+Before running, count the supplied results and check each against the file. Remove any copied example rows. Match each result to its actual raw source. Keep the `benchmark.` prefix on external tags. Check that exactly the right results share each tag. A wrong pair can produce the same refusal.
+
 ## Preserve the physics
 
 - Match the actual quantity, coordinate, object and row order. For tabular data use the labelled CSV and axes pattern in `plumb doc quickstart`. Keep every required row.
@@ -70,4 +72,4 @@ Discover constraints with `plumb list scopes`, `plumb list modules --filter TERM
 
 ## Report what the evidence supports
 
-Return the source, reproduction command, receipt path or exact refusal, and a short physical interpretation. Quote the actual verdict and full score, including any denominator or interval. Check any `expect` clauses against the result. Two individual findings cannot establish a joint score. Identify dependencies and untested observations. A point conflict excludes that point. A verified witness establishes feasibility. A missing premise blocks a check, an exhausted search is unresolved, and a bounded shift can make the answer systematics-limited. Report study admission separately. An accommodation can absorb an existing discrepancy without independent predictive success.
+Return the source, reproduction command, receipt path or exact refusal, and a short physical interpretation. Quote the actual verdict and full score, including any denominator or interval. A syntax error gives no scientific score. Check any `expect` clauses against the result. Two individual findings cannot establish a joint score. Identify dependencies and untested observations. A point conflict excludes that point. A verified witness establishes feasibility. A missing premise blocks a check, an exhausted search is unresolved, and a bounded shift can make the answer systematics-limited. Report study admission separately. An accommodation can absorb an existing discrepancy without independent predictive success.
