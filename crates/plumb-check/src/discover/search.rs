@@ -19,6 +19,8 @@ pub struct Report {
     pub workspace_modules: Names,
     pub observation_count: usize,
     pub rule_count: usize,
+    pub quantities: BTreeMap<String, Quantity>,
+    pub premises: BTreeMap<String, Premise>,
     pub evaluated: bool,
     pub warnings: Names,
     pub theories: Vec<Search>,
@@ -96,18 +98,15 @@ impl Sources {
 
 pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
     let mut index = Index::read(sources, query.scope)?;
-    if let Some(scope) = query.scope {
-        index.responses.retain(|r| r.scope == scope);
-    }
     let role = query
         .role
-        .map(|s| select("role", s, index.roles.iter()))
+        .map(|s| select("role", s, index.roles.keys()))
         .transpose()?;
     let obs = query
         .observation
         .map(|s| select("observation", s, index.observations.keys()))
         .transpose()?;
-    let scope = query
+    let mut scope = query
         .scope
         .map(|s| {
             index
@@ -116,6 +115,19 @@ pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
                 .ok_or_else(|| format!("unknown scope `{s}` in the searched catalogue"))
         })
         .transpose()?;
+    if let Some(group) = &mut scope {
+        index.responses.retain(|r| group.members.contains(&r.scope));
+        for member in &group.members {
+            if Some(member.as_str()) == query.scope {
+                continue;
+            }
+            let linked = index.scopes.get(member).ok_or_else(|| {
+                format!("linked scope `{member}` is unavailable in the searched catalogue")
+            })?;
+            group.checks.extend(linked.checks.clone());
+            group.open.extend(linked.open.clone());
+        }
+    }
     let filter = scope
         .as_ref()
         .map(|s| s.checks.values().flatten().cloned().collect::<Names>());
@@ -153,6 +165,7 @@ pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
             filter.as_ref(),
         ));
     }
+    index.retain_definitions(&theories);
     Ok(Report {
         entry: sources.files.get(&sources.entry).map(|f| f.name.clone()),
         std_lock_sha256: sources.std_lock_sha256.clone(),
@@ -166,6 +179,8 @@ pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
             .collect(),
         observation_count: index.observations.len(),
         rule_count: index.rules.values().map(Vec::len).sum(),
+        quantities: index.roles,
+        premises: index.premises,
         evaluated: false,
         warnings: index.warnings,
         theories,
@@ -174,6 +189,42 @@ pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
 }
 
 impl Index {
+    fn retain_definitions(&mut self, searches: &[Search]) {
+        let mut roles = Names::new();
+        let mut premises = Names::new();
+        for search in searches {
+            roles.extend(search.seeds.iter().cloned());
+            roles.extend(search.predictions.iter().cloned());
+            for r in &search.open_responses {
+                roles.extend(r.inputs.iter().cloned());
+                roles.insert(r.output.clone());
+                premises.extend(r.requires.iter().cloned());
+            }
+            for c in &search.candidates {
+                let o = &c.observation;
+                roles.extend(o.roles.iter().cloned());
+                premises.extend(o.requires.iter().chain(&o.assumes).cloned());
+                for r in &c.rules {
+                    roles.extend(r.inputs.iter().cloned());
+                    roles.insert(r.output.clone());
+                    premises.extend(r.requires.iter().chain(&r.grants).cloned());
+                }
+            }
+        }
+        let mut pending = roles.clone();
+        while let Some(name) = pending.pop_first() {
+            if let Some(role) = self.roles.get(&name) {
+                for coordinate in &role.coordinates {
+                    if roles.insert(coordinate.clone()) {
+                        pending.insert(coordinate.clone());
+                    }
+                }
+            }
+        }
+        self.roles.retain(|name, _| roles.contains(name));
+        self.premises.retain(|name, _| premises.contains(name));
+    }
+
     fn search(
         &self,
         theory: Option<&String>,

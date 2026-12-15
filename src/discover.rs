@@ -106,6 +106,7 @@ fn render(report: &Report) {
             }
             for r in &c.rules {
                 println!("    via {} → {}", r.id, r.output);
+                println!("      = {}", r.expression);
                 for p in &r.requires {
                     println!("    Rule requires  {p}");
                 }
@@ -114,7 +115,11 @@ fn render(report: &Report) {
                 }
             }
             for role in &c.missing_predictions {
-                println!("    Missing prediction  {role}");
+                if let Some(q) = report.quantities.get(role) {
+                    println!("    Missing prediction  {role}  ({})", q.unit);
+                } else {
+                    println!("    Missing prediction  {role}");
+                }
             }
             for role in &c.alternatives {
                 println!("    Alternative routes  {role}");

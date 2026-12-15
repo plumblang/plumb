@@ -839,7 +839,8 @@ incomplete. Justify any extra assumption before adding it.
 
 - Use `--theory NAME` to select one entry theory. With several theories,
   `--observation NAME` works backwards from one measurement and `--scope NAME`
-  includes disconnected measurements in that scope. Omit the file to search
+  includes disconnected measurements and all scopes sharing its witness.
+  Read `scope.members` to see which scopes were followed. Omit the file to search
   just the standard library by role, observation or scope. Qualify ambiguous
   names with `module::name`.
 - A file adds its imports and the workspace's pinned vendor modules. Use
@@ -848,10 +849,14 @@ incomplete. Justify any extra assumption before adding it.
   inline values. Keep sealed observations outside the searched sources.
 - In JSON, check `warnings`, `workspace_modules`, `catalogue_sha256` and
   `std_lock_sha256` for the search boundary. Each theory lists its seeds,
-  unconnected roles and candidates. Inspect `rules`, `missing_predictions`,
+  unconnected roles and candidates. Look up units, coordinates and source
+  locations in `quantities`, and assumption statements in `premises`.
+  Each rule includes the source expression for the matching output.
+  Inspect `rules`, `missing_predictions`,
   `alternatives`, `requires` and `next`. Follow `open_responses` to the
   missing physical links. These links can point to possible observations
-  even when no formula reaches them. `--scope` limits questions to that scope. With alternative routes, missing
+  even when no formula reaches them. `--scope` limits questions to the
+  selected scope and its linked scopes. With alternative routes, missing
   roles are possible inputs across those routes. `overlap` flags common
   declared origins or value references within the results. An empty overlap
   list cannot establish independence. Use the checker to verify a joint fit.

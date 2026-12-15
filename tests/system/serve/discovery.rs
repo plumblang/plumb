@@ -57,6 +57,22 @@ fn discovery_without_observations_reports_unimported_role_lineage_and_next_steps
             format!("{HOST}::local_ladder.trgb_host_minus_n4258_correction")
         ])
     );
+    let contrast = &report["quantities"][format!("{HOST}::local_ladder.ceph_minus_trgb")];
+    assert_eq!(contrast["unit"], "mag");
+    assert_eq!(
+        contrast["coordinates"],
+        json!([format!("{HOST}::local_ladder.paired_host_index")])
+    );
+    assert!(
+        report["premises"][format!("{HOST}::calibration.n4258_only")]["statement"]
+            .as_str()
+            .unwrap()
+            .contains("NGC 4258")
+    );
+    assert_eq!(
+        row["rules"][0]["expression"],
+        "-(ceph_host_true_minus_gr - ceph_n4258_true_minus_gr) + trgb_host_minus_n4258_correction"
+    );
     assert_eq!(row["next"], "supply_predictions");
     let local = cli(
         root,
@@ -402,4 +418,82 @@ theory movable {
         "agreement"
     );
     server.finish();
+}
+
+#[test]
+fn discovery_traces_shared_scopes_and_keeps_other_observations_out() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("lab.plumb"),
+        r#"role stimulus: mag
+role effect: mag
+role other: mag
+measurement a: stimulus = 0 +- 1 mag
+measurement b: effect = 0 +- 1 mag
+measurement c: other = 0 +- 1 mag
+scope chain {
+  share witness with follow
+  check first: a accept chi2 <= 1
+}
+scope follow {
+  share witness with last
+  check second: b accept chi2 <= 1
+}
+scope last {
+  open needed: (stimulus) -> effect "How does the reading change?"
+}
+scope outside {
+  open separate: (stimulus) -> other "Does it depend on the stimulus?"
+  check third: c accept chi2 <= 1
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("trial.plumb"),
+        "import lab (stimulus)\ntheory model { predict stimulus = 0 mag }",
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let query = |extra: &[&str]| {
+        cli(
+            root,
+            &root.join("cache"),
+            &[&["discover", "trial.plumb", "--scope", "chain"][..], extra].concat(),
+        )
+    };
+    let report = query(&[]);
+    assert_eq!(
+        report["scope"]["members"],
+        json!(["chain", "follow", "last"]),
+        "{report}"
+    );
+    assert_eq!(
+        report["scope"]["checks"]["follow::second"],
+        json!(["lab::b"])
+    );
+    assert_eq!(
+        report["scope"]["open"],
+        json!({"last::needed":"How does the reading change?"})
+    );
+    assert_eq!(
+        report["theories"][0]["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        report["theories"][0]["open_responses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        query(&["--observation", "b"])["theories"][0]["candidates"][0]["next"],
+        "review_open_response"
+    );
+    assert_eq!(query(&["--observation", "c"])["exit_code"], 2);
 }

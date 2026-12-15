@@ -30,12 +30,28 @@ pub struct Location {
     pub line: u32,
 }
 
+#[derive(Serialize)]
+pub struct Quantity {
+    pub location: Location,
+    pub unit: String,
+    pub coordinates: Vec<String>,
+    pub description: String,
+}
+
+#[derive(Serialize)]
+pub struct Premise {
+    pub location: Location,
+    pub kind: &'static str,
+    pub statement: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Rule {
     pub id: String,
     pub location: Location,
     pub inputs: Names,
     pub output: String,
+    pub expression: String,
     pub requires: Names,
     pub grants: Names,
     pub validity: Vec<String>,
@@ -54,6 +70,7 @@ pub struct Response {
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct Scope {
+    pub members: Names,
     pub checks: BTreeMap<String, Names>,
     pub open: BTreeMap<String, String>,
 }
@@ -75,7 +92,8 @@ pub struct Observation {
 
 #[derive(Default)]
 struct Index {
-    roles: Names,
+    roles: BTreeMap<String, Quantity>,
+    premises: BTreeMap<String, Premise>,
     observations: BTreeMap<String, Observation>,
     scopes: BTreeMap<String, Scope>,
     rules: BTreeMap<String, Vec<Rule>>,
@@ -233,6 +251,7 @@ impl Index {
                             | ItemKind::Observable { .. }
                             | ItemKind::Scope { .. }
                             | ItemKind::Role { .. }
+                            | ItemKind::Assumption { .. }
                     )
                 })
             {
@@ -266,15 +285,39 @@ impl Index {
             };
             let local = |span: Span| span.file == source.id;
             for role in program.roles.values().filter(|r| local(r.span)) {
-                index.roles.insert(ctx.id(&role.name));
+                index.roles.insert(
+                    ctx.id(&role.name),
+                    Quantity {
+                        location: ctx.location(role.name_span),
+                        unit: plumb_syntax::parser::type_text(&role.ty),
+                        coordinates: role
+                            .coordinates
+                            .iter()
+                            .map(|c| ctx.id(&c.role.dotted()))
+                            .collect(),
+                        description: role.doc.clone(),
+                    },
+                );
+            }
+            for assumption in program.assumptions.values().filter(|a| local(a.span)) {
+                index.premises.insert(
+                    ctx.id(&assumption.name),
+                    Premise {
+                        location: ctx.location(assumption.name_span),
+                        kind: assumption.kind.as_str(),
+                        statement: assumption.statement.clone(),
+                    },
+                );
             }
             for rule in program.reductions.values().filter(|r| local(r.span)) {
-                for output in ctx.ids(&rule.targets) {
+                for arm in &rule.arms {
+                    let output = ctx.id(&arm.label.dotted());
                     index.rules.entry(output.clone()).or_default().push(Rule {
                         id: ctx.id(&rule.name),
                         location: ctx.location(rule.span),
                         inputs: ctx.ids(&rule.inputs),
                         output,
+                        expression: source.slice(arm.body.span).into(),
                         requires: ctx.ids(&rule.requires),
                         grants: ctx.ids(&rule.grants),
                         validity: rule
@@ -299,7 +342,14 @@ impl Index {
                 index.observations.insert(row.id.clone(), row);
             }
             for scope in program.scopes.values().filter(|s| local(s.span)) {
-                let mut group = Scope::default();
+                let mut group = Scope {
+                    members: program
+                        .scope_closure(&scope.name)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    ..Scope::default()
+                };
                 for e in &scope.entries {
                     match &e.node {
                         ScopeEntry::AuditBlock { name, observed, .. } => {
@@ -328,7 +378,9 @@ impl Index {
                                     location: ctx.location(e.span),
                                 });
                             }
-                            group.open.insert(name.dotted(), phenomenon.value.clone());
+                            group
+                                .open
+                                .insert(scope.block_id(&name.dotted()), phenomenon.value.clone());
                         }
                         _ => {}
                     }
