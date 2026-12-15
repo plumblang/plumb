@@ -2003,8 +2003,21 @@ fn scope_entry_text(entry: &ScopeEntry) -> String {
             text
         }
         ScopeEntry::Policy(policy) => policy.text(),
-        ScopeEntry::Open { name, phenomenon } => {
-            format!("open {} {}", name.dotted(), quoted(&phenomenon.value))
+        ScopeEntry::Open {
+            name,
+            response,
+            phenomenon,
+        } => {
+            let mut text = format!("open {}", name.dotted());
+            if let Some(r) = response {
+                text.push_str(&format!(
+                    ": ({}) -> {}",
+                    paths_text(&r.inputs),
+                    r.output.dotted()
+                ));
+                append_paths(&mut text, "requires", &r.requires);
+            }
+            format!("{text} {}", quoted(&phenomenon.value))
         }
         ScopeEntry::Note { name, text } => match name {
             Some(name) => format!("note {} {}", name.dotted(), quoted(&text.value)),

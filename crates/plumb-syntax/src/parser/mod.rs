@@ -9,7 +9,7 @@ pub use format::{
     replacement_budget_text, select_spelling, type_text,
 };
 pub use sexpr::{dump, dump_binding, dump_expr, dump_stage};
-pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode, dump_provenance_file};
+pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode, dump_open, dump_provenance_file};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::ast::*;
@@ -2171,10 +2171,28 @@ impl<'a> Parser<'a> {
                     target: path,
                     after: self.after()?,
                 },
-                _ => ScopeEntry::Open {
-                    name: path,
-                    phenomenon: self.string()?,
-                },
+                _ => {
+                    let response = if self.eat(TokenKind::Colon).is_some() {
+                        let start = self.expect(TokenKind::LParen, "`(`")?;
+                        let inputs = self.list(Self::path)?;
+                        self.close(TokenKind::RParen, "`)`", start)?;
+                        self.expect(TokenKind::Arrow, "`->`")?;
+                        let output = self.path()?;
+                        let requires = self.optional_paths(Kw::Requires)?;
+                        Some(Box::new(OpenResponse {
+                            inputs,
+                            output,
+                            requires,
+                        }))
+                    } else {
+                        None
+                    };
+                    ScopeEntry::Open {
+                        name: path,
+                        response,
+                        phenomenon: self.string()?,
+                    }
+                }
             };
             entries.push(Spanned {
                 node,

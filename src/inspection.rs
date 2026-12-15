@@ -174,6 +174,9 @@ fn print_requirements(report: &Requirements) {
         if let Some(text) = &obligation.phenomenon {
             println!("    open  {text}");
         }
+        if let Some(response) = &obligation.open_response {
+            println!("    {}", response.text());
+        }
         if !obligation.prerequisites.is_empty() {
             println!("    prerequisites  {}", obligation.prerequisites.join(", "));
         }

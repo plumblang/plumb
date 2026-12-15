@@ -5,6 +5,7 @@ pub mod audit;
 mod audit_summary;
 pub mod discover;
 mod goals;
+pub use goals::response_path;
 pub mod inspect;
 pub mod lineage;
 pub mod module_cache;

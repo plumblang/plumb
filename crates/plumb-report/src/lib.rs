@@ -562,6 +562,7 @@ fn goal_heading(kind: GoalKind) -> &'static str {
         GoalKind::MissingPrediction => "Missing Predictions",
         GoalKind::BrokenPremise => "Broken Premises",
         GoalKind::MissingData => "Missing Data",
+        GoalKind::MissingResponse => "Missing Responses",
         GoalKind::UnprovedAssumption => "Unproved Assumptions",
     }
 }

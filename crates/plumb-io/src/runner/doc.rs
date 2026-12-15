@@ -384,7 +384,9 @@ pub fn show_std_scope(entry: &StdScopeEntry) -> Result<StdScopeDoc, super::Runne
                     .map(|compare| compare.observed.as_slice());
                 (written_name(&name), observed, &[][..], after)
             }
-            ScopeEntry::Open { name, phenomenon } => {
+            ScopeEntry::Open {
+                name, phenomenon, ..
+            } => {
                 result.open.push(ScopeOpen {
                     name: name.dotted(),
                     phenomenon: phenomenon.value.clone(),

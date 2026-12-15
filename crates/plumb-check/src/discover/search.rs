@@ -31,6 +31,7 @@ pub struct Search {
     pub predictions: Names,
     pub seeds: Names,
     pub unconnected: Names,
+    pub open_responses: Vec<Response>,
     pub candidates: Vec<Candidate>,
 }
 
@@ -41,6 +42,7 @@ pub struct Candidate {
     pub reached_from: Names,
     pub overlap: Names,
     pub rules: Vec<Rule>,
+    pub open_responses: Names,
     pub missing_predictions: Names,
     pub alternatives: Names,
     pub unresolved: Names,
@@ -93,7 +95,10 @@ impl Sources {
 }
 
 pub fn discover(sources: &Sources, query: Query<'_>) -> Result<Report, String> {
-    let mut index = Index::read(sources)?;
+    let mut index = Index::read(sources, query.scope)?;
+    if let Some(scope) = query.scope {
+        index.responses.retain(|r| r.scope == scope);
+    }
     let role = query
         .role
         .map(|s| select("role", s, index.roles.iter()))
@@ -189,19 +194,7 @@ impl Index {
             let mut changed = false;
             for (output, rules) in &self.rules {
                 for r in rules {
-                    let origins: Names = r
-                        .inputs
-                        .iter()
-                        .filter_map(|s| reached.get(s))
-                        .flatten()
-                        .cloned()
-                        .collect();
-                    if !origins.is_empty() {
-                        let seen = reached.entry(output.clone()).or_default();
-                        let before = seen.len();
-                        seen.extend(origins);
-                        changed |= before != seen.len();
-                    }
+                    changed |= propagate(&mut reached, &r.inputs, output);
                     if let Some(n) = rule_depth(r, &depth)
                         && depth.get(output).is_none_or(|old| *old > n)
                     {
@@ -210,8 +203,19 @@ impl Index {
                     }
                 }
             }
+            for r in &self.responses {
+                changed |= propagate(&mut reached, &r.inputs, &r.output);
+            }
             if !changed {
                 break;
+            }
+        }
+        let mut open_responses = BTreeMap::new();
+        for r in &self.responses {
+            if obs.is_none()
+                && (filter.is_some() || r.inputs.iter().any(|k| reached.contains_key(k)))
+            {
+                open_responses.insert(r.id(), r.clone());
             }
         }
         let mut unconnected = seeds.clone();
@@ -236,6 +240,7 @@ impl Index {
                 reached_from,
                 overlap: Names::new(),
                 rules: vec![],
+                open_responses: Names::new(),
                 missing_predictions: Names::new(),
                 alternatives: Names::new(),
                 unresolved: Names::new(),
@@ -244,7 +249,17 @@ impl Index {
             let mut pending = row.roles.clone();
             let mut visited = Names::new();
             while let Some(role) = pending.pop_first() {
-                if !visited.insert(role.clone()) || predictions.contains(&role) {
+                if !visited.insert(role.clone()) {
+                    continue;
+                }
+                for r in self.responses.iter().filter(|r| r.output == role) {
+                    candidate.open_responses.insert(r.id());
+                    open_responses.insert(r.id(), r.clone());
+                    if !depth.contains_key(&role) {
+                        pending.extend(r.inputs.iter().cloned());
+                    }
+                }
+                if predictions.contains(&role) {
                     continue;
                 }
                 let Some(choices) = self.rules.get(&role) else {
@@ -281,7 +296,9 @@ impl Index {
             {
                 candidate.unresolved.insert(row.id.clone());
             }
-            candidate.next = if !candidate.unresolved.is_empty() {
+            candidate.next = if !candidate.open_responses.is_empty() {
+                "review_open_response"
+            } else if !candidate.unresolved.is_empty() {
                 "inspect_unresolved_path"
             } else if !candidate.alternatives.is_empty() {
                 "review_alternative_routes"
@@ -314,6 +331,7 @@ impl Index {
         }
         Search {
             theory: theory.cloned(),
+            open_responses: open_responses.into_values().collect(),
             predictions: predictions.clone(),
             seeds,
             unconnected,
@@ -328,4 +346,26 @@ fn rule_depth(rule: &Rule, depth: &BTreeMap<String, usize>) -> Option<usize> {
         .iter()
         .try_fold(0, |d, k| Some(d.max(*depth.get(k)?)))?;
     (hops <= MAX_REDUCTION_HOPS).then_some(hops)
+}
+
+impl Response {
+    fn id(&self) -> String {
+        format!("{}::{}", self.scope, self.name)
+    }
+}
+
+fn propagate(reached: &mut BTreeMap<String, Names>, inputs: &Names, output: &str) -> bool {
+    let origins: Names = inputs
+        .iter()
+        .filter_map(|s| reached.get(s))
+        .flatten()
+        .cloned()
+        .collect();
+    if origins.is_empty() {
+        return false;
+    }
+    let seen = reached.entry(output.to_owned()).or_default();
+    let before = seen.len();
+    seen.extend(origins);
+    before != seen.len()
 }

@@ -712,6 +712,13 @@ pub struct ReplacementBudget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenResponse {
+    pub inputs: Vec<Path>,
+    pub output: Path,
+    pub requires: Vec<Path>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopeEntry {
     Policy(ScopePolicy),
     AuditBlock {
@@ -727,6 +734,8 @@ pub enum ScopeEntry {
     },
     Open {
         name: Path,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        response: Option<Box<OpenResponse>>,
         phenomenon: StrLit,
     },
     Note {

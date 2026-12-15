@@ -1664,7 +1664,10 @@ impl Declarations {
         load: Load,
     ) {
         for entry in entries {
-            if let ScopeEntry::Open { name, phenomenon } = &entry.node {
+            if let ScopeEntry::Open {
+                name, phenomenon, ..
+            } = &entry.node
+            {
                 let dotted = name.dotted();
                 let key = if load == Load::Candidate
                     || (!matches!(load, Load::Entry | Load::Selected { .. })
@@ -2305,7 +2308,23 @@ impl<'a> Resolver<'a> {
                         }
                         continue;
                     }
-                    ScopeEntry::Open { .. } | ScopeEntry::Note { .. } => continue,
+                    ScopeEntry::Open { response, .. } => {
+                        if let Some(r) = response {
+                            let inputs = self.role_list(&r.inputs, &mut ArmRoles::default());
+                            if let Some(output) = self.role(&r.output)
+                                && inputs.iter().flatten().any(|s| s == &output)
+                            {
+                                self.diagnostics.push(error(
+                                    Code::RoleMismatch,
+                                    r.output.span,
+                                    "an open response must connect distinct roles".into(),
+                                ));
+                            }
+                            self.require_all(&r.requires, Reference::Assumption);
+                        }
+                        continue;
+                    }
+                    ScopeEntry::Note { .. } => continue,
                 };
                 for dep in after {
                     let name = dep.dotted();
@@ -4681,6 +4700,13 @@ pub(crate) fn visit_program(program: &mut ResolvedProgram, f: &mut dyn Visit) {
                 ScopeEntry::Policy(
                     ScopePolicy::Allow(paths) | ScopePolicy::ShareWitness(paths),
                 ) => visit.paths(paths),
+                ScopeEntry::Open {
+                    response: Some(r), ..
+                } => {
+                    visit.paths(&mut r.inputs);
+                    visit.path(&mut r.output);
+                    visit.paths(&mut r.requires);
+                }
                 ScopeEntry::Policy(_) | ScopeEntry::Open { .. } | ScopeEntry::Note { .. } => {}
             }
         }

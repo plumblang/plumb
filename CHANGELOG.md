@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+- Trace a missing physical response through `open name: (inputs) -> output "question"` in a scope. Inspect `missing_response` goals with `plumb goals`.
 - Find candidate observations and missing predictions across installed libraries with `plumb discover`, including the `discover` request in `plumb serve`.
 - Export the bundled Plumb agent skill with `plumb doc --skill`. The skill
   includes a runnable comparison and guidance on shared errors, missing

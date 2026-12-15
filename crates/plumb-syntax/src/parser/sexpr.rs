@@ -475,9 +475,11 @@ pub(crate) fn dump_item(item: &ItemKind) -> String {
                         std::iter::once(target.dotted()).chain(dump_optional_paths("after", after)),
                     ),
                     ScopeEntry::Policy(policy) => sexpr("policy", [policy.text()]),
-                    ScopeEntry::Open { name, phenomenon } => {
-                        sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
-                    }
+                    ScopeEntry::Open {
+                        name,
+                        response,
+                        phenomenon,
+                    } => crate::parser::dump_open(name, response.as_deref(), phenomenon),
                     ScopeEntry::Note { name, text } => sexpr(
                         "note",
                         name.iter().map(Path::dotted).chain([quoted(&text.value)]),
@@ -868,6 +870,28 @@ pub(crate) fn dump_replacement_budget(budget: &ReplacementBudget) -> String {
             dump_paths("observed", &budget.observed),
             dump_expr(&budget.accept),
         ],
+    )
+}
+
+pub(crate) fn dump_open(
+    name: &Path,
+    response: Option<&OpenResponse>,
+    phenomenon: &StrLit,
+) -> String {
+    sexpr(
+        "open",
+        std::iter::once(name.dotted())
+            .chain(response.map(|r| {
+                sexpr(
+                    "response",
+                    [
+                        dump_paths("inputs", &r.inputs),
+                        r.output.dotted(),
+                        dump_paths("requires", &r.requires),
+                    ],
+                )
+            }))
+            .chain([quoted(&phenomenon.value)]),
     )
 }
 

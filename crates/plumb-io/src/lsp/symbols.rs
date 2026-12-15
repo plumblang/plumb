@@ -471,10 +471,10 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
             let mut s = path(name, "scope", Kind::Struct);
             s.children.extend(entries.iter().map(|entry| {
                 match &entry.node {
-                    ScopeEntry::Open { name, phenomenon } => {
-                        Symbol::path(name, "open", Kind::Field, entry.span)
-                            .documented(Some(phenomenon))
-                    }
+                    ScopeEntry::Open {
+                        name, phenomenon, ..
+                    } => Symbol::path(name, "open", Kind::Field, entry.span)
+                        .documented(Some(phenomenon)),
                     ScopeEntry::Obligation { target, .. } => {
                         Symbol::path(target, "obligation", Kind::Field, entry.span)
                     }

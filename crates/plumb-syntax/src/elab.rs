@@ -6848,9 +6848,11 @@ pub fn canonical_items(
                                 sexpr("allow", sorted)
                             }
                         },
-                        ScopeEntry::Open { name, phenomenon } => {
-                            sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
-                        }
+                        ScopeEntry::Open {
+                            name,
+                            response,
+                            phenomenon,
+                        } => crate::parser::dump_open(name, response.as_deref(), phenomenon),
                         ScopeEntry::Note { name, text } => sexpr(
                             "note",
                             name.iter().map(Path::dotted).chain([quoted(&text.value)]),

@@ -8,7 +8,7 @@ use plumb_domain::{
 use plumb_evaluate::graph::{Node, Target, lineage};
 use plumb_evaluate::ledger::axiom_report;
 use plumb_evaluate::roles::{ModelRef, missing_roles, model_ref};
-use plumb_syntax::ast::Stage;
+use plumb_syntax::ast::{OpenResponse, Path, ScopeEntry, Stage};
 use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedProgram};
 use plumb_syntax::parser::type_text;
 use plumb_syntax::resolve::entry_can_discharge;
@@ -198,12 +198,51 @@ struct Goals<'a> {
     scope: Option<&'a str>,
 }
 
+pub fn response_path(r: &OpenResponse) -> ResolutionPath {
+    ResolutionPath::DefineResponse {
+        inputs: r.inputs.iter().map(Path::dotted).collect(),
+        output: r.output.dotted(),
+        requires: r.requires.iter().map(Path::dotted).collect(),
+    }
+}
+
 impl Goals<'_> {
+    fn open_response(&self) -> Option<OpenGoal> {
+        let p = &self.program.resolved;
+        let open = p.open_obligations.get(self.id)?;
+        let entry = p
+            .scopes
+            .get(&open.scope)?
+            .entries
+            .iter()
+            .find(|e| e.span == open.span)?;
+        let ScopeEntry::Open {
+            response: Some(r), ..
+        } = &entry.node
+        else {
+            return None;
+        };
+        let output = r.output.dotted();
+        let mut goal = OpenGoal::new(
+            GoalKind::MissingResponse,
+            Some(self.id),
+            &output,
+            open.phenomenon.clone(),
+        );
+        goal.expected_unit = p.roles.get(&output).map(|role| type_text(&role.ty));
+        goal.role = Some(output);
+        goal.resolution_paths = vec![response_path(r)];
+        Some(goal)
+    }
+
     fn of(&self, finding: &Finding) -> Vec<OpenGoal> {
         match &finding.disposition {
             Disposition::Unassessed {
                 reason: UnassessedReason::OpenObligation,
             } => {
+                if let Some(goal) = self.open_response() {
+                    return vec![goal];
+                }
                 let phenomenon = finding
                     .measures
                     .get("phenomenon")

@@ -80,6 +80,21 @@ fn render(report: &Report) {
             t.theory.as_deref().unwrap_or("Role search"),
             t.candidates.len()
         );
+        for r in &t.open_responses {
+            println!(
+                "  Open response  {}::{}  ({}:{})",
+                r.scope, r.name, r.location.file, r.location.line
+            );
+            println!(
+                "    {} → {}",
+                r.inputs.iter().cloned().collect::<Vec<_>>().join(", "),
+                r.output
+            );
+            println!("    {}", r.question);
+            for assumption in &r.requires {
+                println!("    Requires  {assumption}");
+            }
+        }
         for c in &t.candidates {
             let o = &c.observation;
             println!("  {}  ({}:{})", o.id, o.location.file, o.location.line);

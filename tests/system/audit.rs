@@ -3713,3 +3713,26 @@ fn a_box_coordinate_in_a_domain_constraint_can_be_unused_by_the_observations() {
     assert_eq!(summary.tested_domain.profiled["z"].hi, "1");
     assert!(summary.tested_domain.unprobed.is_empty());
 }
+
+#[test]
+fn typed_questions_require_distinct_declared_roles_and_known_premises() {
+    for (link, reason) in [
+        ("(particle.delta) -> particle.delta", "distinct roles"),
+        (
+            "(particle.delta, particle.delta) -> cosmo.ruler",
+            "particle.delta",
+        ),
+        ("(particle.missing) -> cosmo.ruler", "particle.missing"),
+        ("(particle.delta) -> cosmo.missing", "cosmo.missing"),
+        (
+            "(particle.delta) -> cosmo.ruler requires regime.unreviewed",
+            "regime.unreviewed",
+        ),
+    ] {
+        refuses_mem(
+            &LIBRARY.replace("open unknown", &format!("open unknown: {link}")),
+            CANDIDATE,
+            reason,
+        );
+    }
+}

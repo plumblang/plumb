@@ -41,6 +41,17 @@ pub struct Rule {
     pub validity: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct Response {
+    pub scope: String,
+    pub name: String,
+    pub inputs: Names,
+    pub output: String,
+    pub requires: Names,
+    pub question: String,
+    pub location: Location,
+}
+
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct Scope {
     pub checks: BTreeMap<String, Names>,
@@ -69,6 +80,7 @@ struct Index {
     scopes: BTreeMap<String, Scope>,
     rules: BTreeMap<String, Vec<Rule>>,
     predictions: BTreeMap<String, Names>,
+    responses: Vec<Response>,
     warnings: Names,
 }
 
@@ -208,7 +220,7 @@ impl Context<'_> {
 }
 
 impl Index {
-    fn read(sources: &Sources) -> Result<Self, String> {
+    fn read(sources: &Sources, scope: Option<&str>) -> Result<Self, String> {
         let mut index = Self::default();
         let mut loaded = Names::new();
         for (module, ast) in &sources.modules {
@@ -227,12 +239,18 @@ impl Index {
                 continue;
             }
             let source = &sources.files[module];
-            let (program, diags) = crate::resolve_for_authoring(
-                std::slice::from_ref(ast),
-                &sources.modules,
-                &BTreeSet::from([module.clone()]),
-                None,
-            );
+            let resolve = |scope| {
+                crate::resolve_for_authoring(
+                    std::slice::from_ref(ast),
+                    &sources.modules,
+                    &BTreeSet::from([module.clone()]),
+                    scope,
+                )
+            };
+            let (mut program, mut diags) = resolve(None);
+            if entry && scope.is_some() && diags.iter().any(|d| d.severity == Severity::Error) {
+                (program, diags) = resolve(scope);
+            }
             if let Some(d) = diags.iter().find(|d| d.severity == Severity::Error) {
                 let error = format!("{module}: {} {}", d.code.as_str(), d.message);
                 if entry {
@@ -294,7 +312,22 @@ impl Index {
                                 group.checks.insert(target.dotted(), ctx.ids(&c.observed));
                             }
                         }
-                        ScopeEntry::Open { name, phenomenon } => {
+                        ScopeEntry::Open {
+                            name,
+                            response,
+                            phenomenon,
+                        } => {
+                            if let Some(r) = response {
+                                index.responses.push(Response {
+                                    scope: scope.name.clone(),
+                                    name: name.dotted(),
+                                    inputs: ctx.ids(&r.inputs),
+                                    output: ctx.id(&r.output.dotted()),
+                                    requires: ctx.ids(&r.requires),
+                                    question: phenomenon.value.clone(),
+                                    location: ctx.location(e.span),
+                                });
+                            }
                             group.open.insert(name.dotted(), phenomenon.value.clone());
                         }
                         _ => {}

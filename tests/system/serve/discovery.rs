@@ -193,3 +193,95 @@ measurement distractor: unrelated = 0 +- 1 mag {}
     fs::write(root.join("separate.plumb"), "role demo.c: mag").unwrap();
     assert_eq!(query(&["--include-workspace"])["exit_code"], 2);
 }
+
+#[test]
+fn a_question_is_a_search_path_but_never_a_prediction_or_a_grant() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("lab.plumb");
+    let lab = r#"role stars.brightening: mag
+role ladder.distance_shift: mag
+role ladder.calibration: mag
+assumption regime.fixed_sample: regime "The same stars enter both fits."
+rule calibration_response: (ladder.distance_shift) -> ladder.calibration = -distance_shift
+measurement sample: ladder.calibration = 0 +- 0.1 mag
+scope demo {
+  open reduction: (stars.brightening) -> ladder.distance_shift requires regime.fixed_sample "What is the response?"
+  check sample_check: sample accept chi2 <= 9
+}
+"#;
+    let trial =
+        "import lab (stars.brightening)\ntheory proposed { predict stars.brightening = 0.01 mag }";
+    fs::write(&source, lab).unwrap();
+    fs::write(root.join("trial.plumb"), trial).unwrap();
+    lock_dir(root).unwrap();
+    let run = |cmd: &str| {
+        cli(
+            root,
+            &root.join("cache"),
+            &[cmd, "trial.plumb", "--scope", "demo"],
+        )
+    };
+    let trace = run("discover");
+    let theory = &trace["theories"][0];
+    let row = &theory["candidates"][0];
+    assert_eq!(row["id"], "lab::sample");
+    assert_eq!(row["open_responses"], json!(["demo::reduction"]));
+    assert_eq!(row["reached_from"], json!(["lab::stars.brightening"]));
+    assert_eq!(row["next"], "review_open_response");
+    assert_eq!(
+        theory["open_responses"][0]["requires"],
+        json!(["lab::regime.fixed_sample"])
+    );
+    let reverse = cli(
+        root,
+        &root.join("cache"),
+        &["discover", "lab.plumb", "--observation", "lab::sample"],
+    );
+    assert_eq!(
+        reverse["theories"][0]["open_responses"],
+        theory["open_responses"]
+    );
+    let goals = run("goals");
+    assert_eq!(goals["status"], "incomplete");
+    assert_eq!(goals["open_goals"][0]["kind"], "missing_prediction");
+    let gap = &goals["open_goals"][1];
+    assert_eq!(gap["kind"], "missing_response");
+    assert_eq!(gap["expected_unit"], "mag");
+    assert_eq!(
+        gap["resolution_paths"],
+        json!([{
+            "action":"define_response","inputs":["stars.brightening"],
+            "output":"ladder.distance_shift","requires":["regime.fixed_sample"]
+        }])
+    );
+    assert_eq!(
+        run("requirements")["obligations"]["reduction"]["open_response"],
+        gap["resolution_paths"][0]
+    );
+    let fmt = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .args(["fmt", "lab.plumb"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(fmt.status.success(), "{fmt:?}");
+    lock_dir(root).unwrap();
+    assert_eq!(goals, run("goals"));
+    let rule = "rule fitted_response: (stars.brightening) -> ladder.distance_shift = brightening\n";
+    let supplied = format!("{rule}{lab}");
+    fs::write(&source, &supplied).unwrap();
+    lock_dir(root).unwrap();
+    let still_open = run("goals");
+    assert_eq!(still_open["status"], "incomplete");
+    assert_eq!(still_open["open_goals"], json!([gap]));
+    let reviewed = supplied
+        .lines()
+        .filter(|line| !line.contains("open reduction"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&source, reviewed).unwrap();
+    lock_dir(root).unwrap();
+    assert_eq!(run("audit")["audit_summary"]["empirical"], "agreement");
+    fs::write(root.join("trial.plumb"), trial.replace("0.01 mag", "1 mag")).unwrap();
+    assert_eq!(run("audit")["audit_summary"]["empirical"], "conflict");
+}

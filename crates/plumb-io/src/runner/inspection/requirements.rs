@@ -54,6 +54,8 @@ pub struct Obligation {
     pub replacements: Vec<String>,
     pub prerequisites: Vec<String>,
     pub phenomenon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_response: Option<plumb_domain::goals::ResolutionPath>,
     pub premises: BTreeSet<String>,
     pub checker_id: Option<String>,
     pub bridge_id: Option<String>,
@@ -572,7 +574,12 @@ impl Scope {
                     obligation.replacements =
                         replacements.iter().map(replacement_budget_text).collect();
                 }
-                ScopeEntry::Open { phenomenon, .. } => {
+                ScopeEntry::Open {
+                    phenomenon,
+                    response,
+                    ..
+                } => {
+                    obligation.open_response = response.as_deref().map(plumb_check::response_path);
                     obligation.phenomenon = Some(phenomenon.value.clone());
                 }
                 _ => {}

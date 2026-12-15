@@ -8,14 +8,16 @@ pub enum GoalKind {
     MissingPrediction,
     BrokenPremise,
     MissingData,
+    MissingResponse,
     UnprovedAssumption,
 }
 
 impl GoalKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::MissingPrediction,
         Self::BrokenPremise,
         Self::MissingData,
+        Self::MissingResponse,
         Self::UnprovedAssumption,
     ];
 
@@ -24,6 +26,7 @@ impl GoalKind {
             Self::MissingPrediction => "missing_prediction",
             Self::BrokenPremise => "broken_premise",
             Self::MissingData => "missing_data",
+            Self::MissingResponse => "missing_response",
             Self::UnprovedAssumption => "unproved_assumption",
         }
     }
@@ -55,6 +58,11 @@ pub enum ResolutionPath {
         needs_statement: bool,
         suggested_checkers: Vec<String>,
     },
+    DefineResponse {
+        inputs: Vec<String>,
+        output: String,
+        requires: Vec<String>,
+    },
     SupplyEmpiricalInput {
         target: String,
         reason: String,
@@ -68,6 +76,7 @@ impl ResolutionPath {
             Self::PromoteObservation { .. } => "promote_observation",
             Self::GrantPremises { .. } => "grant_premises",
             Self::DischargeAssumption { .. } => "discharge_assumption",
+            Self::DefineResponse { .. } => "define_response",
             Self::SupplyEmpiricalInput { .. } => "supply_empirical_input",
         }
     }
@@ -127,6 +136,10 @@ impl ResolutionPath {
                     format!("discharge `{assumption_id}` with {checkers}")
                 }
             }
+            Self::DefineResponse { inputs, output, .. } => format!(
+                "establish the response of `{output}` to `{}` and replace the open question with a reviewed check",
+                inputs.join("`, `")
+            ),
             Self::SupplyEmpiricalInput { target, reason } => {
                 format!("supply the empirical input for `{target}` ({reason})")
             }

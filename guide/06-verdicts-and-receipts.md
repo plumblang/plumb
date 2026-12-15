@@ -441,6 +441,7 @@ reading the findings:
 | --- | --- | --- |
 | `missing_prediction` | The theory supplies no prediction for an observed role. The goal names the `role`, its `expected_unit`, the observation's `coordinate_axes` and the `theory`. | `add_prediction`: add `predict <role> = ...` to the theory. |
 | `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_premises` lists every one, including premises an extending theory withdrew. | `grant_premises`: grant the premises through a reviewed prediction or rule. `promote_observation`: test against the deeper observations named in `promotion_targets` instead (through their `supersedes` routes), together when a replacement budget runs them together. When the dropped premises are also required at the next tier, `promotion_targets` names the deepest tier the `supersedes` routes reach and the summary lists the promotion chain. When the scope refused that route, or two tiers compete for the next step, the summary says why and each competing observation gets its own path. |
+| `missing_response` | The referee named an unknown connection between physical roles with a [typed open question](03-language.md#scopes-and-audit-policies). | `define_response` lists the inputs, output and required premises for the missing calculation. |
 | `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a comparison whose data artifact is unpinned or absent, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
 | `unproved_assumption` | One goal per open premise that `plumb axioms` reports: an undischarged `mathematical`, `regime` or `numerical` premise. | `discharge_assumption` with the checkers that could prove it, for a declared `mathematical` or `numerical` premise that a claim in your module may discharge; `needs_statement` is `true` when the premise has no `states <proposition>` yet, which it needs first. It closes when a passing claim discharges it. Other goals have no next step: standard library premises are discharged only inside the standard library, an audit candidate cannot discharge referee premises, and a `regime` premise closes only when you restate it as a proved premise or derive it. |
 
@@ -848,7 +849,9 @@ incomplete. Justify any extra assumption before adding it.
 - In JSON, check `warnings`, `workspace_modules`, `catalogue_sha256` and
   `std_lock_sha256` for the search boundary. Each theory lists its seeds,
   unconnected roles and candidates. Inspect `rules`, `missing_predictions`,
-  `alternatives`, `requires` and `next`. With alternative routes, missing
+  `alternatives`, `requires` and `next`. Follow `open_responses` to the
+  missing physical links. These links can point to possible observations
+  even when no formula reaches them. `--scope` limits questions to that scope. With alternative routes, missing
   roles are possible inputs across those routes. `overlap` flags common
   declared origins or value references within the results. An empty overlap
   list cannot establish independence. Use the checker to verify a joint fit.
