@@ -26,6 +26,14 @@ pub fn dump(module: &Module) -> String {
             StudyEntry::Identity { key, datasets } => {
                 sexpr("identity", [key.dotted(), names(datasets)])
             }
+            StudyEntry::Forecast(plan) => sexpr(
+                "forecast",
+                [plan.role.dotted(), plan.scope.dotted()].into_iter().chain(
+                    plan.clauses
+                        .iter()
+                        .map(|c| quoted(&super::format::forecast_text(&c.node))),
+                ),
+            ),
             StudyEntry::Reviewed(key) => sexpr("reviewed", [key.dotted()]),
         });
         return sexpr(

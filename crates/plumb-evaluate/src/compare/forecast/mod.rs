@@ -5,10 +5,12 @@ use plumb_domain::{AuditStatus, AuditSummary, EmpiricalResult, ScopeCoverage};
 use plumb_syntax::ir::ResolvedRole;
 use serde::Serialize;
 
+pub mod design;
 mod parameters;
+pub mod power;
 use parameters::Parameters;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Prediction {
     pub theory: String,
     pub role: String,
@@ -17,26 +19,27 @@ pub struct Prediction {
     pub witness_obligation: Option<String>,
     pub route: BTreeMap<String, String>,
     pub premises: BTreeSet<String>,
+    pub inputs: BTreeSet<String>,
     pub nominal: IntervalBound,
     pub biases: BTreeMap<String, Bias>,
     pub outer: IntervalBound,
     pub points: Vec<Point>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Parameter {
     pub unit: String,
     pub outer: IntervalBound,
     pub narrowed_by: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Point {
     pub parameters: BTreeMap<String, String>,
     pub value: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Bias {
     pub coefficient: String,
     pub bound: String,
@@ -50,7 +53,7 @@ pub struct Bias {
     weight: Q,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Comparison {
     Separated {
@@ -253,6 +256,33 @@ pub fn predict(
     })?
     .for_obligation("");
     let mut premises = premises(program, theory, &plan)?;
+    let mut inputs = BTreeSet::new();
+    for target in crate::graph::forecast_inputs(program, &plan) {
+        let key = match target {
+            Target::Premise(_, path) => {
+                premises.insert(canonical(p, &path.dotted()));
+                continue;
+            }
+            Target::Node(
+                Node::Observable(ref n)
+                | Node::Fit(ref n)
+                | Node::Artifact(ref n)
+                | Node::Table(ref n),
+            ) => n,
+            Target::FitOutput(f, _) => &f.name.text,
+            Target::Artifact(n)
+            | Target::InlineTable(n, _)
+            | Target::InlineRows(n)
+            | Target::Release(n) => n,
+            _ => continue,
+        };
+        let (module, symbol) = symbol_id(p, key);
+        inputs.insert(if module == "<entry>" {
+            symbol
+        } else {
+            format!("{module}.{symbol}")
+        });
+    }
     let route = plan
         .producers()
         .map(|(role, producer)| (canonical(p, role), canonical(p, producer.owner.name())))
@@ -295,6 +325,7 @@ pub fn predict(
         parameters: parameters.report,
         witness_obligation: audit.tested_domain.witness_obligation.clone(),
         route,
+        inputs,
         premises,
         nominal: IntervalBound::exact(&nominal.lo, &nominal.hi),
         biases,

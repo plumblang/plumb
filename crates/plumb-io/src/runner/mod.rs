@@ -6,6 +6,7 @@ pub mod class;
 pub mod doc;
 mod experiments;
 pub use experiments::{ExperimentPlan, experiments};
+pub mod forecast;
 pub mod inspect;
 pub mod inspection;
 pub mod lean;

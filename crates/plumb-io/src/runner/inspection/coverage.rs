@@ -17,6 +17,8 @@ pub struct Coverage {
     pub scope: String,
     pub snapshot_sha256: String,
     pub std_lock_sha256: String,
+    pub sources: BTreeMap<String, String>,
+    pub artifacts: BTreeSet<String>,
     pub observations: BTreeMap<String, BTreeMap<String, Vec<Block>>>,
     pub theories: BTreeMap<String, Trial>,
 }
@@ -120,6 +122,17 @@ pub fn coverage(
         scope: scope.to_owned(),
         snapshot_sha256: loaded.inputs_sha256.clone(),
         std_lock_sha256: loaded.std_lock_sha256.clone(),
+        sources: loaded
+            .modules
+            .iter()
+            .filter(|(name, _)| !plumb_stdlib::is_std_module(name))
+            .map(|(name, s)| (name.clone(), crate::evidence::sha256_hex(s.text.as_bytes())))
+            .chain([(
+                "<entry>".into(),
+                crate::evidence::sha256_hex(loaded.entry_file.text.as_bytes()),
+            )])
+            .collect(),
+        artifacts: BTreeSet::new(),
         observations: BTreeMap::new(),
         theories: BTreeMap::new(),
     };
@@ -141,6 +154,12 @@ pub fn coverage(
             Some(
                 |program: &ElaboratedProgram, name: &str, report: &plumb_check::Report| {
                     requirements.record(program, Some(name), report);
+                    result.artifacts.extend(
+                        program
+                            .artifacts
+                            .values()
+                            .filter_map(|a| a.file_sha256().map(str::to_owned)),
+                    );
                     if let Some(f) = &mut result.forecast
                         && let Some(summary) = &report.audit_summary
                     {
@@ -159,6 +178,11 @@ pub fn coverage(
         )?;
         requirements.provenance = Provenance::from(&run.receipt);
         let body = run.receipt.body;
+        result.artifacts.extend(
+            body.artifact_provenance
+                .values()
+                .flat_map(|p| p.inputs.iter().map(|input| input.sha256.clone())),
+        );
         let audit_summary = body
             .audit_summary
             .ok_or_else(|| RunnerError::Validation(format!("no audit summary for `{theory}`")))?;

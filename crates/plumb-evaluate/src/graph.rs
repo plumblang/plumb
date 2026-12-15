@@ -1808,6 +1808,44 @@ pub(crate) fn decision_inputs<'p>(
         .collect()
 }
 
+pub(crate) fn forecast_inputs<'p>(
+    program: &'p ElaboratedProgram,
+    plan: &Plan<'p>,
+) -> Vec<Target<'p>> {
+    let p = &program.resolved;
+    let mut steps = Vec::new();
+    for (_, producer) in plan.producers() {
+        let theory = match producer.owner {
+            Owner::Bridge(_) => plan.theory,
+            Owner::Reduction(_) => None,
+        };
+        arm_steps(p, theory, producer.arm, &mut steps);
+    }
+    if let Some(t) = plan.theory {
+        for param in &t.params {
+            if let Some((lo, hi)) = &param.bounds {
+                for bound in [lo, hi] {
+                    expr_steps(p, bound, Lexical::default(), &[], false, &mut steps);
+                }
+            }
+        }
+        for c in &t.constraints {
+            expr_steps(
+                p,
+                &c.predicate,
+                Lexical {
+                    theory: Some(t),
+                    owner: None,
+                },
+                &[],
+                false,
+                &mut steps,
+            );
+        }
+    }
+    lineage_from(program, steps, false)
+}
+
 fn lineage_from<'p>(
     program: &'p ElaboratedProgram,
     mut todo: Vec<Step<'p>>,

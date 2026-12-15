@@ -191,3 +191,174 @@ fn prospective_separation_and_constructive_overlap_are_distinct_from_fit_and_fea
         2
     );
 }
+
+const SAMPLE: &str = r#"study blind {
+  datasets ["training", "future"]
+  reviewed lab.training
+  identity lab.training = ["training"]
+  forecast future against known {
+    null uniform
+    alternative varying
+    unit "mag"
+    sample "run22" uses ["future"]
+    selection "Fixed before reading the new measurements"
+    row "target" weight 1
+    row "control" weight -1
+    bias 0.003
+    effect "common" bound 1 along [1, 1]
+    gaussian independent sigma 0.001 repeats 1
+    size 0.005 power 0.90
+  }
+}
+"#;
+const MODELS: &str = r#"import lab
+theory uniform {
+  predict history = 0 mag
+  predict future = 0 mag
+}
+theory varying {
+  predict history = 0 mag
+  predict future = 0.02 mag
+}
+"#;
+fn setup(path: &std::path::Path) {
+    fs::write(path.join("lab.plumb"), LAB).unwrap();
+    fs::write(path.join("models.plumb"), MODELS).unwrap();
+    fs::write(path.join("study.plumb"), SAMPLE).unwrap();
+    lock_dir(path).unwrap();
+}
+
+#[test]
+fn a_design_checks_size_power_correlation_and_reuse_independently() {
+    use plumb::evaluate::num::{q_from_str, q_rat};
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    let study = root.join("study.plumb");
+    let forecast = cli(
+        root,
+        &cache,
+        &["forecast", "models.plumb", "--study", "study.plumb"],
+    );
+    let p = &forecast["power"];
+    assert_eq!(p["verdict"], "sufficient", "{forecast}");
+    assert_eq!(p["absolute_weight_sum"], "2");
+    assert_eq!(p["signed_weight_sum"], "0");
+    assert_eq!(p["per_model_allowance"], "3/500");
+    assert_eq!(p["comparison"]["gap_lower"], "1/125");
+    assert_eq!(
+        forecast["design"]["forecast"]["effects"]["common"]["loading"],
+        "0"
+    );
+    assert_eq!(forecast["sample"]["status"], "no_declared_overlap");
+    assert_eq!(p["test"]["sufficient_repeats"], "1");
+    assert!(q_from_str(p["test"]["power_lower"].as_str().unwrap()).unwrap() >= q_rat(9, 10));
+    assert_eq!(
+        forecast["coverage"]["sources"].as_object().unwrap().len(),
+        2
+    );
+    assert_eq!(forecast["coverage"]["artifacts"], json!([]));
+    let mut session = Session::start(root, &cache);
+    let mut i = 0;
+    let mut query = |text: &str| {
+        fs::write(&study, text).unwrap();
+        i += 1;
+        session.call(
+            i,
+            "forecast",
+            json!({"target":"models.plumb","study":"study.plumb"}),
+        )
+    };
+    assert_eq!(query(SAMPLE)["result"], forecast);
+    let weak = SAMPLE.replace("0.001 ", "0.003 ");
+    let shortfall = query(&weak);
+    assert_eq!(
+        shortfall["result"]["power"]["verdict"],
+        "precision_shortfall"
+    );
+    assert_eq!(
+        shortfall["result"]["power"]["test"]["minimum_repeats_for_envelopes"],
+        "5"
+    );
+    let more = query(&weak.replace("repeats 1", "repeats 5"));
+    assert_eq!(more["result"]["power"]["verdict"], "sufficient");
+    assert_eq!(
+        more["result"]["power"]["per_model_allowance"],
+        p["per_model_allowance"]
+    );
+    let unknown = query(&SAMPLE.replace("independent", "arbitrary"));
+    assert_eq!(
+        unknown["result"]["design"]["forecast"]["variance_factor"],
+        "4"
+    );
+    let paired = query(&SAMPLE.replace("independent", "correlation [[1, 1], [1, 1]]"));
+    assert_eq!(paired["result"]["power"]["standard_error_upper"], "0");
+    assert_eq!(paired["result"]["power"]["test"]["power_lower"], "1");
+    let unequal = query(&SAMPLE.replace("independent", "correlation [[1, -1/2], [-1/2, 1]]"));
+    assert_eq!(
+        unequal["result"]["design"]["forecast"]["variance_factor"],
+        "3"
+    );
+    let confounded = query(&SAMPLE.replace("[1, 1]", "[1, 0]"));
+    assert_eq!(
+        confounded["result"]["power"]["verdict"],
+        "indistinguishable_pair"
+    );
+    assert!(confounded["result"]["power"]["test"].is_null());
+    let reversed = query(
+        &SAMPLE
+            .replace("null uniform", "null varying")
+            .replace("alternative varying", "alternative uniform"),
+    );
+    assert_eq!(
+        reversed["result"]["power"]["test"]["reject_null_if"],
+        "less_than"
+    );
+    let seen = query(&SAMPLE.replace("uses [\"future\"]", "uses [\"training\"]"));
+    assert_eq!(seen["result"]["sample"]["status"], "reused");
+    assert_eq!(seen["result"]["power"], *p);
+    let incomplete = query(&SAMPLE.replace("  reviewed lab.training\n", ""));
+    assert_eq!(incomplete["result"]["sample"]["status"], "unknown");
+    let published=query(&SAMPLE.replace("  reviewed","  source previous pin \"old calibration\"\n  fit published from previous uses [\"future\"]\n  reviewed"));
+    assert_eq!(published["result"]["sample"]["status"], "reused");
+    session.finish();
+}
+
+#[test]
+fn malformed_designs_fail_before_producing_a_test() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    setup(root);
+    let study = root.join("study.plumb");
+    let mut session = Session::start(root, &root.join("cache"));
+    for (id, (from, to)) in [
+        ("0.003", "-1"),
+        ("0.003", "1/0"),
+        ("size 0.005", "size 0.5"),
+        ("power 0.90", "power 1"),
+        ("repeats 1", "repeats 1/2"),
+        ("independent", "correlation [[1, 2], [2, 1]]"),
+        ("independent", "correlation [[1, 0], [1, 1]]"),
+        ("independent", "correlation [[1]]"),
+        ("unit \"mag\"", "unit \"kg\""),
+        ("selection \"Fixed", "selection \"Other\" selection \"Fixed"),
+        ("\"target\" weight", "\"control\" weight"),
+        ("uses [\"future\"]", "uses [\"elsewhere\"]"),
+        ("along [1, 1]", "along [1]"),
+        ("alternative varying", "alternative uniform"),
+        ("bias 0.003", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&study, SAMPLE.replace(from, to)).unwrap();
+        let error = session.call(
+            id as u64 + 1,
+            "forecast",
+            json!({"target":"models.plumb","study":"study.plumb"}),
+        );
+        assert_eq!(error["exit_code"], 2, "{from} -> {to} {error}");
+    }
+    session.finish();
+}

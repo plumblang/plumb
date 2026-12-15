@@ -21,6 +21,7 @@ use std::process::ExitCode;
 
 mod coverage;
 mod discover;
+mod forecast;
 mod inspect;
 mod inspection;
 mod library;
@@ -291,6 +292,8 @@ enum Commands {
     Discover(discover::Args),
     /// Audit selected theories on the same inputs and trace observations back to their blocks.
     Coverage(coverage::Args),
+    /// Check the power and data lineage of a prospective study.
+    Forecast(forecast::Args),
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Path to the candidate .plumb module.
@@ -623,6 +626,13 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     .ok_or(CliError::Rendered(1, String::new()))
             }),
         Commands::Serve { worker } => serve::run(worker, cli.offline),
+        Commands::Forecast(args) => forecast::command(
+            args,
+            cli.json,
+            cli.offline,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
         Commands::Coverage(args) => coverage::command(
             args,
             cli.json,

@@ -43,6 +43,53 @@ pub enum StudyEntry {
         datasets: Vec<StrLit>,
     },
     Reviewed(Path),
+    Forecast(Box<ForecastPlan>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForecastPlan {
+    pub role: Path,
+    pub scope: Path,
+    pub clauses: Vec<Spanned<ForecastClause>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForecastClause {
+    Null(Ident),
+    Alternative(Ident),
+    Unit(StrLit),
+    Sample {
+        release: StrLit,
+        datasets: Vec<StrLit>,
+    },
+    Selection(StrLit),
+    Row {
+        label: StrLit,
+        weight: String,
+    },
+    Bias(String),
+    Effect {
+        label: StrLit,
+        bound: String,
+        responses: Vec<String>,
+    },
+    Gaussian {
+        correlation: Correlation,
+        sigma: String,
+        repeats: String,
+    },
+    Test {
+        size: String,
+        power: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Correlation {
+    Independent,
+    Arbitrary,
+    Matrix(Vec<Vec<String>>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

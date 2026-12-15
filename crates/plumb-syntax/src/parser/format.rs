@@ -437,8 +437,33 @@ impl Formatter<'_> {
             format!("study {} {{", study.name.text).into()
         });
         for entry in &study.entries {
+            if let StudyEntry::Forecast(plan) = &entry.node {
+                let open = self.block_open(entry.span);
+                self.clause(
+                    Span {
+                        end: open.end,
+                        ..entry.span
+                    },
+                    |_| {
+                        format!(
+                            "forecast {} against {} {{",
+                            plan.role.dotted(),
+                            plan.scope.dotted()
+                        )
+                        .into()
+                    },
+                );
+                for clause in &plan.clauses {
+                    self.line(clause.span, 4, false, |_| {
+                        forecast_text(&clause.node).into()
+                    });
+                }
+                self.close_block(entry.span, 2);
+                continue;
+            }
             self.clause(entry.span, |f| {
                 let (prefix, datasets) = match &entry.node {
+                    StudyEntry::Forecast(_) => unreachable!(),
                     StudyEntry::Source { name, pin } => {
                         let mark = f.attached;
                         let tail =
@@ -1971,6 +1996,49 @@ pub fn goal_text(goal: &Goal) -> String {
             verb_spelling(*verb),
             expr_text(condition, 0)
         ),
+    }
+}
+
+pub(super) fn forecast_text(clause: &ForecastClause) -> String {
+    match clause {
+        ForecastClause::Null(n) => format!("null {}", n.text),
+        ForecastClause::Alternative(n) => format!("alternative {}", n.text),
+        ForecastClause::Unit(u) => format!("unit {}", quoted(&u.value)),
+        ForecastClause::Sample { release, datasets } => format!(
+            "sample {} uses [{}]",
+            quoted(&release.value),
+            join(datasets.iter().map(|s| quoted(&s.value)))
+        ),
+        ForecastClause::Selection(s) => format!("selection {}", quoted(&s.value)),
+        ForecastClause::Row { label, weight } => {
+            format!("row {} weight {weight}", quoted(&label.value))
+        }
+        ForecastClause::Bias(b) => format!("bias {b}"),
+        ForecastClause::Effect {
+            label,
+            bound,
+            responses,
+        } => format!(
+            "effect {} bound {bound} along [{}]",
+            quoted(&label.value),
+            responses.join(", ")
+        ),
+        ForecastClause::Gaussian {
+            correlation,
+            sigma,
+            repeats,
+        } => {
+            let mode = match correlation {
+                Correlation::Independent => "independent".to_owned(),
+                Correlation::Arbitrary => "arbitrary".to_owned(),
+                Correlation::Matrix(m) => format!(
+                    "correlation [{}]",
+                    join(m.iter().map(|row| format!("[{}]", row.join(", "))))
+                ),
+            };
+            format!("gaussian {mode} sigma {sigma} repeats {repeats}")
+        }
+        ForecastClause::Test { size, power } => format!("size {size} power {power}"),
     }
 }
 

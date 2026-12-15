@@ -40,6 +40,7 @@ enum Method {
     Impact,
     Discover,
     Coverage,
+    Forecast,
     Goals,
     Axioms,
     Show,
@@ -268,6 +269,18 @@ impl Server {
         let artifacts_before = self.cache.artifact_stats();
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
+            Method::Forecast => {
+                let args: super::forecast::Args = match params(raw) {
+                    Ok(p) => p,
+                    Err(message) => return invalid(Some(id), "invalid_params", message),
+                };
+                let cached = !args.no_cache;
+                let cache = if cached { &mut self.cache } else { &mut fresh };
+                (
+                    super::forecast::command(args, true, self.offline, &mut out, cache),
+                    cached,
+                )
+            }
             Method::Coverage => {
                 let args: super::coverage::Args = match params(raw) {
                     Ok(p) => p,

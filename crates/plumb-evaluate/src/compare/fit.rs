@@ -1508,7 +1508,7 @@ fn null_contrast(
     None
 }
 
-fn positive_semidefinite(c: &Matrix) -> bool {
+pub(super) fn positive_semidefinite(c: &Matrix) -> bool {
     let mut a = c.clone();
     for j in 0..a.len() {
         if a[j][j].is_negative() || (0..j).any(|i| c[j][i] != c[i][j]) {

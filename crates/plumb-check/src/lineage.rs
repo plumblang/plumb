@@ -1,6 +1,8 @@
 //! Study annotations are read only after an audit. They introduce no referee symbols.
 mod cores;
 mod inputs;
+mod sample;
+pub use sample::SampleReview;
 
 use inputs::Inputs;
 use plumb_domain::{AuditStatus, Receipt};
@@ -58,6 +60,8 @@ pub struct Study {
     pub fits: BTreeMap<String, PublishedFit>,
     pub identities: BTreeMap<String, Families>,
     pub reviewed: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<plumb_evaluate::compare::forecast::design::Design>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +139,7 @@ impl Study {
         let mut fits = BTreeMap::new();
         let mut identities = BTreeMap::new();
         let mut reviewed = BTreeSet::new();
+        let mut forecast = None;
         for entry in &study.entries {
             match &entry.node {
                 StudyEntry::Fit {
@@ -161,13 +166,29 @@ impl Study {
                         return Err(duplicate("identity", &key.dotted(), key.span));
                     }
                 }
+                StudyEntry::Forecast(plan) => {
+                    if forecast.is_some() {
+                        return Err(duplicate("forecast", &plan.role.dotted(), entry.span));
+                    }
+                    forecast = Some(
+                        plumb_evaluate::compare::forecast::design::Design::resolve(plan, &declared)
+                            .map_err(|(span, reason)| {
+                                Box::new(Diagnostic::syntax_error(
+                                    Code::InvalidArgument,
+                                    span,
+                                    reason,
+                                    "check the forecast design in this study",
+                                ))
+                            })?,
+                    );
+                }
                 StudyEntry::Reviewed(key) if !reviewed.insert(key.dotted()) => {
                     return Err(duplicate("reviewed observation", &key.dotted(), key.span));
                 }
                 _ => {}
             }
         }
-        if fits.is_empty() && identities.is_empty() {
+        if fits.is_empty() && identities.is_empty() && forecast.is_none() {
             return Err(Box::new(Diagnostic::syntax_error(
                 Code::InvalidArgument,
                 study.name.span,
@@ -181,6 +202,7 @@ impl Study {
             fits,
             identities,
             reviewed,
+            forecast,
         })
     }
 }

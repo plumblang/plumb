@@ -216,6 +216,7 @@ workspace. The receipt alone does not include the source declarations.
 | Field in `audit_summary` | Question it answers |
 | --- | --- |
 | `empirical` | Did the candidate satisfy the observations and budgets in the tested domain? |
+| `forecast` | `target`, `study` and optional `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
 | `coverage` | Did every required check receive an evaluation, including linked scopes and joint checks? |
 | `tested_domain` | Which coordinates were fixed, profiled or checked over a whole box? Where is the verified witness? |
 | `conflicts` | Which required obligations conflict, including mathematical claims? |
@@ -962,6 +963,80 @@ The result describes a scalar statistic conditional on the equations and
 ranges. Supply a scalar reduction first for roles with coordinates. A
 positive gap alone establishes neither usable precision nor a fresh sample.
 
+## Check a proposed experiment
+
+Use `plumb forecast` to evaluate a preselected linear statistic. An agent
+can search for a design externally and submit its weights and assumptions
+for verification. Use the models and lab above. Save this separate study
+as `study.plumb`, run `plumb lock` again, then run
+`plumb forecast models.plumb --study study.plumb --locked --json`.
+The old sample and the new labels are illustrative.
+
+```plumb
+study followup {
+  datasets ["calibration run", "new run"]
+  reviewed lab.training
+  identity lab.training = ["calibration run"]
+  forecast future against known {
+    null uniform
+    alternative varying
+    unit "mag"
+    sample "second" uses ["new run"]
+    selection "One target and one control chosen before observing the new run"
+    row "target" weight 1
+    row "control" weight -1
+    bias 0
+    effect "common offset" bound 1 along [1, 1]
+    gaussian independent sigma 0.001 repeats 1
+    size 0.005 power 0.90
+  }
+}
+```
+
+The forecast role is the predicted **mean of the whole statistic**
+$L=\sum_i c_i Y_i$. The study declares how to compute it from the
+measurement rows. Establish the physical identification of this statistic
+with the role before using the result. The unit must match exactly.
+Weights, loadings and limits accept decimals or fractions. Row order sets
+the order for effect loadings and correlation matrices.
+
+- `bias B` adds an independent worst-case allowance of $B$ per row **under
+  each explanation**. The allowance on $L$ is $B\sum_i|c_i|$ per model.
+  An `effect` adds one signed shift shared across rows. For loadings $d_i$
+  and bound $D$ it adds $D|\sum_i c_i d_i|$. Here the common offset cancels.
+  These terms are additional to any `shared` shifts already in the models.
+  Never enter the same uncertainty twice. Repetition leaves these bounds
+  unchanged. To test selection sensitivity, supply justified responses or
+  run separate designs with the alternative rows, weights and predictions.
+- `sigma` is the common marginal standard deviation of one row in one run.
+  `repeats n` means the mean of $n$ independent repetitions of the entire
+  experiment. For jointly Gaussian errors the variance factor is
+  $\sum_i c_i^2$ with `independent`, $(\sum_i |c_i|)^2$ as an upper bound
+  with `arbitrary` correlations, or $c^T R c$ with, for example,
+  `gaussian correlation [[1, 1/2], [1/2, 1]] sigma 0.001 repeats 1`.
+  The matrix must be symmetric positive semidefinite with unit diagonal.
+- `size` sets the one-sided false rejection limit for the null. The
+  direction follows the separated prediction ranges. With standard error
+  at most $s$ and an alternative above the null, reject strictly above the
+  upper null mean plus $z_{1-\alpha}s$. Reverse the inequality for a
+  lower alternative. Plumb encloses the standard normal quantiles via the
+  one-degree chi-square distribution. A remaining gap of at least
+  $(z_{1-\alpha}+z_{\mathrm{power}})s$ suffices.
+- `power.verdict` is `sufficient`, `precision_shortfall`,
+  `indistinguishable_pair` or `unresolved`. A shortfall refers to the
+  conservative envelopes. It cannot establish impossibility for tighter
+  physical models. `sufficient_repeats` is for this fixed design.
+  `minimum_repeats_for_envelopes` appears when both quantile bounds give
+  the same count. A null `sufficient_sigma` on a separated test means the
+  design's noise cancels exactly. Use the exact rational limits in JSON.
+- `sample.status` is `reused` for a shared declared dataset family or
+  overlapping release rows, `unknown` for missing reviews or possible
+  common objects, and `no_declared_overlap` otherwise. Declare all previous
+  fits and [map the observation inputs](05-composition-and-ladders.md#check-whether-a-conflict-reuses-fit-data).
+  Include data read through the predictions. The selection text, linkage
+  of row identities, physical response and noise assumptions require review.
+  Absence of declared overlap cannot prove independence or blinding.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -1065,6 +1140,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
+| `forecast` | `target`, `study` and optional `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
 | `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
@@ -1109,7 +1185,7 @@ running:
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `coverage`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `coverage`, `forecast`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
@@ -1132,6 +1208,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `
 | `plumb diff <old.json> <new.json>` | Describe changes to evidence, study policy, provenance and packaging. |
 | `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
 | `plumb expand <file.plumb> [--theory <name>]` | Inspect resolved theories, quantities and dependencies. |
+| `plumb forecast <file.plumb> --study <study.plumb>` | Verify a prospective Gaussian test, its power and declared sample overlap. |
 | `plumb coverage <file.plumb> --scope <name>` | Audit the selected theories on a shared input snapshot and index their results by observation. |
 | `plumb discover [file.plumb]` | Find related observations and missing inputs. Search by `--role`, `--observation` or `--scope`. |
 | `plumb impact <file.plumb> --symbol <name>` | Trace possible dependents and inspect their current findings. |

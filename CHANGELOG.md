@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+- Verify the power, precision, repeat count and declared data overlap of a one-sided Gaussian experiment with `plumb forecast` and a `forecast` block in a study.
 - Compare prospective scalar predictions on surviving domains with `coverage --forecast ROLE`, including bounded systematics and explicit overlap witnesses.
 - Use `plumb coverage` or the `coverage` service request to trace observations to audited theories, joint conflicts and open goals on the same evidence.
 - Trace a missing physical response through `open name: (inputs) -> output "question"` in a scope. Inspect `missing_response` goals with `plumb goals`.
