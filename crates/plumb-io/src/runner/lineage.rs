@@ -17,6 +17,8 @@ pub struct LineageReport {
 
 #[derive(Serialize)]
 pub struct Inventory {
+    #[serde(skip)]
+    pub(crate) source_text: String,
     pub study_sha256: String,
     #[serde(flatten)]
     pub study: Study,
@@ -51,6 +53,7 @@ pub fn inventory(path: &Path) -> Result<Inventory, RunnerError> {
     let study = Study::resolve(declaration).map_err(|e| diagnostics(&[*e]))?;
     Ok(Inventory {
         study_sha256: sha256_hex(source.text.as_bytes()),
+        source_text: source.text,
         study,
     })
 }
@@ -64,6 +67,7 @@ pub fn run_lineage(
     let Inventory {
         study_sha256,
         study,
+        ..
     } = inventory(path)?;
     let receipt = load_receipt(receipt)?;
     let control = control.map(load_receipt).transpose()?;

@@ -362,3 +362,138 @@ fn malformed_designs_fail_before_producing_a_test() {
     }
     session.finish();
 }
+
+const CSV: &str =
+    "release,row,repeat,unit,value\nrun22,control,1,mag,0.101\nrun22,target,1,mag,0.121\n";
+
+#[test]
+fn forecast_commitment_precedes_outcomes_and_preserves_both_audits() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    let run = |extra: &[&str]| {
+        cli(
+            root,
+            &cache,
+            &[
+                &[
+                    "forecast",
+                    "models.plumb",
+                    "--study",
+                    "study.plumb",
+                    "--locked",
+                ][..],
+                extra,
+            ]
+            .concat(),
+        )
+    };
+    let before = run(&["--out", "saved"]);
+    let commitment = before["commitment_sha256"].as_str().unwrap();
+    assert_eq!(commitment.len(), 64);
+    assert_eq!(before["verified"], false);
+    assert!(before["score"].is_null());
+    let saved = root.join("saved");
+    let read = |name: &str| fs::read_to_string(saved.join(name)).unwrap();
+    assert_eq!(read("commitment.sha256").trim(), commitment);
+    assert_eq!(
+        serde_json::from_str::<Value>(&read("forecast.json")).unwrap(),
+        before
+    );
+    assert_eq!(read("sources/study.plumb.txt"), SAMPLE);
+    assert_eq!(read("sources/candidate.plumb.txt"), MODELS);
+    assert_eq!(read("sources/library.lab.plumb.txt"), LAB);
+    for (name, t) in [("null", "uniform"), ("alternative", "varying")] {
+        let receipt = plumb::runner::load_receipt(&saved.join(name).join("receipt.json")).unwrap();
+        assert_eq!(
+            receipt.envelope.body_sha256,
+            before["coverage"]["theories"][t]["requirements"]["provenance"]["body_sha256"]
+        );
+        assert!(saved.join(name).join("report.md").is_file());
+    }
+    assert_eq!(run(&["--out", "saved"])["exit_code"], 2);
+    assert_eq!(read("commitment.sha256").trim(), commitment);
+    let replay = run(&["--verify", commitment, "--no-cache"]);
+    assert_eq!(replay["verified"], true, "{replay}");
+    assert_eq!(replay["score"], Value::Null);
+    let mut server = Session::start(root, &cache);
+    let params = json!({"target":"models.plumb","study":"study.plumb","locked":true,"verify":commitment,"outcomes":"new.csv"});
+    let mut bad = params.clone();
+    bad["verify"] = json!("0".repeat(64));
+    let mismatch = server.call(1, "forecast", bad);
+    assert_eq!(mismatch["exit_code"], 2, "{mismatch}");
+    assert!(
+        mismatch["result"]["message"]
+            .as_str()
+            .is_some_and(|s| s.contains("commitment mismatch")),
+        "{mismatch}"
+    );
+    let mut no_verify = params.clone();
+    no_verify.as_object_mut().unwrap().remove("verify");
+    assert_eq!(server.call(2, "forecast", no_verify)["exit_code"], 2);
+    let outcome = root.join("new.csv");
+    fs::write(&outcome, CSV).unwrap();
+    let scored = run(&["--verify", commitment, "--outcomes", "new.csv"]);
+    assert_eq!(scored["verified"], true, "{scored}");
+    assert_eq!(scored["commitment_sha256"], commitment);
+    assert_eq!(scored["score"]["decision"], "reject_null");
+    assert_eq!(scored["score"]["statistic"], "1/50");
+    assert_eq!(
+        scored["score"]["within_prediction_region"],
+        json!({"uniform":false,"varying":true})
+    );
+    assert_eq!(server.call(3, "forecast", params.clone())["result"], scored);
+    fs::write(&outcome, CSV.replace("0.121", "0.101")).unwrap();
+    let zero = server.call(4, "forecast", params.clone());
+    assert_eq!(zero["result"]["score"]["decision"], "do_not_reject_null");
+    assert_ne!(
+        zero["result"]["score"]["outcomes_sha256"],
+        scored["score"]["outcomes_sha256"]
+    );
+    fs::write(&outcome, CSV.replace("0.121", "20")).unwrap();
+    assert_eq!(
+        server.call(5, "forecast", params.clone())["result"]["score"]["within_prediction_region"],
+        json!({"uniform":false,"varying":false})
+    );
+    for (i, bad) in [
+        CSV.replace("mag", "kg"),
+        CSV.replace("target", "unknown"),
+        CSV.replace("run22", "run21"),
+        CSV.replace("target", "control"),
+        CSV.replace(",1,", ",2,"),
+        CSV.replace("0.121", "NaN"),
+        CSV.replace("value", "value,value"),
+        CSV.replace("run22,target,1,mag,0.121\n", ""),
+        format!("{CSV}run22,target,1,mag,0.121\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&outcome, bad).unwrap();
+        assert_eq!(
+            server.call(i as u64 + 6, "forecast", params.clone())["exit_code"],
+            2
+        );
+    }
+    fs::remove_file(outcome).unwrap();
+    for (n, file, contents) in [
+        (20, "models.plumb", MODELS.replace("0.02 mag", "0.025 mag")),
+        (21, "lab.plumb", LAB.replace("0.001 mag", "0.002 mag")),
+        (22, "study.plumb", SAMPLE.replace("0.90", "0.85")),
+        (23, "study.plumb", SAMPLE.replace("target", "changed")),
+    ] {
+        setup(root);
+        fs::write(root.join(file), contents).unwrap();
+        lock_dir(root).unwrap();
+        let changed = server.call(n, "forecast", params.clone());
+        assert_eq!(changed["exit_code"], 2);
+        assert!(
+            changed["result"]["message"]
+                .as_str()
+                .is_some_and(|s| s.contains("commitment mismatch")),
+            "{changed}"
+        );
+    }
+    server.finish();
+}

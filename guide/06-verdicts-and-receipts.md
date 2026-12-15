@@ -216,7 +216,6 @@ workspace. The receipt alone does not include the source declarations.
 | Field in `audit_summary` | Question it answers |
 | --- | --- |
 | `empirical` | Did the candidate satisfy the observations and budgets in the tested domain? |
-| `forecast` | `target`, `study` and optional `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
 | `coverage` | Did every required check receive an evaluation, including linked scopes and joint checks? |
 | `tested_domain` | Which coordinates were fixed, profiled or checked over a whole box? Where is the verified witness? |
 | `conflicts` | Which required obligations conflict, including mathematical claims? |
@@ -1037,6 +1036,58 @@ the order for effect loadings and correlation matrices.
   of row identities, physical response and noise assumptions require review.
   Absence of declared overlap cannot prove independence or blinding.
 
+### Commit a forecast and score a new sample
+
+Before accessing the measurements, check the sample review and power
+separately. Save the design and both prior audits to a **new** directory.
+
+```sh
+plumb forecast models.plumb --study study.plumb --locked --out frozen
+digest=$(cat frozen/commitment.sha256)
+plumb forecast models.plumb --study study.plumb --locked --verify "$digest"
+```
+
+The digest binds the Plumb build, study, loaded sources and evidence,
+audit results, sample review, predictions and design calculations. Keep
+the original build, workspace, locks, raw inputs and settings for replay.
+`frozen/sources/` holds text copies for inspection. `forecast.json`
+is a report. Verification recomputes the result from the original inputs.
+`null/receipt.json` and `alternative/receipt.json` can each be replayed.
+Treat the directory as incomplete until `commitment.sha256` exists.
+
+Record the digest independently with a time and data access policy before
+unblinding. A local digest cannot establish priority, blinding or independence.
+A reused sample or an inconclusive design can also be committed. Inspect
+`sample.status` and `power.verdict` before interpreting the score.
+
+For the example above, save these synthetic outcomes as `measured.csv`.
+
+```csv
+release,row,repeat,unit,value
+second,control,1,mag,0.101
+second,target,1,mag,0.121
+```
+
+```sh
+plumb forecast models.plumb --study study.plumb --locked --verify "$digest" --outcomes measured.csv --json
+```
+
+Keep outcome files separate from all development inputs. Plumb checks
+the commitment before reading the scoring file and rejects byte-identical
+reuse of a recorded data artifact. Relabelled or transformed data still
+need a provenance review. Supply exactly one value for each planned row
+and repetition (numbered from 1), using the declared release and unit.
+The score records the outcome digest and the mean of the repeated
+statistics. Here the target minus control is 0.020 mag.
+
+`score.decision` applies the precommitted one-sided test. Without a
+separated pair it reads `no_directional_test`. For each explanation
+`within_prediction_region` also checks a two-sided region, expanding
+its mean bounds by the normal margin at half the stated size per tail.
+Both explanations can miss. Rejecting the null alone cannot establish
+the alternative. These are individual checks without a correction for
+multiple tests.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -1140,7 +1191,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
-| `forecast` | `target`, `study` and optional `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
+| `forecast` | `target`, `study` and optional `verify` (digest), `outcomes` (CSV, requires `verify`), `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
 | `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
@@ -1185,7 +1236,7 @@ running:
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `coverage`, `forecast`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `coverage`, `forecast`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and commands with a diagnostic output directory also write `<dir>/diagnostics.json` atomically. For `forecast`, `--out` saves only a successful prospective evaluation and is available only on the CLI.
 
 | Command | Purpose |
 | --- | --- |

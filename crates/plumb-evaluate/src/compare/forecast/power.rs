@@ -6,6 +6,7 @@ use super::*;
 pub struct Power {
     pub comparison: Comparison,
     pub adjusted: BTreeMap<String, IntervalBound>,
+    pub prediction_regions: BTreeMap<String, IntervalBound>,
     pub per_model_allowance: String,
     pub absolute_weight_sum: String,
     pub signed_weight_sum: String,
@@ -113,7 +114,16 @@ impl Design {
         let variance = Interval::point(&self.variance_factor / q_int(i128::from(self.repeats)));
         let factor = variance.sqrt().ok_or("negative forecast variance")?;
         let se = &self.sigma * &factor.hi;
+        let margin = quantile(&(&self.size / q_int(2)))?.hi * &se;
+        let region = |p: &Prediction| -> Result<IntervalBound, String> {
+            let (lo, hi) = endpoints(&p.outer)?;
+            Ok(IntervalBound::exact(&(lo - &margin), &(hi + &margin)))
+        };
         let mut report = Power {
+            prediction_regions: BTreeMap::from([
+                (self.null.clone(), region(&null)?),
+                (self.alternative.clone(), region(&alternative)?),
+            ]),
             adjusted: BTreeMap::from([
                 (self.null.clone(), null.outer.clone()),
                 (self.alternative.clone(), alternative.outer.clone()),

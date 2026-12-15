@@ -12,6 +12,16 @@ pub struct Args {
     /// Standalone .plumb study identifying the sample, statistic and test.
     #[arg(long)]
     study: PathBuf,
+    /// Save the study, sources, both audit receipts and the commitment in a new directory.
+    #[arg(long)]
+    #[serde(skip)]
+    pub out: Option<PathBuf>,
+    /// Match a previously recorded commitment before reading any outcome.
+    #[arg(long, value_name = "SHA256", conflicts_with = "out")]
+    verify: Option<String>,
+    /// Score separate CSV outcomes after successful verification.
+    #[arg(long, value_name = "CSV", requires = "verify")]
+    outcomes: Option<PathBuf>,
     /// Local standard library.
     #[arg(long)]
     std: Option<PathBuf>,
@@ -65,12 +75,56 @@ pub fn command(
         offline: offline || args.offline,
         ..Default::default()
     };
-    let report = require_plumb_file(&args.target)
+    let mut report = require_plumb_file(&args.target)
         .and_then(|_| require_plumb_file(&args.study))
         .and_then(|_| run(&args.target, &args.study, options, cache))
         .map_err(|e| emit_static_error(json, None, e, Some(&args.target), false, out))?;
+    if let Some(expected) = &args.verify {
+        report
+            .verify(expected, args.outcomes.as_deref())
+            .map_err(|e| emit_static_error(json, None, e, Some(&args.study), false, out))?;
+    } else if args.outcomes.is_some() {
+        return Err(emit_static_error(
+            json,
+            None,
+            super::RunnerError::Validation(
+                "scoring requires a previously recorded commitment in verify".into(),
+            ),
+            Some(&args.study),
+            false,
+            out,
+        ));
+    }
+    if let Some(dir) = args.out.as_deref() {
+        report
+            .save(dir)
+            .map_err(|e| emit_static_error(json, None, e, Some(dir), false, out))?;
+    }
     if json {
         return out.json(&report);
+    }
+    if let Some(commitment) = &report.commitment_sha256 {
+        println!("Commitment  {commitment}");
+        if let Some(dir) = args.out {
+            println!("  Saved  {}", dir.display());
+        }
+    }
+    if report.verified {
+        println!(
+            "  Verified against supplied digest. Prior knowledge and commitment date cannot be established locally."
+        );
+    }
+    if let Some(score) = &report.score {
+        println!(
+            "  Observed statistic  {} {}   {}",
+            number(&score.statistic),
+            score.unit,
+            score.decision
+        );
+        for (model, within) in &score.within_prediction_region {
+            let relation = if *within { "inside" } else { "outside" };
+            println!("  {model}  {relation} the prediction region");
+        }
     }
     let study = &report.design.study;
     let design = study.forecast.as_ref().expect("checked study");

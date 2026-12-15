@@ -71,7 +71,7 @@ pub fn command(
     }
     println!("Scope  {}  inputs={}", report.scope, report.snapshot_sha256);
     for (name, trial) in &report.theories {
-        let audit = &trial.audit_summary;
+        let audit = trial.body.audit_summary.as_ref().expect("checked audit");
         println!(
             "  {name}  {}  {}  {}",
             audit.status.as_str(),
@@ -84,7 +84,7 @@ pub fn command(
         for goal in &trial.requirements.open_goals {
             println!("    {}  {}", goal.id, goal.summary);
         }
-        for (id, finding) in &trial.findings {
+        for (id, finding) in &trial.body.findings {
             if let Some(core) = finding
                 .measures
                 .get("conflict_core")

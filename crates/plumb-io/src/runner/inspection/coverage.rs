@@ -2,7 +2,7 @@
 use super::super::{AuditRequest, audit_loaded, experiments, prepare_embedded_std};
 use super::{AuditSelection, CheckCache, Provenance, Requirements, RunOptions, RunnerError};
 use crate::loader::load_audit_program_in;
-use plumb_domain::{AuditSummary, Finding};
+use plumb_domain::{AttemptEnvelope, AuditBody, Receipt};
 use plumb_evaluate::compare::forecast::{self, Comparison, Prediction};
 use plumb_syntax::ast::ItemKind;
 use plumb_syntax::ir::ElaboratedProgram;
@@ -18,6 +18,8 @@ pub struct Coverage {
     pub snapshot_sha256: String,
     pub std_lock_sha256: String,
     pub sources: BTreeMap<String, String>,
+    #[serde(skip)]
+    pub(crate) source_text: BTreeMap<String, String>,
     pub artifacts: BTreeSet<String>,
     pub observations: BTreeMap<String, BTreeMap<String, Vec<Block>>>,
     pub theories: BTreeMap<String, Trial>,
@@ -33,10 +35,24 @@ pub struct Forecast {
 
 #[derive(Serialize)]
 pub struct Trial {
-    pub audit_summary: AuditSummary,
     pub requirements: Requirements,
-    pub findings: BTreeMap<String, Finding>,
+    #[serde(flatten)]
+    pub body: AuditBody,
+    #[serde(skip)]
+    envelope: AttemptEnvelope,
+    #[serde(skip)]
+    schema_version: String,
     pub warnings: Vec<String>,
+}
+
+impl Trial {
+    pub(crate) fn receipt(&self) -> Receipt {
+        Receipt {
+            schema_version: self.schema_version.clone(),
+            envelope: self.envelope.clone(),
+            body: self.body.clone(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -122,6 +138,13 @@ pub fn coverage(
         scope: scope.to_owned(),
         snapshot_sha256: loaded.inputs_sha256.clone(),
         std_lock_sha256: loaded.std_lock_sha256.clone(),
+        source_text: loaded
+            .modules
+            .iter()
+            .filter(|(name, _)| role.is_some() && !plumb_stdlib::is_std_module(name))
+            .map(|(name, s)| (name.clone(), s.text.clone()))
+            .chain(role.map(|_| ("<entry>".into(), loaded.entry_file.text.clone())))
+            .collect(),
         sources: loaded
             .modules
             .iter()
@@ -183,8 +206,8 @@ pub fn coverage(
                 .values()
                 .flat_map(|p| p.inputs.iter().map(|input| input.sha256.clone())),
         );
-        let audit_summary = body
-            .audit_summary
+        body.audit_summary
+            .as_ref()
             .ok_or_else(|| RunnerError::Validation(format!("no audit summary for `{theory}`")))?;
         for (id, block) in &requirements.obligations {
             let names = block
@@ -235,8 +258,9 @@ pub fn coverage(
         result.theories.insert(
             theory,
             Trial {
-                audit_summary,
-                findings: body.findings,
+                body,
+                envelope: run.receipt.envelope,
+                schema_version: run.receipt.schema_version,
                 requirements,
                 warnings: run
                     .report

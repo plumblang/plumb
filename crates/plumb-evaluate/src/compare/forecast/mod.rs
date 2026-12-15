@@ -8,6 +8,7 @@ use serde::Serialize;
 pub mod design;
 mod parameters;
 pub mod power;
+pub mod score;
 use parameters::Parameters;
 
 #[derive(Debug, Clone, Serialize)]

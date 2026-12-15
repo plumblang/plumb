@@ -611,6 +611,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
     // An installer can replace the executable path while a check is running.
     let writing_evidence = match &cli.command {
         Commands::Check { options, .. } | Commands::Audit { options, .. } => options.out.is_some(),
+        Commands::Forecast(args) => args.out.is_some(),
         Commands::Serve { worker: true } | Commands::Replay(_) => true,
         _ => false,
     };
