@@ -895,6 +895,73 @@ Use `discover` for a source-only search.
   drawing conclusions about minimality or other possible cores. A conflict
   alone does not identify a faulty observation or a cause.
 
+## Compare a future prediction
+
+Suppose two models can both reproduce the calibration data. A proposed
+measurement could distinguish them if their predictions remain apart
+after fitting those data and allowing every declared shift. Declare the
+proposed statistic as a scalar `role`. Leave its measurement out of the
+audit. For example, save this illustrative referee as `lab.plumb`.
+
+```plumb
+role history: mag
+role future: mag
+bounded host_error: abs(delta) <= 0.003 mag
+measurement training: history = 0 +- 0.001 mag
+scope known { check base: training accept chi2 <= 1 }
+```
+
+Save the models as `models.plumb` in the same directory. Here the
+contrast of two groups is sensitive to a shift of twice the per-group
+allowance. The numbers are hypothetical.
+
+```plumb
+import lab
+theory uniform {
+  predict history = 0 mag
+  predict future = 0 mag shared host_error along 2
+}
+theory varying {
+  param x: mag in [-0.01 mag, 0.01 mag]
+  predict history = x
+  predict future = x + 0.02 mag shared host_error along 2
+}
+```
+
+```sh
+plumb lock
+plumb coverage models.plumb --scope known --forecast future --locked --json
+```
+
+Use `--theory A --theory B` when there are more than two theories.
+Both must have complete, accepted audits. The prediction records the
+actual role, unit, rule path, premises, parameter boxes, nominal enclosure,
+bounded loadings, outer enclosure and any verified points. The old fit
+constrains `x` here. `narrowed_by` identifies a finding whose feasible
+bounds tightened a declared box. If Plumb cannot safely tighten a box,
+it retains the whole range. Separate coordinates can remain correlated.
+The outer enclosure need not be attainable at its edges.
+
+Read `forecast.comparison.result`.
+
+- `separated` gives the higher prediction and a positive lower bound
+  `gap_lower` in the role's unit. The calculation allows each model its
+  own adverse shifts and adds repeated loadings of one systematic coherently.
+- `overlap` supplies a common value, zero-based `point_indices` into
+  each prediction's `points` and the corresponding signed `adjustments`.
+  These values reproduce the overlap even when other parameter values
+  would distinguish the models.
+- `unresolved` can mean the outer bounds intersect but no common value
+  was verified. Plumb tries recorded coordinates and a limited set of
+  points for unprobed parameters. It withholds a constructive overlap
+  if that would reuse a fitted systematic with an unknown displacement.
+  Check `unavailable` for missing predictions, failed audits, invalid
+  units, unmet rule requirements or unsupported calculations.
+
+The result describes a scalar statistic conditional on the equations and
+ranges. Supply a scalar reduction first for roles with coordinates. A
+positive gap alone establishes neither usable precision nor a fresh sample.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -998,7 +1065,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
-| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
+| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |

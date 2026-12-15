@@ -3,18 +3,30 @@ use super::super::{AuditRequest, audit_loaded, experiments, prepare_embedded_std
 use super::{AuditSelection, CheckCache, Provenance, Requirements, RunOptions, RunnerError};
 use crate::loader::load_audit_program_in;
 use plumb_domain::{AuditSummary, Finding};
+use plumb_evaluate::compare::forecast::{self, Comparison, Prediction};
 use plumb_syntax::ast::ItemKind;
+use plumb_syntax::ir::ElaboratedProgram;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Serialize)]
 pub struct Coverage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Forecast>,
     pub scope: String,
     pub snapshot_sha256: String,
     pub std_lock_sha256: String,
     pub observations: BTreeMap<String, BTreeMap<String, Vec<Block>>>,
     pub theories: BTreeMap<String, Trial>,
+}
+
+#[derive(Serialize)]
+pub struct Forecast {
+    pub role: String,
+    pub predictions: BTreeMap<String, Prediction>,
+    pub unavailable: BTreeMap<String, String>,
+    pub comparison: Comparison,
 }
 
 #[derive(Serialize)]
@@ -42,6 +54,7 @@ pub fn coverage(
     scope: &str,
     theories: &[String],
     observation: Option<&str>,
+    role: Option<&str>,
     options: RunOptions<'_>,
     cache: &mut CheckCache,
 ) -> Result<Coverage, RunnerError> {
@@ -88,7 +101,22 @@ pub fn coverage(
             "no theory declared in the entry. Pass --theory to audit an imported theory".into(),
         ));
     }
+    if role.is_some() && selected.len() != 2 {
+        return Err(RunnerError::Validation(
+            "forecast needs exactly two distinct theories. Repeat --theory to select them".into(),
+        ));
+    }
     let mut result = Coverage {
+        forecast: role.map(|r| Forecast {
+            role: r.into(),
+            predictions: BTreeMap::new(),
+            unavailable: BTreeMap::new(),
+            comparison: Comparison::Unresolved {
+                reason:
+                    "both predictions require complete accepted audits and an evaluable scalar role"
+                        .into(),
+            },
+        }),
         scope: scope.to_owned(),
         snapshot_sha256: loaded.inputs_sha256.clone(),
         std_lock_sha256: loaded.std_lock_sha256.clone(),
@@ -110,7 +138,23 @@ pub fn coverage(
             request,
             options,
             cache,
-            Some(&mut requirements),
+            Some(
+                |program: &ElaboratedProgram, name: &str, report: &plumb_check::Report| {
+                    requirements.record(program, Some(name), report);
+                    if let Some(f) = &mut result.forecast
+                        && let Some(summary) = &report.audit_summary
+                    {
+                        match forecast::predict(program, name, &f.role, summary, &report.findings) {
+                            Ok(prediction) => {
+                                f.predictions.insert(name.into(), prediction);
+                            }
+                            Err(reason) => {
+                                f.unavailable.insert(name.into(), reason);
+                            }
+                        }
+                    }
+                },
+            ),
             None,
         )?;
         requirements.provenance = Provenance::from(&run.receipt);
@@ -178,6 +222,12 @@ pub fn coverage(
                     .collect(),
             },
         );
+    }
+    if let Some(f) = &mut result.forecast {
+        let mut predictions = f.predictions.values();
+        if let (Some(a), Some(b)) = (predictions.next(), predictions.next()) {
+            f.comparison = forecast::compare(a, b);
+        }
     }
     if let Some(query) = observation {
         let qualified = query.replacen("::", ".", 1);

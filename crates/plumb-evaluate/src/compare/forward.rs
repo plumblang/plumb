@@ -330,7 +330,7 @@ pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
 
 /// The half-width of a bounded systematic in `scale` units, the fraction of it a strict bound
 /// attains, and whether the bound is strict. An unbounded `delta` has no half-width.
-fn bounded_half_width(
+pub(super) fn bounded_half_width(
     ctx: &Ctx<'_>,
     scale: &UnitScale,
     bound: &Expr,

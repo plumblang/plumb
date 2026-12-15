@@ -1,5 +1,6 @@
 mod comparison;
 mod discovery;
+mod forecast;
 mod inspection;
 
 use crate::write_tower;

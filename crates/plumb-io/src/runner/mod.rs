@@ -656,7 +656,11 @@ fn audit_in(
         request,
         options,
         cache,
-        inspect,
+        inspect.map(|req| {
+            move |program: &plumb_syntax::ir::ElaboratedProgram, theory: &str, report: &Report| {
+                req.record(program, Some(theory), report)
+            }
+        }),
         predecessor,
     )
 }
@@ -667,7 +671,7 @@ fn audit_loaded(
     request: AuditRequest,
     options: RunOptions<'_>,
     cache: &mut modules::CheckCache,
-    inspect: Option<&mut inspection::Requirements>,
+    inspect: Option<impl FnOnce(&plumb_syntax::ir::ElaboratedProgram, &str, &Report)>,
     predecessor: Option<ParentReceipt>,
 ) -> Result<CheckRun, RunnerError> {
     let locked = options.locked;
@@ -764,7 +768,7 @@ fn audit_loaded(
         && let Some((report, limits)) = disk.audit_report(&cache_input, &prepared.program.ir_sha256)
     {
         if let Some(inspect) = inspect {
-            inspect.record(&prepared.program, Some(theory), &report);
+            inspect(&prepared.program, theory, &report);
         }
         if report.scope_id.is_some() {
             disk.save_scope_pack(
@@ -813,7 +817,7 @@ fn audit_loaded(
         summary.experiment = record;
     }
     if let Some(inspect) = inspect {
-        inspect.record(&prepared.program, Some(theory), &report);
+        inspect(&prepared.program, theory, &report);
     }
     replays.persist(&replay_session);
     cache.stats.baseline_replays_reused += replay_session.reused();

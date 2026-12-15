@@ -41,6 +41,7 @@ mod correlated;
 #[doc(hidden)]
 pub mod eval;
 mod exclusion;
+pub mod forecast;
 #[doc(hidden)]
 pub mod forward;
 mod identity;

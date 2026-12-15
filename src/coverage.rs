@@ -19,6 +19,9 @@ pub struct Args {
     /// Filter the index after all the scope's obligations have been checked.
     #[arg(long)]
     observation: Option<String>,
+    /// Compare a scalar future role for two surviving theories without observing it.
+    #[arg(long, value_name = "ROLE")]
+    forecast: Option<String>,
     /// Local standard library.
     #[arg(long)]
     std: Option<PathBuf>,
@@ -57,6 +60,7 @@ pub fn command(
                 &args.scope,
                 &args.theories,
                 args.observation.as_deref(),
+                args.forecast.as_deref(),
                 options,
                 cache,
             )
@@ -89,6 +93,26 @@ pub fn command(
                 println!("    {id}  conflict core  {core}");
             }
         }
+    }
+    if let Some(f) = &report.forecast {
+        use plumb::evaluate::compare::forecast::Comparison;
+        println!("\nForecast  {}", f.role);
+        for (t, p) in &f.predictions {
+            println!("  {t}  {} {} including declared shifts", p.outer, p.unit);
+        }
+        for (t, reason) in &f.unavailable {
+            println!("  {t}  unavailable  {reason}");
+        }
+        match &f.comparison {
+            Comparison::Separated { higher, gap_lower } => {
+                println!("  Separated  {higher} higher by at least {gap_lower}")
+            }
+            Comparison::Overlap { value, .. } => println!("  Overlap  common value {value}"),
+            Comparison::Unresolved { reason } => println!("  Unresolved  {reason}"),
+        }
+        println!(
+            "  Conditional on the models and their premises. Independence and power are separate checks."
+        );
     }
     println!("\nObservation index. Results apply to whole blocks.");
     for (symbol, theories) in &report.observations {

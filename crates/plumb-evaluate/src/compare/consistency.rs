@@ -876,16 +876,16 @@ struct Parameters {
     witness: Option<Vec<Interval>>,
 }
 
-impl Parameters {
-    fn declared_unit(units: &Units, ty: &Type) -> Option<(String, UnitScale)> {
-        let scale = match ty {
-            Type::Unit(unit) => super::unit_scale(units, unit)?,
-            Type::Named { name, .. } if name.text == "Dimensionless" => UnitScale::one(),
-            _ => return None,
-        };
-        Some((plumb_syntax::parser::type_text(ty), scale))
-    }
+pub(super) fn declared_unit(units: &Units, ty: &Type) -> Option<(String, UnitScale)> {
+    let scale = match ty {
+        Type::Unit(unit) => super::unit_scale(units, unit)?,
+        Type::Named { name, .. } if name.text == "Dimensionless" => UnitScale::one(),
+        _ => return None,
+    };
+    Some((plumb_syntax::parser::type_text(ty), scale))
+}
 
+impl Parameters {
     fn polynomial_variables<'a>(&self, ctx: &Ctx<'_>) -> Option<Env<'a, MPoly>> {
         let mut globals = Env::new();
         for (name, value) in &self.fixed {
@@ -1259,7 +1259,7 @@ impl Parameters {
         for (binder, role) in plan.fallback_binders() {
             let Some(role) = role else { continue };
             coordinates.insert(binder.text.as_str());
-            if let Some(unit) = Self::declared_unit(&ev.cx.program.resolved.units, &role.ty) {
+            if let Some(unit) = declared_unit(&ev.cx.program.resolved.units, &role.ty) {
                 params.units.insert(binder.text.clone(), unit);
             }
         }
@@ -1358,7 +1358,7 @@ impl Parameters {
                 .into_iter()
                 .flat_map(|t| &t.params)
                 .filter_map(|p| {
-                    let unit = Self::declared_unit(&ev.cx.program.resolved.units, &p.ty)?;
+                    let unit = declared_unit(&ev.cx.program.resolved.units, &p.ty)?;
                     Some((p.name.text.clone(), unit))
                 })
                 .collect(),

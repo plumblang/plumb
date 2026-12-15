@@ -148,6 +148,16 @@ pub(super) fn check_model_coordinate(
     plan: &Plan<'_>,
     role: &str,
 ) -> Run<()> {
+    let bindings = input_bindings(&ctx.program.resolved, compare, plan);
+    check_scalar(ctx, plan, role, &bindings)
+}
+
+pub(super) fn check_scalar(
+    ctx: &Ctx<'_>,
+    plan: &Plan<'_>,
+    role: &str,
+    bindings: &BTreeMap<&str, Vec<&Expr>>,
+) -> Run<()> {
     let scale = UnitScale::one();
     let ev = Ev {
         plan: Some(plan),
@@ -155,13 +165,12 @@ pub(super) fn check_model_coordinate(
     };
     let refuse =
         |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
-    let bindings = input_bindings(&ctx.program.resolved, compare, plan);
-    check_input_units(plan, &ev, role, &bindings).map_err(|err| refuse(err.to_string()))?;
+    check_input_units(plan, &ev, role, bindings).map_err(|err| refuse(err.to_string()))?;
     check_role_domain(
         plan,
         &ev,
         role,
-        &bindings,
+        bindings,
         &mut BTreeSet::new(),
         &|e, x| e.real(x, &Env::new()),
         &format!("model coordinate `{role}`"),
@@ -170,6 +179,20 @@ pub(super) fn check_model_coordinate(
 
 /// The selector can use only a single physical role value certified across the comparison domain.
 pub(super) fn model_coordinate(ctx: &Ctx<'_>, plan: &Plan<'_>, role: &str) -> Run<Real> {
+    let value = scalar(ctx, plan, role)?;
+    if value.parts().is_none() {
+        return Err(Halt::Blocked(
+            RefusalReason::DomainViolation,
+            Some(role.to_owned()),
+            format!(
+                "model coordinate `{role}` has no certified fixed value over the full comparison domain"
+            ),
+        ));
+    }
+    Ok(value)
+}
+
+pub(super) fn scalar(ctx: &Ctx<'_>, plan: &Plan<'_>, role: &str) -> Run<Real> {
     let scale = UnitScale::one();
     let ev = Ev {
         plan: Some(plan),
@@ -178,16 +201,9 @@ pub(super) fn model_coordinate(ctx: &Ctx<'_>, plan: &Plan<'_>, role: &str) -> Ru
     let refuse =
         |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
     let (owner, arm) = ev.role_arm(role).map_err(|err| err.halt_with(refuse))?;
-    let value = ev
-        .call_arm::<V>(owner, arm, Vec::new())
+    ev.call_arm::<V>(owner, arm, Vec::new())
         .and_then(V::into_real)
-        .map_err(|err| err.halt_with(refuse))?;
-    if value.parts().is_none() {
-        return Err(refuse(format!(
-            "model coordinate `{role}` has no certified fixed value over the full comparison domain"
-        )));
-    }
-    Ok(value)
+        .map_err(|err| err.halt_with(refuse))
 }
 
 fn check_input_units(
