@@ -539,3 +539,58 @@ fn accepted_audits_on_different_measurements_cannot_support_a_joint_forecast() {
     assert_eq!(refused["exit_code"], 2);
     assert!(!root.join("saved").exists());
 }
+
+#[test]
+fn outcome_bytes_already_in_a_development_artifact_are_refused_even_after_renaming() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    fs::write(root.join("training.csv"), CSV).unwrap();
+    fs::write(root.join("renamed.csv"), CSV).unwrap();
+    fs::write(
+        root.join("rows.json"),
+        r#"{"schema_version":"plumb.axis_manifest/v1","id":"historical","items":[
+            {"id":"run22/control/1/mag","role":"history","unit":"mag","coordinate":""},
+            {"id":"run22/target/1/mag","role":"history","unit":"mag","coordinate":""}
+        ]}"#,
+    )
+    .unwrap();
+    fs::write(root.join("lab.plumb"),format!(r#"{LAB}
+artifact row_axis: Axes from "rows.json"
+artifact historical: CSV[mag] layout table labels "release", "row", "repeat", "unit" from "training.csv" axes row_axis rows 2
+"#)).unwrap();
+    lock_dir(root).unwrap();
+    let args = [
+        "forecast",
+        "models.plumb",
+        "--study",
+        "study.plumb",
+        "--locked",
+    ];
+    let report = cli(root, &cache, &args);
+    assert_eq!(report["sample"]["status"], "no_declared_overlap");
+    assert!(
+        report["coverage"]["artifacts"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(plumb::evidence::sha256_hex(CSV.as_bytes())))
+    );
+    let digest = report["commitment_sha256"].as_str().unwrap();
+    let scored = cli(
+        root,
+        &cache,
+        &[
+            &args[..],
+            &["--verify", digest, "--outcomes", "renamed.csv"],
+        ]
+        .concat(),
+    );
+    assert_eq!(scored["exit_code"], 2);
+    assert!(
+        scored["message"]
+            .as_str()
+            .unwrap()
+            .contains("already occur in the development inputs")
+    );
+}
