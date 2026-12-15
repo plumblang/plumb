@@ -42,34 +42,13 @@ fn main() {
     if !files.contains("Cargo.lock") {
         hash_chunk(&mut hasher, b"Cargo.lock\0missing");
     }
-    let axis_files = axis_manifests();
-    let mut axes = String::from("&[\n");
     for rel in &files {
         let bytes = fs::read(root.join(rel))
             .unwrap_or_else(|err| panic!("failed to read `{rel}` for PLUMB_BUILD_ID: {err}"));
-        if axis_files.contains(rel) {
-            // Bundle only the distinct role names, keyed by the exact manifest digest.
-            let manifest: plumb_syntax::ir::AxesArtifact =
-                plumb_domain::json::parse_json_strict(&bytes, rel).expect("standard axis manifest");
-            assert_eq!(manifest.schema_version, "plumb.axis_manifest/v1");
-            let roles: BTreeSet<_> = manifest
-                .items
-                .iter()
-                .filter_map(|i| i.role.as_ref())
-                .collect();
-            let names = roles.into_iter().collect::<Vec<_>>();
-            axes.push_str(&format!(
-                "(\"{:x}\", &{names:?}),\n",
-                Sha256::digest(&bytes)
-            ));
-        }
         hash_chunk(&mut hasher, rel.as_bytes());
         hash_chunk(&mut hasher, &bytes);
     }
 
-    axes.push(']');
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(out.join("axis_roles.rs"), axes).expect("write axis role index");
     let hex = format!("{:x}", hasher.finalize());
     println!("cargo:rustc-env=PLUMB_BUILD_ID={version}:{hex}");
 }
@@ -117,27 +96,4 @@ fn normalize_rel(root: &Path, path: &Path) -> String {
 fn hash_chunk(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
-}
-
-fn axis_manifests() -> BTreeSet<String> {
-    use plumb_syntax::ast::{ItemKind, Pin, Type};
-    let mut files = BTreeSet::new();
-    for file in plumb_syntax::resolve::std_modules().values() {
-        for item in plumb_syntax::parser::parse(file).module.items {
-            if let ItemKind::Artifact {
-                ty: Type::Named { name, .. },
-                pins,
-                ..
-            } = item.kind
-                && name.text == "Axes"
-            {
-                for pin in pins {
-                    if let Pin::From(path) = pin.node {
-                        files.insert(format!("std/{}", path.value));
-                    }
-                }
-            }
-        }
-    }
-    files
 }

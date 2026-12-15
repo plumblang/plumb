@@ -69,6 +69,9 @@ plumb_domain::json_object! {
         pub path: String,
         pub sha256: String,
         pub byte_length: u64,
+        /// Derived from standard-library axis manifests for offline source discovery.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub axis_roles: Option<Vec<String>>,
     }
 }
 
@@ -1240,9 +1243,16 @@ fn build_lockfile(
         let path = locked_file(&root, &relative)?;
         let bytes = io_at(&path, fs::read(&path))?;
         validate_artifact(&path, &bytes, kind, None)?;
+        let axis_roles =
+            if module_prefix == Some("std") && kind.is_some_and(|k| k.kind == ArtifactKind::Axes) {
+                Some(discovery::axis_roles(&path, &bytes)?.into_iter().collect())
+            } else {
+                None
+            };
         artifacts.insert(
             relative.clone(),
             LockedArtifact {
+                axis_roles,
                 path: relative,
                 sha256: sha256_hex(&bytes),
                 byte_length: bytes.len() as u64,

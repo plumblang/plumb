@@ -231,6 +231,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         lock.artifacts.insert(
             DESI_TABLE.to_string(),
             LockedArtifact {
+                axis_roles: None,
                 path: DESI_TABLE.to_string(),
                 sha256: workspace_hash.clone(),
                 byte_length: bytes.len() as u64,

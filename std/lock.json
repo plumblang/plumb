@@ -3461,7 +3461,10 @@
     "data/act_dr6_calibration.axes.json": {
       "path": "data/act_dr6_calibration.axes.json",
       "sha256": "c68e0c3349d66a44c95d61ee2d735233879a85cb6662f4b40c1a15e1c4f20657",
-      "byte_length": 179
+      "byte_length": 179,
+      "axis_roles": [
+        "cmb.act_dr6_calibration"
+      ]
     },
     "data/act_dr6_calibration_cmbonly_cross.csv": {
       "path": "data/act_dr6_calibration_cmbonly_cross.csv",
@@ -3471,7 +3474,12 @@
     "data/act_dr6_cmbonly.axes.json": {
       "path": "data/act_dr6_cmbonly.axes.json",
       "sha256": "29396f4113c1519e5ecb3412f7763d5cc6162512a9aa7a8b8be359c767275e7f",
-      "byte_length": 13018
+      "byte_length": 13018,
+      "axis_roles": [
+        "cmb.act_dr6_ee_bandpower",
+        "cmb.act_dr6_te_bandpower",
+        "cmb.act_dr6_tt_bandpower"
+      ]
     },
     "data/act_dr6_cmbonly_bandpowers.csv": {
       "path": "data/act_dr6_cmbonly_bandpowers.csv",
@@ -3486,7 +3494,10 @@
     "data/astro_ladder_mw.axes.json": {
       "path": "data/astro_ladder_mw.axes.json",
       "sha256": "ab5ed560f056f9d86411979081dc63465786b3b31ac02a6321f03a0cb35c9516",
-      "byte_length": 6255
+      "byte_length": 6255,
+      "axis_roles": [
+        "astro.mw_cepheid_parallax"
+      ]
     },
     "data/astro_ladder_mw.table.json": {
       "path": "data/astro_ladder_mw.table.json",
@@ -3496,7 +3507,10 @@
     "data/bbn_interacting_history.axes.json": {
       "path": "data/bbn_interacting_history.axes.json",
       "sha256": "4eaad37aec972bc01dbeb9d663c0d513d6c06c9b79b363682f56de57175b6622",
-      "byte_length": 7842
+      "byte_length": 7842,
+      "axis_roles": [
+        "bbn.thermal_history_grid"
+      ]
     },
     "data/bbn_interacting_history.table.json": {
       "path": "data/bbn_interacting_history.table.json",
@@ -3506,7 +3520,11 @@
     "data/bbn_interacting_observed.axes.json": {
       "path": "data/bbn_interacting_observed.axes.json",
       "sha256": "6625e860a2e06dcd4780f378bfe622b9f9c6dab428a92b49c9a2aff37b567cdd",
-      "byte_length": 332
+      "byte_length": 332,
+      "axis_roles": [
+        "bbn.deuterium_ratio",
+        "bbn.helium_mass_fraction"
+      ]
     },
     "data/bbn_interacting_observed.cov.json": {
       "path": "data/bbn_interacting_observed.cov.json",
@@ -3521,7 +3539,11 @@
     "data/bbn_interacting_planck.axes.json": {
       "path": "data/bbn_interacting_planck.axes.json",
       "sha256": "34a0a2f4bee7664e86cb175dd750a1cfa2f7deb21ce33d0f717de6bc2c7dad55",
-      "byte_length": 332
+      "byte_length": 332,
+      "axis_roles": [
+        "bbn.helium_mass_fraction",
+        "particle.delta_neff"
+      ]
     },
     "data/bbn_interacting_planck.cov.json": {
       "path": "data/bbn_interacting_planck.cov.json",
@@ -3536,7 +3558,10 @@
     "data/bbn_interacting_yields.axes.json": {
       "path": "data/bbn_interacting_yields.axes.json",
       "sha256": "05f25bf4c872c43b073f1d049affa0deaf7e00c46ae4a75d3e53cf60e9c677d1",
-      "byte_length": 571
+      "byte_length": 571,
+      "axis_roles": [
+        "bbn.thermal_yields_grid"
+      ]
     },
     "data/bbn_interacting_yields.table.json": {
       "path": "data/bbn_interacting_yields.table.json",
@@ -3546,7 +3571,10 @@
     "data/bison_triplets.axes.json": {
       "path": "data/bison_triplets.axes.json",
       "sha256": "656e2b3769ec9180b58c9ab3e94f2de53a07ed3029b58ba27e8ab58fde5c6fda",
-      "byte_length": 357
+      "byte_length": 357,
+      "axis_roles": [
+        "bison.p_mode_second_difference"
+      ]
     },
     "data/bison_triplets.csv": {
       "path": "data/bison_triplets.csv",
@@ -3556,7 +3584,12 @@
     "data/boss_dr12_bao_rsd.axes.json": {
       "path": "data/boss_dr12_bao_rsd.axes.json",
       "sha256": "21f90d73e7e47997bffb102b993611949a0e85cbb0664921e605fa636cf9cfbe",
-      "byte_length": 1387
+      "byte_length": 1387,
+      "axis_roles": [
+        "bao.boss_dm_scaled_mpc",
+        "bao.boss_h_scaled_km_s_mpc",
+        "growth.f_sigma8"
+      ]
     },
     "data/boss_dr12_bao_rsd.cov.json": {
       "path": "data/boss_dr12_bao_rsd.cov.json",
@@ -3571,7 +3604,10 @@
     "data/cc_moresco15_axes.json": {
       "path": "data/cc_moresco15_axes.json",
       "sha256": "fd6b832619b81db6c3b84b2c263612866362459b6830b98ac7aa4fef8d6f34aa",
-      "byte_length": 2057
+      "byte_length": 2057,
+      "axis_roles": [
+        "cc.bc03_rate"
+      ]
     },
     "data/cc_moresco15_cov.json": {
       "path": "data/cc_moresco15_cov.json",
@@ -3591,7 +3627,10 @@
     "data/cchp_r24_paired.axes.json": {
       "path": "data/cchp_r24_paired.axes.json",
       "sha256": "98f5d098a8d1df1e5eced1dcc2e3e9bca3c9a17f984aceb037194cc012ca4d8e",
-      "byte_length": 1359
+      "byte_length": 1359,
+      "axis_roles": [
+        "local_ladder.ceph_minus_trgb"
+      ]
     },
     "data/cchp_r24_paired.table.json": {
       "path": "data/cchp_r24_paired.table.json",
@@ -3601,7 +3640,10 @@
     "data/cmb_aps_lensing.axes.json": {
       "path": "data/cmb_aps_lensing.axes.json",
       "sha256": "3790e2fce8dac4122163f1ed55a800a0125488aac64632b26ad0429ba277ee60",
-      "byte_length": 3883
+      "byte_length": 3883,
+      "axis_roles": [
+        "cmb.aps_convergence_bandpower"
+      ]
     },
     "data/cmb_aps_lensing_bandpowers.csv": {
       "path": "data/cmb_aps_lensing_bandpowers.csv",
@@ -3616,7 +3658,8 @@
     "data/cmb_aps_lensing_windows.axes.json": {
       "path": "data/cmb_aps_lensing_windows.axes.json",
       "sha256": "1dddbdb71aa04517418d61b33bdca4d0e4ef2a233559589cc01caa1b0c8585d5",
-      "byte_length": 340218
+      "byte_length": 340218,
+      "axis_roles": []
     },
     "data/cmb_aps_lensing_windows.csv": {
       "path": "data/cmb_aps_lensing_windows.csv",
@@ -3626,7 +3669,10 @@
     "data/cmb_planck_pr4_lensing.axes.json": {
       "path": "data/cmb_planck_pr4_lensing.axes.json",
       "sha256": "8371989d0f3d33474fba9438eea1715a71647b709f2b08e3e1731eae0126545f",
-      "byte_length": 995
+      "byte_length": 995,
+      "axis_roles": [
+        "cmb.planck_pr4_lensing_bandpower"
+      ]
     },
     "data/cmb_planck_pr4_lensing_bandpowers.csv": {
       "path": "data/cmb_planck_pr4_lensing_bandpowers.csv",
@@ -3641,7 +3687,8 @@
     "data/cmb_planck_pr4_lensing_windows.axes.json": {
       "path": "data/cmb_planck_pr4_lensing_windows.axes.json",
       "sha256": "e80e4023d2d248f8f5782519d5937d4ac0ea75820bf782ac1487614ee519ee15",
-      "byte_length": 938784
+      "byte_length": 938784,
+      "axis_roles": []
     },
     "data/cmb_planck_pr4_lensing_windows.csv": {
       "path": "data/cmb_planck_pr4_lensing_windows.csv",
@@ -3651,7 +3698,10 @@
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
       "sha256": "258b72171e4b5a7e6222bf15b16382962924b231991dcf96d7f9f093456d1ced",
-      "byte_length": 3749
+      "byte_length": 3749,
+      "axis_roles": [
+        "wimp.si_nucleon_cross_section"
+      ]
     },
     "data/dark_matter_lz_ws2022_ws2024_si.table.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.table.json",
@@ -3661,7 +3711,10 @@
     "data/dark_matter_xenonnt_sr0_si.axes.json": {
       "path": "data/dark_matter_xenonnt_sr0_si.axes.json",
       "sha256": "847768f096c19c0532ff13ece729254ea43076018bde27ddbe6e1685ba14a226",
-      "byte_length": 4709
+      "byte_length": 4709,
+      "axis_roles": [
+        "wimp.si_nucleon_cross_section"
+      ]
     },
     "data/dark_matter_xenonnt_sr0_si.table.json": {
       "path": "data/dark_matter_xenonnt_sr0_si.table.json",
@@ -3671,7 +3724,10 @@
     "data/dark_siren_gwtc5_h0_bins.axes.json": {
       "path": "data/dark_siren_gwtc5_h0_bins.axes.json",
       "sha256": "f71fb0ae501b00810e38235394b5378274533056e69463e5f9abd47f72b16b3d",
-      "byte_length": 3523
+      "byte_length": 3523,
+      "axis_roles": [
+        "siren.h0_draw_count"
+      ]
     },
     "data/dark_siren_gwtc5_h0_bins.table.json": {
       "path": "data/dark_siren_gwtc5_h0_bins.table.json",
@@ -3681,7 +3737,13 @@
     "data/des_y3_3x2pt.axes.json": {
       "path": "data/des_y3_3x2pt.axes.json",
       "sha256": "a8507f2e9ec5ef173df69ca97775e249e81461cbb832d62e54b6dc0eab158156",
-      "byte_length": 4892
+      "byte_length": 4892,
+      "axis_roles": [
+        "wl.des_y3_gammat",
+        "wl.des_y3_wtheta",
+        "wl.des_y3_xim",
+        "wl.des_y3_xip"
+      ]
     },
     "data/des_y3_3x2pt.cov.csv": {
       "path": "data/des_y3_3x2pt.cov.csv",
@@ -3696,7 +3758,13 @@
     "data/des_y6_3x2pt.axes.json": {
       "path": "data/des_y6_3x2pt.axes.json",
       "sha256": "d4c9e307c965f2a84b9f11d8dfa351991a1419454a6e226c5d0dfbe61e21427c",
-      "byte_length": 4888
+      "byte_length": 4888,
+      "axis_roles": [
+        "wl.des_y6_gammat",
+        "wl.des_y6_wtheta",
+        "wl.des_y6_xim",
+        "wl.des_y6_xip"
+      ]
     },
     "data/des_y6_3x2pt.cov.csv": {
       "path": "data/des_y6_3x2pt.cov.csv",
@@ -3711,7 +3779,13 @@
     "data/desi_dr1_fs_lrg2.axes.json": {
       "path": "data/desi_dr1_fs_lrg2.axes.json",
       "sha256": "6a1ca1ce1466608c28b7339528a49c1b22d0b19a90a653f62e3c62ca682594c1",
-      "byte_length": 663
+      "byte_length": 663,
+      "axis_roles": [
+        "bao.d_h_over_d_m",
+        "bao.d_v_over_r_d",
+        "growth.desi_lrg2",
+        "growth.desi_shapefit_m_plus_n"
+      ]
     },
     "data/desi_dr1_fs_lrg2.cov.json": {
       "path": "data/desi_dr1_fs_lrg2.cov.json",
@@ -3726,7 +3800,10 @@
     "data/desi_dr1_lrg2_multipoles.axes.json": {
       "path": "data/desi_dr1_lrg2_multipoles.axes.json",
       "sha256": "7319da2346c4902a207496fae946d4343b141fad7772368db6f740c40437b488",
-      "byte_length": 8223
+      "byte_length": 8223,
+      "axis_roles": [
+        "lss.desi_dr1_lrg2_rotated_power"
+      ]
     },
     "data/desi_dr1_lrg2_multipoles.csv": {
       "path": "data/desi_dr1_lrg2_multipoles.csv",
@@ -3746,7 +3823,10 @@
     "data/desi_dr1_lrg2_theory.axes.json": {
       "path": "data/desi_dr1_lrg2_theory.axes.json",
       "sha256": "d4d16f3980cc4d37338d5dab56aaf39df9749b41305fe2f9325911e995ddd945",
-      "byte_length": 133785
+      "byte_length": 133785,
+      "axis_roles": [
+        "lss.desi_dr1_lrg2_unwindowed_power"
+      ]
     },
     "data/desi_dr1_lrg2_theory.csv": {
       "path": "data/desi_dr1_lrg2_theory.csv",
@@ -3756,7 +3836,12 @@
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",
       "sha256": "8d891a330268245bcdb0526a9f95fd5dcc802550ba12d085de9f89b8366ce50c",
-      "byte_length": 1743
+      "byte_length": 1743,
+      "axis_roles": [
+        "bao.d_h_over_r_d",
+        "bao.d_m_over_r_d",
+        "bao.d_v_over_r_d"
+      ]
     },
     "data/desi_dr2_bao.cov.json": {
       "path": "data/desi_dr2_bao.cov.json",
@@ -3771,7 +3856,10 @@
     "data/dm_ddo154_little_things.axes.json": {
       "path": "data/dm_ddo154_little_things.axes.json",
       "sha256": "eb8b818b1c34ef4f7e3eca64ce3b8d09bf6f3cb5299fc84ce8ca6946e4a8e641",
-      "byte_length": 7306
+      "byte_length": 7306,
+      "axis_roles": [
+        "ddo154.circular_speed"
+      ]
     },
     "data/dm_ddo154_little_things.table.json": {
       "path": "data/dm_ddo154_little_things.table.json",
@@ -3781,7 +3869,10 @@
     "data/dm_lz_electron_alp.axes.json": {
       "path": "data/dm_lz_electron_alp.axes.json",
       "sha256": "714fc0a46ac3c84bfbb0648243554283ba4e0e4a76bbf1a27d60f5ddce0000a8",
-      "byte_length": 2950
+      "byte_length": 2950,
+      "axis_roles": [
+        "absorption.equivalent_gae"
+      ]
     },
     "data/dm_lz_electron_alp.table.json": {
       "path": "data/dm_lz_electron_alp.table.json",
@@ -3791,7 +3882,10 @@
     "data/dm_lz_electron_hidden_photon.axes.json": {
       "path": "data/dm_lz_electron_hidden_photon.axes.json",
       "sha256": "0ff1cdca060c0d1d0973afea7b13594944b707b99f48d83aa02fbe430e45ed5d",
-      "byte_length": 3000
+      "byte_length": 3000,
+      "axis_roles": [
+        "absorption.equivalent_kappa"
+      ]
     },
     "data/dm_lz_electron_hidden_photon.table.json": {
       "path": "data/dm_lz_electron_hidden_photon.table.json",
@@ -3801,7 +3895,11 @@
     "data/dovekie_split_axes.json": {
       "path": "data/dovekie_split_axes.json",
       "sha256": "fa1339490f795d5090779d95153be909865a07cc84e859a737657d0a21f5d106",
-      "byte_length": 3172
+      "byte_length": 3172,
+      "axis_roles": [
+        "sn.dovekie_des_modulus",
+        "sn.dovekie_legacy_modulus"
+      ]
     },
     "data/dovekie_split_cov.csv": {
       "path": "data/dovekie_split_cov.csv",
@@ -3821,7 +3919,12 @@
     "data/early_cmb.axes.json": {
       "path": "data/early_cmb.axes.json",
       "sha256": "b06d926109f99500f6883daef43c98519a9fbc4df3773e4d689268fd0cf2ffd9",
-      "byte_length": 422
+      "byte_length": 422,
+      "axis_roles": [
+        "cosmo.omega_b",
+        "early.omega_bc",
+        "early.theta_star"
+      ]
     },
     "data/early_cmb.cov.json": {
       "path": "data/early_cmb.cov.json",
@@ -3836,7 +3939,11 @@
     "data/eboss_dr16_overlap_desi_dr2_lya.axes.json": {
       "path": "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
       "sha256": "99c3fe9fd994a047fde7998d8895ab41e162aeb03e708b7452d69c220bf8292c",
-      "byte_length": 364
+      "byte_length": 364,
+      "axis_roles": [
+        "bao.d_h_over_r_d",
+        "bao.d_m_over_r_d"
+      ]
     },
     "data/eboss_dr16_overlap_desi_dr2_lya.cov.json": {
       "path": "data/eboss_dr16_overlap_desi_dr2_lya.cov.json",
@@ -3851,7 +3958,12 @@
     "data/eboss_dr16_qso_bao_rsd.axes.json": {
       "path": "data/eboss_dr16_qso_bao_rsd.axes.json",
       "sha256": "50363861917d2faa37fa5772184504535021fa999e89303f61b994786060a820",
-      "byte_length": 499
+      "byte_length": 499,
+      "axis_roles": [
+        "bao.d_h_over_r_d",
+        "bao.d_m_over_r_d",
+        "growth.f_sigma8"
+      ]
     },
     "data/eboss_dr16_qso_bao_rsd.cov.json": {
       "path": "data/eboss_dr16_qso_bao_rsd.cov.json",
@@ -3866,7 +3978,12 @@
     "data/eboss_lrg_dr16.axes.json": {
       "path": "data/eboss_lrg_dr16.axes.json",
       "sha256": "c6cc6c39e9ee062742de07ae9b5ac9c04b7c2da50307c31e10d6ca61c8e12c16",
-      "byte_length": 484
+      "byte_length": 484,
+      "axis_roles": [
+        "bao.d_h_over_r_d",
+        "bao.d_m_over_r_d",
+        "growth.f_sigma8"
+      ]
     },
     "data/eboss_lrg_dr16.cov.json": {
       "path": "data/eboss_lrg_dr16.cov.json",
@@ -3881,7 +3998,10 @@
     "data/erass1_redshift_counts.axes.json": {
       "path": "data/erass1_redshift_counts.axes.json",
       "sha256": "4e91ba41e768084624e9930fb299f650a142a60df903a06346e2b4f657edb7e2",
-      "byte_length": 982
+      "byte_length": 982,
+      "axis_roles": [
+        "cluster.erass1_count"
+      ]
     },
     "data/erass1_redshift_counts.table.json": {
       "path": "data/erass1_redshift_counts.table.json",
@@ -3891,7 +4011,10 @@
     "data/f25_jagb.axes.json": {
       "path": "data/f25_jagb.axes.json",
       "sha256": "e22ad0874e9f06a6fbfb9e81aa1fdb0d9e67c049fa6bf9feda784ea3bfdfe429",
-      "byte_length": 976
+      "byte_length": 976,
+      "axis_roles": [
+        "local_ladder.jagb_minus_trgb"
+      ]
     },
     "data/f25_jagb.table.json": {
       "path": "data/f25_jagb.table.json",
@@ -3901,7 +4024,10 @@
     "data/fermi_lat_2015_dwarf_bb.axes.json": {
       "path": "data/fermi_lat_2015_dwarf_bb.axes.json",
       "sha256": "c1abc60b13eecca2cd7b812d552a5ae470a497a219db6f2afd59a0f2c498f7bc",
-      "byte_length": 1575
+      "byte_length": 1575,
+      "axis_roles": [
+        "annihilation.sigma_v"
+      ]
     },
     "data/fermi_lat_2015_dwarf_bb.table.json": {
       "path": "data/fermi_lat_2015_dwarf_bb.table.json",
@@ -3911,7 +4037,11 @@
     "data/firas_distortion_mu.axes.json": {
       "path": "data/firas_distortion_mu.axes.json",
       "sha256": "456b7148879d1932aced3aa013e16eec7bbb4430effb2989c13446ef57f9240c",
-      "byte_length": 586
+      "byte_length": 586,
+      "axis_roles": [
+        "firas.mu_distortion",
+        "firas.tangent_coefficient"
+      ]
     },
     "data/firas_distortion_mu_design.csv": {
       "path": "data/firas_distortion_mu_design.csv",
@@ -3921,7 +4051,11 @@
     "data/firas_distortion_y.axes.json": {
       "path": "data/firas_distortion_y.axes.json",
       "sha256": "be44087469950bb06859cca44fdee43ea01b5e4fc0ae3ec307384e9882ad70db",
-      "byte_length": 583
+      "byte_length": 583,
+      "axis_roles": [
+        "firas.tangent_coefficient",
+        "firas.y_distortion"
+      ]
     },
     "data/firas_distortion_y_design.csv": {
       "path": "data/firas_distortion_y_design.csv",
@@ -3931,7 +4065,10 @@
     "data/firas_metric.axes.json": {
       "path": "data/firas_metric.axes.json",
       "sha256": "44f35d82f8de1706ae6b5d366a07fc0932ff8ba338fe64b262beae3809643f6d",
-      "byte_length": 7480
+      "byte_length": 7480,
+      "axis_roles": [
+        "firas.monopole_residual"
+      ]
     },
     "data/firas_metric_covariance.csv": {
       "path": "data/firas_metric_covariance.csv",
@@ -3946,7 +4083,10 @@
     "data/fluids_superpipe_oregon.axes.json": {
       "path": "data/fluids_superpipe_oregon.axes.json",
       "sha256": "0cb1d7fa2cad44e94244134b40eda54dd755f07e7313e26bdd17982c38257bd8",
-      "byte_length": 6412
+      "byte_length": 6412,
+      "axis_roles": [
+        "fluids.darcy_friction"
+      ]
     },
     "data/fluids_superpipe_oregon.table.json": {
       "path": "data/fluids_superpipe_oregon.table.json",
@@ -3956,7 +4096,10 @@
     "data/fluids_superpipe_princeton.axes.json": {
       "path": "data/fluids_superpipe_princeton.axes.json",
       "sha256": "be1811d2fb91521913a0dbfa8f3669a25a4a6b5bf01de774705ccfd5fc2434bf",
-      "byte_length": 2962
+      "byte_length": 2962,
+      "axis_roles": [
+        "fluids.darcy_friction"
+      ]
     },
     "data/fluids_superpipe_princeton.table.json": {
       "path": "data/fluids_superpipe_princeton.table.json",
@@ -3966,7 +4109,10 @@
     "data/frb_james_high_ism.axes.json": {
       "path": "data/frb_james_high_ism.axes.json",
       "sha256": "b76b6ab6ee7cc675725064f013c0449c5b7fc2ff946b09b2ed00744143f6662d",
-      "byte_length": 1516
+      "byte_length": 1516,
+      "axis_roles": [
+        "frb.catalog_event"
+      ]
     },
     "data/frb_james_high_ism.table.json": {
       "path": "data/frb_james_high_ism.table.json",
@@ -3976,7 +4122,10 @@
     "data/frb_james_ics.axes.json": {
       "path": "data/frb_james_ics.axes.json",
       "sha256": "0ecade06ade90a3214ca28748481e82e08f371e4c0dbc05322459100e37be1d7",
-      "byte_length": 3219
+      "byte_length": 3219,
+      "axis_roles": [
+        "frb.catalog_event"
+      ]
     },
     "data/frb_james_ics.table.json": {
       "path": "data/frb_james_ics.table.json",
@@ -3986,7 +4135,10 @@
     "data/frb_james_ics_redshifts.axes.json": {
       "path": "data/frb_james_ics_redshifts.axes.json",
       "sha256": "66fb785f861ce085393bea51c5faf7f209b052ce7386882a6a769ffc4d9c09ea",
-      "byte_length": 2377
+      "byte_length": 2377,
+      "axis_roles": [
+        "frb.catalog_event"
+      ]
     },
     "data/frb_james_ics_redshifts.table.json": {
       "path": "data/frb_james_ics_redshifts.table.json",
@@ -3996,7 +4148,10 @@
     "data/frb_macquart_askap.axes.json": {
       "path": "data/frb_macquart_askap.axes.json",
       "sha256": "b96c526cf5f697622910c218f60d8a5bd06a5ebc794c3fdc6cf0fdc6743231b6",
-      "byte_length": 924
+      "byte_length": 924,
+      "axis_roles": [
+        "frb.catalog_event"
+      ]
     },
     "data/frb_macquart_askap.table.json": {
       "path": "data/frb_macquart_askap.table.json",
@@ -4006,7 +4161,10 @@
     "data/galaxies_jwst_donnan.axes.json": {
       "path": "data/galaxies_jwst_donnan.axes.json",
       "sha256": "afd3a591f73cb8b85c859d467a4357e072a564d1dee2cb384f8ee4797bf3d742",
-      "byte_length": 4460
+      "byte_length": 4460,
+      "axis_roles": [
+        "galaxy.donnan_uv_density"
+      ]
     },
     "data/galaxies_jwst_donnan.table.json": {
       "path": "data/galaxies_jwst_donnan.table.json",
@@ -4016,7 +4174,10 @@
     "data/galaxies_jwst_labbe.axes.json": {
       "path": "data/galaxies_jwst_labbe.axes.json",
       "sha256": "b397f7b17b9449d368bebc8f0a5682d919098b8d0d057dc85e21946b91a507d5",
-      "byte_length": 1071
+      "byte_length": 1071,
+      "axis_roles": [
+        "galaxy.labbe_cumulative_mass"
+      ]
     },
     "data/galaxies_jwst_labbe.table.json": {
       "path": "data/galaxies_jwst_labbe.table.json",
@@ -4026,7 +4187,10 @@
     "data/galaxies_sfh_driver_mass.axes.json": {
       "path": "data/galaxies_sfh_driver_mass.axes.json",
       "sha256": "81df10550273c525cb4eeb53121fd7fb4940aa844643b7213005485e6edc8e58",
-      "byte_length": 3248
+      "byte_length": 3248,
+      "axis_roles": [
+        "galaxy.driver_log_mass_density"
+      ]
     },
     "data/galaxies_sfh_driver_mass.table.json": {
       "path": "data/galaxies_sfh_driver_mass.table.json",
@@ -4036,7 +4200,10 @@
     "data/galaxies_sfh_driver_sfr.axes.json": {
       "path": "data/galaxies_sfh_driver_sfr.axes.json",
       "sha256": "cf873ce516db855cd711642141d4216c83af3f94c2a26ab99e8af5dcf1c45cce",
-      "byte_length": 3209
+      "byte_length": 3209,
+      "axis_roles": [
+        "galaxy.driver_log_sfr_density"
+      ]
     },
     "data/galaxies_sfh_driver_sfr.table.json": {
       "path": "data/galaxies_sfh_driver_sfr.table.json",
@@ -4046,7 +4213,10 @@
     "data/galaxies_shmr_dr1_z01.axes.json": {
       "path": "data/galaxies_shmr_dr1_z01.axes.json",
       "sha256": "25c1584c778cd9588282781e5e75cf556ba991e5c9094d577ae6201ec9c73d28",
-      "byte_length": 3423
+      "byte_length": 3423,
+      "axis_roles": [
+        "galaxy.universe_machine_log_ratio_z01"
+      ]
     },
     "data/galaxies_shmr_dr1_z01.table.json": {
       "path": "data/galaxies_shmr_dr1_z01.table.json",
@@ -4056,7 +4226,10 @@
     "data/galaxies_smf_zfourge_z050_z075.axes.json": {
       "path": "data/galaxies_smf_zfourge_z050_z075.axes.json",
       "sha256": "70b9af9456980d8592c381c463290fec5d026b22e04ea3ee191c2f142dd5d0f3",
-      "byte_length": 2049
+      "byte_length": 2049,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z050_z075"
+      ]
     },
     "data/galaxies_smf_zfourge_z050_z075.cov.json": {
       "path": "data/galaxies_smf_zfourge_z050_z075.cov.json",
@@ -4071,7 +4244,10 @@
     "data/galaxies_smf_zfourge_z075_z100.axes.json": {
       "path": "data/galaxies_smf_zfourge_z075_z100.axes.json",
       "sha256": "5720b89e98bdb9a898f701f53300f684b11036f6c1d5ba385306bb43b2f028e6",
-      "byte_length": 1900
+      "byte_length": 1900,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z075_z100"
+      ]
     },
     "data/galaxies_smf_zfourge_z075_z100.cov.json": {
       "path": "data/galaxies_smf_zfourge_z075_z100.cov.json",
@@ -4086,7 +4262,10 @@
     "data/galaxies_smf_zfourge_z100_z125.axes.json": {
       "path": "data/galaxies_smf_zfourge_z100_z125.axes.json",
       "sha256": "b1570b75efbc06b9a5861329997296863844de80915bedae6c420793e5d17f5b",
-      "byte_length": 1751
+      "byte_length": 1751,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z100_z125"
+      ]
     },
     "data/galaxies_smf_zfourge_z100_z125.cov.json": {
       "path": "data/galaxies_smf_zfourge_z100_z125.cov.json",
@@ -4101,7 +4280,10 @@
     "data/galaxies_smf_zfourge_z125_z150.axes.json": {
       "path": "data/galaxies_smf_zfourge_z125_z150.axes.json",
       "sha256": "a377ac112cd083f8cc94b0e6a89ba8a9fcf468c9cd83f9f8fa62f86ae3fe04a6",
-      "byte_length": 1902
+      "byte_length": 1902,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z125_z150"
+      ]
     },
     "data/galaxies_smf_zfourge_z125_z150.cov.json": {
       "path": "data/galaxies_smf_zfourge_z125_z150.cov.json",
@@ -4116,7 +4298,10 @@
     "data/galaxies_smf_zfourge_z150_z200.axes.json": {
       "path": "data/galaxies_smf_zfourge_z150_z200.axes.json",
       "sha256": "934d75d3bb43ba9db509bec93925e0e4dfe280da4574cd229fe0a666b621af61",
-      "byte_length": 1753
+      "byte_length": 1753,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z150_z200"
+      ]
     },
     "data/galaxies_smf_zfourge_z150_z200.cov.json": {
       "path": "data/galaxies_smf_zfourge_z150_z200.cov.json",
@@ -4131,7 +4316,10 @@
     "data/galaxies_smf_zfourge_z200_z250.axes.json": {
       "path": "data/galaxies_smf_zfourge_z200_z250.axes.json",
       "sha256": "b9f37dc6a2168f0b8cec85db2af128016c3df43379c497c793b5925d2b50b05d",
-      "byte_length": 1604
+      "byte_length": 1604,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z200_z250"
+      ]
     },
     "data/galaxies_smf_zfourge_z200_z250.cov.json": {
       "path": "data/galaxies_smf_zfourge_z200_z250.cov.json",
@@ -4146,7 +4334,10 @@
     "data/galaxies_smf_zfourge_z250_z300.axes.json": {
       "path": "data/galaxies_smf_zfourge_z250_z300.axes.json",
       "sha256": "851c2c974c51f9cf1e486bbdbcd79bf4040817206aaa1cb2d4482182a205f515",
-      "byte_length": 1455
+      "byte_length": 1455,
+      "axis_roles": [
+        "galaxy.smf_per_ln_z250_z300"
+      ]
     },
     "data/galaxies_smf_zfourge_z250_z300.cov.json": {
       "path": "data/galaxies_smf_zfourge_z250_z300.cov.json",
@@ -4161,7 +4352,11 @@
     "data/gravity_zhu_2019_joint.axes.json": {
       "path": "data/gravity_zhu_2019_joint.axes.json",
       "sha256": "0ac0f2610bdefb07db8d3c28636755a64137ea98e5ab46d622c353ffc8c42536",
-      "byte_length": 393
+      "byte_length": 393,
+      "axis_roles": [
+        "pulsar.zhu_dipole_coordinate",
+        "pulsar.zhu_drift_coordinate"
+      ]
     },
     "data/gravity_zhu_2019_joint.cov.json": {
       "path": "data/gravity_zhu_2019_joint.cov.json",
@@ -4176,7 +4371,10 @@
     "data/grb_a118.axes.json": {
       "path": "data/grb_a118.axes.json",
       "sha256": "cf8a9b2451e7e2663fc563ed944a0458dbb1a138be29474941ea3d491b7202bb",
-      "byte_length": 16444
+      "byte_length": 16444,
+      "axis_roles": [
+        "grb.catalog_event"
+      ]
     },
     "data/grb_a118.table.json": {
       "path": "data/grb_a118.table.json",
@@ -4186,7 +4384,10 @@
     "data/grb_platinum.axes.json": {
       "path": "data/grb_platinum.axes.json",
       "sha256": "c1d8488068a7b431bb5e95707d1beab33b92297e240a22c64080529e3afd5069",
-      "byte_length": 7050
+      "byte_length": 7050,
+      "axis_roles": [
+        "grb.catalog_event"
+      ]
     },
     "data/grb_platinum.table.json": {
       "path": "data/grb_platinum.table.json",
@@ -4196,7 +4397,10 @@
     "data/gw170817_h0_bins.axes.json": {
       "path": "data/gw170817_h0_bins.axes.json",
       "sha256": "39f3bc2c1824cab4f95c5d5ccc9767935b5c63b1c054083db3040b5e89125335",
-      "byte_length": 42848
+      "byte_length": 42848,
+      "axis_roles": [
+        "siren.h0_bin_count"
+      ]
     },
     "data/gw170817_h0_bins.table.json": {
       "path": "data/gw170817_h0_bins.table.json",
@@ -4206,7 +4410,11 @@
     "data/h0dn_v00_h0_mb_axes.json": {
       "path": "data/h0dn_v00_h0_mb_axes.json",
       "sha256": "d2fbc4dd8db130cb102e50e814cbe9950511aa126c30775a82d7437bb90fdbc6",
-      "byte_length": 348
+      "byte_length": 348,
+      "axis_roles": [
+        "h0dn.five_log10_h0",
+        "sn.m_b_pantheon_plus"
+      ]
     },
     "data/h0dn_v00_h0_mb_cov.json": {
       "path": "data/h0dn_v00_h0_mb_cov.json",
@@ -4221,7 +4429,10 @@
     "data/helium_lambda_greywall.axes.json": {
       "path": "data/helium_lambda_greywall.axes.json",
       "sha256": "26532f8ffab9206906c9e124a96a9ba404a672adfe421912ee3fdce07629e801",
-      "byte_length": 1581
+      "byte_length": 1581,
+      "axis_roles": [
+        "helium_lambda.second_sound_speed"
+      ]
     },
     "data/helium_lambda_greywall.table.json": {
       "path": "data/helium_lambda_greywall.table.json",
@@ -4231,7 +4442,10 @@
     "data/hsc_y3_dalal.axes.json": {
       "path": "data/hsc_y3_dalal.axes.json",
       "sha256": "db63d1a4f2e83968252e4e0b5bd77124b4de7388a5d4862792f2ae5add417f25",
-      "byte_length": 7210
+      "byte_length": 7210,
+      "axis_roles": [
+        "wl.hsc_y3_ee"
+      ]
     },
     "data/hsc_y3_dalal.cov.csv": {
       "path": "data/hsc_y3_dalal.cov.csv",
@@ -4246,7 +4460,11 @@
     "data/hsc_y3_li.axes.json": {
       "path": "data/hsc_y3_li.axes.json",
       "sha256": "0d6e08f45d5cd4c1c8972ffdefc2b2a1460a0d99339258b936e0674d9bf1a754",
-      "byte_length": 6217
+      "byte_length": 6217,
+      "axis_roles": [
+        "wl.hsc_y3_xim",
+        "wl.hsc_y3_xip"
+      ]
     },
     "data/hsc_y3_li.cov.csv": {
       "path": "data/hsc_y3_li.cov.csv",
@@ -4261,7 +4479,10 @@
     "data/kamland_geoneutrinos_2022_period3.axes.json": {
       "path": "data/kamland_geoneutrinos_2022_period3.axes.json",
       "sha256": "39d0d71a9bfebb265a248161000f07eb1d73fd26801d5c098e39c2e021ca585b",
-      "byte_length": 2708
+      "byte_length": 2708,
+      "axis_roles": [
+        "geoneutrinos.kamland_prompt_bin"
+      ]
     },
     "data/kamland_geoneutrinos_2022_period3.table.json": {
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
@@ -4271,7 +4492,10 @@
     "data/kids_1000_cosebis.axes.json": {
       "path": "data/kids_1000_cosebis.axes.json",
       "sha256": "cffb1716f4bf10e1a1531452a014b20ff38aacd30296e91dbe243298ae7ba5a8",
-      "byte_length": 9320
+      "byte_length": 9320,
+      "axis_roles": [
+        "wl.kids1000_e_mode"
+      ]
     },
     "data/kids_1000_cosebis.cov.csv": {
       "path": "data/kids_1000_cosebis.cov.csv",
@@ -4286,7 +4510,10 @@
     "data/mantz_fgas.axes.json": {
       "path": "data/mantz_fgas.axes.json",
       "sha256": "61ca79ed8554ab502053180006d078932c41fa46fd022b40eff1ac9302da804f",
-      "byte_length": 5895
+      "byte_length": 5895,
+      "axis_roles": [
+        "cluster.fgas_reference"
+      ]
     },
     "data/mantz_fgas.table.json": {
       "path": "data/mantz_fgas.table.json",
@@ -4296,7 +4523,10 @@
     "data/maoz_graur_dtd.axes.json": {
       "path": "data/maoz_graur_dtd.axes.json",
       "sha256": "8a881f22f8249d15e80543bc36f085f2f59fde0658128ab4c2fbc8c5fad5fece",
-      "byte_length": 2314
+      "byte_length": 2314,
+      "axis_roles": [
+        "sn.dtd_strength"
+      ]
     },
     "data/maoz_graur_dtd.table.json": {
       "path": "data/maoz_graur_dtd.table.json",
@@ -4306,7 +4536,10 @@
     "data/maoz_graur_rates.axes.json": {
       "path": "data/maoz_graur_rates.axes.json",
       "sha256": "d678aead7589da75ae5129d66676359fa37a90f858ecdfe1aa7ee26fd22d32af",
-      "byte_length": 3016
+      "byte_length": 3016,
+      "axis_roles": [
+        "sn.compiled_ia_rate"
+      ]
     },
     "data/maoz_graur_rates.table.json": {
       "path": "data/maoz_graur_rates.table.json",
@@ -4316,7 +4549,10 @@
     "data/megamaser_2020_disks.axes.json": {
       "path": "data/megamaser_2020_disks.axes.json",
       "sha256": "254ee61bd076603854e3d6b99a2d9b42a3ab9033789d32bff18a59d00b894338",
-      "byte_length": 911
+      "byte_length": 911,
+      "axis_roles": [
+        "maser.cmb_optical_recession"
+      ]
     },
     "data/megamaser_2020_disks.table.json": {
       "path": "data/megamaser_2020_disks.table.json",
@@ -4326,7 +4562,10 @@
     "data/na64_mu_2022_pilot.axes.json": {
       "path": "data/na64_mu_2022_pilot.axes.json",
       "sha256": "4be48ad1902bcfec6654ec4f4d06da0e25ee0adee7477aa2826e4e6b00171d3e",
-      "byte_length": 2286
+      "byte_length": 2286,
+      "axis_roles": [
+        "na64.reference_equivalent_coupling"
+      ]
     },
     "data/na64_mu_2022_pilot.table.json": {
       "path": "data/na64_mu_2022_pilot.table.json",
@@ -4336,7 +4575,10 @@
     "data/na64_mu_fig4_ccfr.axes.json": {
       "path": "data/na64_mu_fig4_ccfr.axes.json",
       "sha256": "a27b6407ccb5aa32a340e1834957a490532623100bf4d3ebb5f5a4c98f13a4ba",
-      "byte_length": 2131
+      "byte_length": 2131,
+      "axis_roles": [
+        "trident.zprime_coupling"
+      ]
     },
     "data/na64_mu_fig4_ccfr.table.json": {
       "path": "data/na64_mu_fig4_ccfr.table.json",
@@ -4346,7 +4588,10 @@
     "data/pantheon_calibrator_axes.json": {
       "path": "data/pantheon_calibrator_axes.json",
       "sha256": "76afb77dd0179aa7b1cf543116e0c6f1364b1b44d7e25dc3ea15c836ba77c0df",
-      "byte_length": 226
+      "byte_length": 226,
+      "axis_roles": [
+        "sn.m_b_pantheon_plus"
+      ]
     },
     "data/pantheon_calibrator_cov.csv": {
       "path": "data/pantheon_calibrator_cov.csv",
@@ -4371,7 +4616,10 @@
     "data/pantheon_disjoint_axes.json": {
       "path": "data/pantheon_disjoint_axes.json",
       "sha256": "a91a6a3131257f4f879dc9836784a623e4ee0f99d743ae3d3bd99687d5ad7704",
-      "byte_length": 2900
+      "byte_length": 2900,
+      "axis_roles": [
+        "sn.pantheon_disjoint_mb"
+      ]
     },
     "data/pantheon_disjoint_cov.csv": {
       "path": "data/pantheon_disjoint_cov.csv",
@@ -4411,12 +4659,22 @@
     "data/particle_bs_phase.axes.json": {
       "path": "data/particle_bs_phase.axes.json",
       "sha256": "ce5b2a5959e626e2ac1c01c75d525d0fa0e4a68a486ca9024ce4677bc4e3b695",
-      "byte_length": 564
+      "byte_length": 564,
+      "axis_roles": [
+        "bs.decay_phase_rad",
+        "bs.lambda_abs",
+        "bs.oscillation_per_ps",
+        "bs.width_difference_per_ps"
+      ]
     },
     "data/particle_charm_cp.axes.json": {
       "path": "data/particle_charm_cp.axes.json",
       "sha256": "b63d1730c1d823fbb708f2c9b0f60085de119237571f722021e4e6b2c40fafc5",
-      "byte_length": 323
+      "byte_length": 323,
+      "axis_roles": [
+        "charm.direct_cp_kk",
+        "charm.direct_cp_pipi"
+      ]
     },
     "data/particle_charm_cp.cov.json": {
       "path": "data/particle_charm_cp.cov.json",
@@ -4431,7 +4689,10 @@
     "data/particle_higgs_cms_diphoton.axes.json": {
       "path": "data/particle_higgs_cms_diphoton.axes.json",
       "sha256": "c4be81e4eb07cf2a2b6efc1397c88eed78cb1bfe0b54586f928c2484f1ee114f",
-      "byte_length": 76100
+      "byte_length": 76100,
+      "axis_roles": [
+        "higgs.cms_diphoton_profile_q"
+      ]
     },
     "data/particle_higgs_cms_diphoton.table.json": {
       "path": "data/particle_higgs_cms_diphoton.table.json",
@@ -4441,7 +4702,10 @@
     "data/particle_pipi_besiii_v4.axes.json": {
       "path": "data/particle_pipi_besiii_v4.axes.json",
       "sha256": "b53e2604333d8b560d455988a639710a952b3ed3e8d37515f5aa9cdbb8363100",
-      "byte_length": 7232
+      "byte_length": 7232,
+      "axis_roles": [
+        "particle.pipi_bare_cross_section_nb"
+      ]
     },
     "data/particle_pipi_besiii_v4.table.json": {
       "path": "data/particle_pipi_besiii_v4.table.json",
@@ -4451,7 +4715,10 @@
     "data/particle_pipi_besiii_v4_stat_cov.axes.json": {
       "path": "data/particle_pipi_besiii_v4_stat_cov.axes.json",
       "sha256": "af1e81ac2ad33c040873b6f6aa35fbf87f8172015206b10e09febf2c00cd046e",
-      "byte_length": 245033
+      "byte_length": 245033,
+      "axis_roles": [
+        "particle.pipi_cross_section_stat_covariance_nb2"
+      ]
     },
     "data/particle_pipi_besiii_v4_stat_cov.table.json": {
       "path": "data/particle_pipi_besiii_v4_stat_cov.table.json",
@@ -4461,7 +4728,10 @@
     "data/particle_pipi_kloe18.axes.json": {
       "path": "data/particle_pipi_kloe18.axes.json",
       "sha256": "79ff664fbe26df7f75b2c1281b0e9b8033cb8dfc4c1644568925894106d1bd50",
-      "byte_length": 5633
+      "byte_length": 5633,
+      "axis_roles": [
+        "particle.pipi_bare_cross_section_nb"
+      ]
     },
     "data/particle_pipi_kloe18.table.json": {
       "path": "data/particle_pipi_kloe18.table.json",
@@ -4471,7 +4741,10 @@
     "data/particle_pipi_kloe18_total_cov.axes.json": {
       "path": "data/particle_pipi_kloe18_total_cov.axes.json",
       "sha256": "b748638812f49d3cdec72e4a144161bc2e40d2a9a7218695380d0872fe9492a8",
-      "byte_length": 150183
+      "byte_length": 150183,
+      "axis_roles": [
+        "particle.pipi_total_covariance_nb2"
+      ]
     },
     "data/particle_pipi_kloe18_total_cov.table.json": {
       "path": "data/particle_pipi_kloe18_total_cov.table.json",
@@ -4481,7 +4754,11 @@
     "data/particle_qcd_opal_2001.axes.json": {
       "path": "data/particle_qcd_opal_2001.axes.json",
       "sha256": "6fbbe1496a3734229829cf8bebd382444f11bc4b9e37e553581cb19f57621fef",
-      "byte_length": 361
+      "byte_length": 361,
+      "axis_roles": [
+        "qcd.ca_over_cf",
+        "qcd.tr_over_cf"
+      ]
     },
     "data/particle_qcd_opal_2001.cov.json": {
       "path": "data/particle_qcd_opal_2001.cov.json",
@@ -4496,7 +4773,11 @@
     "data/particle_top_helicity.axes.json": {
       "path": "data/particle_top_helicity.axes.json",
       "sha256": "ca8aab6f8c4d5f9fbab17623507af0569ba9e29ba47db03ac47bb1168c501bb5",
-      "byte_length": 333
+      "byte_length": 333,
+      "axis_roles": [
+        "top.w_left_fraction",
+        "top.w_longitudinal_fraction"
+      ]
     },
     "data/particle_top_helicity.cov.json": {
       "path": "data/particle_top_helicity.cov.json",
@@ -4511,7 +4792,12 @@
     "data/particle_zpole_lep.axes.json": {
       "path": "data/particle_zpole_lep.axes.json",
       "sha256": "9b6760ff231ccadb782b54465ae0e36394b15086fa7423ed33359adbb2252557",
-      "byte_length": 478
+      "byte_length": 478,
+      "axis_roles": [
+        "ew.lep_hadronic_peak_nb",
+        "ew.lep_hadronic_to_leptonic_width",
+        "ew.lep_z_mass_gev"
+      ]
     },
     "data/particle_zpole_lep.cov.json": {
       "path": "data/particle_zpole_lep.cov.json",
@@ -4526,7 +4812,12 @@
     "data/plik_lite.axes.json": {
       "path": "data/plik_lite.axes.json",
       "sha256": "de90c9a4e9ec303e93163f4c236f9d365658a16907d43869b98474864089c108",
-      "byte_length": 61665
+      "byte_length": 61665,
+      "axis_roles": [
+        "cmb.plik_lite_ee_bandpower",
+        "cmb.plik_lite_te_bandpower",
+        "cmb.plik_lite_tt_bandpower"
+      ]
     },
     "data/plik_lite_bandpowers.csv": {
       "path": "data/plik_lite_bandpowers.csv",
@@ -4536,7 +4827,10 @@
     "data/plik_lite_calibration.axes.json": {
       "path": "data/plik_lite_calibration.axes.json",
       "sha256": "32b63612234bcff9d84ca174d40852f5f0ad6c4eaa979a8cff89f312e41558d5",
-      "byte_length": 186
+      "byte_length": 186,
+      "axis_roles": [
+        "cmb.plik_lite_calibration"
+      ]
     },
     "data/plik_lite_calibration_cross.csv": {
       "path": "data/plik_lite_calibration_cross.csv",
@@ -4551,7 +4845,8 @@
     "data/plik_lite_multipoles.axes.json": {
       "path": "data/plik_lite_multipoles.axes.json",
       "sha256": "84c70f331d8e2fdbea9a230e10386eeb44819812dd013d3832237f28e06ba147",
-      "byte_length": 151706
+      "byte_length": 151706,
+      "axis_roles": []
     },
     "data/plik_lite_weights.csv": {
       "path": "data/plik_lite_weights.csv",
@@ -4561,7 +4856,10 @@
     "data/psp_qtn_density.axes.json": {
       "path": "data/psp_qtn_density.axes.json",
       "sha256": "e59a95449ae3661ea0108545130bfc709629e80c560c03fe2a60f2bc37fd9aac",
-      "byte_length": 12125
+      "byte_length": 12125,
+      "axis_roles": [
+        "psp_qtn.electron_number_density"
+      ]
     },
     "data/psp_qtn_density.table.json": {
       "path": "data/psp_qtn_density.table.json",
@@ -4571,7 +4869,10 @@
     "data/psp_solar_wind.axes.json": {
       "path": "data/psp_solar_wind.axes.json",
       "sha256": "899692327008d4d43e82ca0699023c16cf3279507d0de7f87b85d6c312582927",
-      "byte_length": 958
+      "byte_length": 958,
+      "axis_roles": [
+        "psp_solar_wind.mean_field_magnitude"
+      ]
     },
     "data/psp_solar_wind.table.json": {
       "path": "data/psp_solar_wind.table.json",
@@ -4581,7 +4882,10 @@
     "data/pv_desi_dr1_consensus.axes.json": {
       "path": "data/pv_desi_dr1_consensus.axes.json",
       "sha256": "00623d57140a0ba9b4de250b7f2cb278a0dc8080a67d76acb52410e7e8791e45",
-      "byte_length": 236
+      "byte_length": 236,
+      "axis_roles": [
+        "growth.f_sigma8"
+      ]
     },
     "data/pv_desi_dr1_consensus.cov.json": {
       "path": "data/pv_desi_dr1_consensus.cov.json",
@@ -4596,7 +4900,10 @@
     "data/quasar_lusso_fluxes.axes.json": {
       "path": "data/quasar_lusso_fluxes.axes.json",
       "sha256": "7cd4e2e8709854d508d18cdcfee2f765e4119c1d3e818305f28da287858b2b1c",
-      "byte_length": 379719
+      "byte_length": 379719,
+      "axis_roles": [
+        "quasar.catalog_source"
+      ]
     },
     "data/quasar_lusso_fluxes.table.json": {
       "path": "data/quasar_lusso_fluxes.table.json",
@@ -4606,7 +4913,11 @@
     "data/radius_hydrogen_2026.axes.json": {
       "path": "data/radius_hydrogen_2026.axes.json",
       "sha256": "9aab86b2b7bfc55c4767ee7bf5d79081fd5bea292b0050654b46cd8dc92201d4",
-      "byte_length": 365
+      "byte_length": 365,
+      "axis_roles": [
+        "hydrogen.charge_radius_fm",
+        "hydrogen.rydberg_per_metre"
+      ]
     },
     "data/radius_hydrogen_2026.cov.json": {
       "path": "data/radius_hydrogen_2026.cov.json",
@@ -4621,7 +4932,10 @@
     "data/reion_hera_phase2_spw01.axes.json": {
       "path": "data/reion_hera_phase2_spw01.axes.json",
       "sha256": "be0c61360029b85dae7c5991ee089ea5fab8d6f6f03fbd4f04a5c166af145029",
-      "byte_length": 1410
+      "byte_length": 1410,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw01.cov.json": {
       "path": "data/reion_hera_phase2_spw01.cov.json",
@@ -4636,7 +4950,10 @@
     "data/reion_hera_phase2_spw02.axes.json": {
       "path": "data/reion_hera_phase2_spw02.axes.json",
       "sha256": "d913834ef771a3bb88c37d26c9c0eec4995c7b83df244d7ec9ef1cdbe50f8525",
-      "byte_length": 1279
+      "byte_length": 1279,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw02.cov.json": {
       "path": "data/reion_hera_phase2_spw02.cov.json",
@@ -4651,7 +4968,10 @@
     "data/reion_hera_phase2_spw03.axes.json": {
       "path": "data/reion_hera_phase2_spw03.axes.json",
       "sha256": "37c1a4baa58c8794b380c8e60daf81bb2aa08ab1e5b5e9686889b5936a36d1b4",
-      "byte_length": 1410
+      "byte_length": 1410,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw03.cov.json": {
       "path": "data/reion_hera_phase2_spw03.cov.json",
@@ -4666,7 +4986,10 @@
     "data/reion_hera_phase2_spw04.axes.json": {
       "path": "data/reion_hera_phase2_spw04.axes.json",
       "sha256": "b4b0a5cfb7da38b4c6cb5757495670e57cce79a028489b10be5ef87a0fd89557",
-      "byte_length": 886
+      "byte_length": 886,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw04.cov.json": {
       "path": "data/reion_hera_phase2_spw04.cov.json",
@@ -4681,7 +5004,10 @@
     "data/reion_hera_phase2_spw05.axes.json": {
       "path": "data/reion_hera_phase2_spw05.axes.json",
       "sha256": "e157a9250ad7dad22b804bb7ad0bd26c7d1a169e8f7054db671201200cc4f0cf",
-      "byte_length": 1410
+      "byte_length": 1410,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw05.cov.json": {
       "path": "data/reion_hera_phase2_spw05.cov.json",
@@ -4696,7 +5022,10 @@
     "data/reion_hera_phase2_spw06.axes.json": {
       "path": "data/reion_hera_phase2_spw06.axes.json",
       "sha256": "9ad122491bccb822294b96a17a5ddecc63cd6bde8fba85638d3b5930391c16b0",
-      "byte_length": 1279
+      "byte_length": 1279,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw06.cov.json": {
       "path": "data/reion_hera_phase2_spw06.cov.json",
@@ -4711,7 +5040,10 @@
     "data/reion_hera_phase2_spw07.axes.json": {
       "path": "data/reion_hera_phase2_spw07.axes.json",
       "sha256": "93b37289335b7adf49a467f848c3b6cd78f94e3ecbf02602066f02a1926c4e0b",
-      "byte_length": 1148
+      "byte_length": 1148,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw07.cov.json": {
       "path": "data/reion_hera_phase2_spw07.cov.json",
@@ -4726,7 +5058,10 @@
     "data/reion_hera_phase2_spw08.axes.json": {
       "path": "data/reion_hera_phase2_spw08.axes.json",
       "sha256": "f858bb0a4a9c41cc77b11c77dffdc4d4713dcc27f35b96626b8322d47f2bbc70",
-      "byte_length": 1017
+      "byte_length": 1017,
+      "axis_roles": [
+        "hera.phase2_bandpower"
+      ]
     },
     "data/reion_hera_phase2_spw08.cov.json": {
       "path": "data/reion_hera_phase2_spw08.cov.json",
@@ -4741,7 +5076,10 @@
     "data/said_2020_growth.axes.json": {
       "path": "data/said_2020_growth.axes.json",
       "sha256": "cb99a9de53cf0558df87407351e71046077f706502b2f2643a2013dac63336f8",
-      "byte_length": 230
+      "byte_length": 230,
+      "axis_roles": [
+        "growth.f_sigma8"
+      ]
     },
     "data/said_2020_growth.cov.json": {
       "path": "data/said_2020_growth.cov.json",
@@ -4766,7 +5104,10 @@
     "data/shoes_flow.axes.json": {
       "path": "data/shoes_flow.axes.json",
       "sha256": "980d79886a1fd1330ee47fee9954f70a9a152ed3cab9d23a614d8be45e557fac",
-      "byte_length": 209
+      "byte_length": 209,
+      "axis_roles": [
+        "sn.flow_magnitude"
+      ]
     },
     "data/shoes_flow.cov.json": {
       "path": "data/shoes_flow.cov.json",
@@ -4781,7 +5122,10 @@
     "data/shoes_mb.axes.json": {
       "path": "data/shoes_mb.axes.json",
       "sha256": "f6dbdb7602fe8264cd87a2d76fb908511a2b0f1352d31ea5e132b960c49ee03d",
-      "byte_length": 214
+      "byte_length": 214,
+      "axis_roles": [
+        "sn.m_b_pantheon_plus"
+      ]
     },
     "data/shoes_mb.cov.json": {
       "path": "data/shoes_mb.cov.json",
@@ -4796,7 +5140,11 @@
     "data/shoes_r22.axes.json": {
       "path": "data/shoes_r22.axes.json",
       "sha256": "3a13a0aa7b9f1648cf2250095b25a900bbe2f5767f64499e1040cc5682f85bba",
-      "byte_length": 337
+      "byte_length": 337,
+      "axis_roles": [
+        "sn.flow_magnitude",
+        "sn.m_b_pantheon_plus"
+      ]
     },
     "data/shoes_r22.cov.json": {
       "path": "data/shoes_r22.cov.json",
@@ -4816,7 +5164,12 @@
     "data/sky_clocks_bacon_2025.axes.json": {
       "path": "data/sky_clocks_bacon_2025.axes.json",
       "sha256": "ed0fb859e8532d8275aac2f3b0e1be6d8575271cb8d8b2e626e7cc2545d3faee",
-      "byte_length": 512
+      "byte_length": 512,
+      "axis_roles": [
+        "optical_clock.al_over_sr",
+        "optical_clock.al_over_yb",
+        "optical_clock.yb_over_sr"
+      ]
     },
     "data/sky_clocks_bacon_2025.cov.json": {
       "path": "data/sky_clocks_bacon_2025.cov.json",
@@ -4831,7 +5184,10 @@
     "data/slsne_inserra_400.axes.json": {
       "path": "data/slsne_inserra_400.axes.json",
       "sha256": "421d2b9d9af9d3afe2f0e4074aa21a393ac63b9e9f667f9d09b2c35eb55a4e1d",
-      "byte_length": 2811
+      "byte_length": 2811,
+      "axis_roles": [
+        "slsn.catalog_event"
+      ]
     },
     "data/slsne_inserra_400.table.json": {
       "path": "data/slsne_inserra_400.table.json",
@@ -4841,7 +5197,10 @@
     "data/sn_type_ii_hamuy_pinto_cmb.axes.json": {
       "path": "data/sn_type_ii_hamuy_pinto_cmb.axes.json",
       "sha256": "d4c780c7d97398795cded19b52b569d5a338811fc2584da9fffaab4d876c8546",
-      "byte_length": 2332
+      "byte_length": 2332,
+      "axis_roles": [
+        "type_ii.plateau_event"
+      ]
     },
     "data/sn_type_ii_hamuy_pinto_cmb.table.json": {
       "path": "data/sn_type_ii_hamuy_pinto_cmb.table.json",
@@ -4851,7 +5210,10 @@
     "data/sn_type_ii_hamuy_pinto_i_band.axes.json": {
       "path": "data/sn_type_ii_hamuy_pinto_i_band.axes.json",
       "sha256": "0981d8dad77247e6ed7325d82146ef80eda6372b9308baf8054ef3f008108d4c",
-      "byte_length": 2197
+      "byte_length": 2197,
+      "axis_roles": [
+        "type_ii.plateau_event"
+      ]
     },
     "data/sn_type_ii_hamuy_pinto_i_band.table.json": {
       "path": "data/sn_type_ii_hamuy_pinto_i_band.table.json",
@@ -4861,7 +5223,10 @@
     "data/sn_type_ii_hamuy_pinto_plateau.axes.json": {
       "path": "data/sn_type_ii_hamuy_pinto_plateau.axes.json",
       "sha256": "4eb1b94f542eebdd0dcd6451e0299dee9ccc002340ed0f12c4b9cf940640156f",
-      "byte_length": 2474
+      "byte_length": 2474,
+      "axis_roles": [
+        "type_ii.plateau_event"
+      ]
     },
     "data/sn_type_ii_hamuy_pinto_plateau.table.json": {
       "path": "data/sn_type_ii_hamuy_pinto_plateau.table.json",
@@ -4871,7 +5236,15 @@
     "data/sno_three_phase.axes.json": {
       "path": "data/sno_three_phase.axes.json",
       "sha256": "c588a1b7d4c2e37ddad08de132523422877689ab73bc10cf23793721876fae3a",
-      "byte_length": 738
+      "byte_length": 738,
+      "axis_roles": [
+        "sno_three.a0",
+        "sno_three.a1",
+        "sno_three.c0",
+        "sno_three.c1",
+        "sno_three.c2",
+        "sno_three.flux"
+      ]
     },
     "data/sno_three_phase.cov.json": {
       "path": "data/sno_three_phase.cov.json",
@@ -4886,7 +5259,12 @@
     "data/solar_neutrino_sno_salt.axes.json": {
       "path": "data/solar_neutrino_sno_salt.axes.json",
       "sha256": "e7f7143269a3d674d9649805b831e4ffa56ef4f441a7224e72346a48ec83dc8e",
-      "byte_length": 516
+      "byte_length": 516,
+      "axis_roles": [
+        "solar_neutrino.sno_cc_flux",
+        "solar_neutrino.sno_es_flux",
+        "solar_neutrino.sno_nc_flux"
+      ]
     },
     "data/solar_neutrino_sno_salt.cov.json": {
       "path": "data/solar_neutrino_sno_salt.cov.json",
@@ -4901,7 +5279,10 @@
     "data/spt_d1_ee_tail.axes.json": {
       "path": "data/spt_d1_ee_tail.axes.json",
       "sha256": "c77a3799d78d3240fc6a03c55a17b7238285e043eb9e88f0a28de9963747e019",
-      "byte_length": 2017
+      "byte_length": 2017,
+      "axis_roles": [
+        "cmb.spt_d1_ee_bandpower"
+      ]
     },
     "data/spt_d1_ee_tail_bandpowers.csv": {
       "path": "data/spt_d1_ee_tail_bandpowers.csv",
@@ -4916,7 +5297,10 @@
     "data/spt_d1_ee_tail_multipoles.axes.json": {
       "path": "data/spt_d1_ee_tail_multipoles.axes.json",
       "sha256": "4464f59a701b22c4b324e3ff0efdbd1d91171b8b316835de6aeb2ff432c0b2b4",
-      "byte_length": 403191
+      "byte_length": 403191,
+      "axis_roles": [
+        "cmb.primary_ee_spectrum"
+      ]
     },
     "data/spt_d1_ee_tail_windows.csv": {
       "path": "data/spt_d1_ee_tail_windows.csv",
@@ -4926,7 +5310,10 @@
     "data/stars_47tuc_kowalski_opacity.axes.json": {
       "path": "data/stars_47tuc_kowalski_opacity.axes.json",
       "sha256": "61b8b1afd22a59819c704adc8b6a81b12a9bb5fe02e6eb64e2ad2cf384991a90",
-      "byte_length": 344
+      "byte_length": 344,
+      "axis_roles": [
+        "ngc6397.cooling_time"
+      ]
     },
     "data/stars_47tuc_kowalski_opacity.table.json": {
       "path": "data/stars_47tuc_kowalski_opacity.table.json",
@@ -4936,7 +5323,10 @@
     "data/stars_47tuc_salaris_peak.axes.json": {
       "path": "data/stars_47tuc_salaris_peak.axes.json",
       "sha256": "112c012f4a8cb95ce83b61ffc90de2ffefdb7492983917503002dfed7fee3312",
-      "byte_length": 519
+      "byte_length": 519,
+      "axis_roles": [
+        "tuc47.peak_bin_magnitude"
+      ]
     },
     "data/stars_47tuc_salaris_peak.table.json": {
       "path": "data/stars_47tuc_salaris_peak.table.json",
@@ -4946,7 +5336,10 @@
     "data/stars_pop_age_glazebrook.axes.json": {
       "path": "data/stars_pop_age_glazebrook.axes.json",
       "sha256": "a5d8ecf17642a1f90f1f1c06a04b2769c25ad7623aeaafc0386c33fafd0d9fab",
-      "byte_length": 243
+      "byte_length": 243,
+      "axis_roles": [
+        "zfuds7329.half_mass_lookback"
+      ]
     },
     "data/stars_pop_age_glazebrook.table.json": {
       "path": "data/stars_pop_age_glazebrook.table.json",
@@ -4956,7 +5349,10 @@
     "data/stars_subgiant_bond_2013_errors.axes.json": {
       "path": "data/stars_subgiant_bond_2013_errors.axes.json",
       "sha256": "d5aede4ab31242aeed46fde6b1cd2ad88d07a1d2289502e3255f549a88eaaf0f",
-      "byte_length": 1056
+      "byte_length": 1056,
+      "axis_roles": [
+        "hd140283.elapsed_age"
+      ]
     },
     "data/stars_subgiant_bond_2013_errors.table.json": {
       "path": "data/stars_subgiant_bond_2013_errors.table.json",
@@ -4966,7 +5362,10 @@
     "data/sz_tcmb_hurier_2014.axes.json": {
       "path": "data/sz_tcmb_hurier_2014.axes.json",
       "sha256": "10f3927c13dba7f84ea6120810b1b8d01ae186519ab371e0b03a9fc104f1d9f8",
-      "byte_length": 2743
+      "byte_length": 2743,
+      "axis_roles": [
+        "cosmo.cmb_temperature_tsz"
+      ]
     },
     "data/sz_tcmb_hurier_2014.csv": {
       "path": "data/sz_tcmb_hurier_2014.csv",
@@ -4981,7 +5380,10 @@
     "data/tdcosmo_lens_distance_bins.axes.json": {
       "path": "data/tdcosmo_lens_distance_bins.axes.json",
       "sha256": "3e690b057a549764f6f0abee9929f22e16d46367cb899e087b36140807112a5c",
-      "byte_length": 9129
+      "byte_length": 9129,
+      "axis_roles": [
+        "lens.distance_chain_bin_weight"
+      ]
     },
     "data/tdcosmo_lens_distance_bins.table.json": {
       "path": "data/tdcosmo_lens_distance_bins.table.json",
@@ -4991,7 +5393,10 @@
     "data/tdcosmo_slacs_j0029.axes.json": {
       "path": "data/tdcosmo_slacs_j0029.axes.json",
       "sha256": "9886bfb6e693f4ab59e4401bdc03480244b51367c734bbec5de5a44ecb876930",
-      "byte_length": 859
+      "byte_length": 859,
+      "axis_roles": [
+        "lens.slacs_j0029_vrms"
+      ]
     },
     "data/tdcosmo_slacs_j0029.cov.json": {
       "path": "data/tdcosmo_slacs_j0029.cov.json",
@@ -5006,7 +5411,10 @@
     "data/zfourge_2014.axes.json": {
       "path": "data/zfourge_2014.axes.json",
       "sha256": "fbfaa44d1931376f8bee1d362b3c6ef486695895cad0dc7b6766d2a48c179b0d",
-      "byte_length": 2258
+      "byte_length": 2258,
+      "axis_roles": [
+        "galaxy.stellar_density_per_ln_mass"
+      ]
     },
     "data/zfourge_2014.cov.json": {
       "path": "data/zfourge_2014.cov.json",

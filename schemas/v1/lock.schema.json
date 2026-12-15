@@ -35,7 +35,8 @@
       "properties": {
         "path": {"type": "string"},
         "sha256": {"$ref": "#/$defs/sha256"},
-        "byte_length": {"$ref": "#/$defs/byteLength"}
+        "byte_length": {"$ref": "#/$defs/byteLength"},
+        "axis_roles": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
       }
     }
   }

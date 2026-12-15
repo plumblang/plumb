@@ -154,6 +154,29 @@ mod tests {
     }
 
     #[test]
+    fn discovery_checks_the_embedded_axis_index_against_the_pinned_manifests() {
+        let (_dir, root) = embedded_std_copy();
+        let embedded = discovery::read(None, None, false).unwrap();
+        let local = discovery::read(None, Some(&root), false).unwrap();
+        assert!(!embedded.axes.is_empty());
+        assert_eq!(embedded.axes, local.axes);
+
+        let mut lock: Lockfile = serde_json::from_str(EMBEDDED_STD_LOCK).unwrap();
+        let pin = lock
+            .artifacts
+            .values_mut()
+            .find(|a| a.axis_roles.is_some())
+            .unwrap();
+        pin.axis_roles = Some(vec!["different.role".into()]);
+        write(&root, STD_LOCK, &serde_json::to_vec(&lock).unwrap());
+        assert!(matches!(
+            discovery::read(None, Some(&root), false),
+            Err(LoaderError::InvalidDataArtifact { detail, .. }) if detail.contains("role index")
+        ));
+        assert!(check_lockfile_up_to_date(&root, STD_LOCK, Some("std")).is_err());
+    }
+
+    #[test]
     fn repeated_std_loads_share_the_cached_embedded_bundle() {
         let embedded = embedded_std().unwrap();
         let workspace = tempfile::tempdir().unwrap();
@@ -288,6 +311,7 @@ mod tests {
         lock.artifacts.insert(
             "observations".into(),
             LockedArtifact {
+                axis_roles: None,
                 path: "data/raw.bin".into(),
                 sha256: sha256_hex(DATA),
                 byte_length: DATA.len() as u64,
@@ -750,6 +774,7 @@ mod tests {
         lock.artifacts.insert(
             "aaa".into(),
             LockedArtifact {
+                axis_roles: None,
                 path: "data/other.bin".into(),
                 sha256: sha256_hex(other),
                 byte_length: other.len() as u64,

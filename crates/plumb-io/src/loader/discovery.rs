@@ -3,7 +3,16 @@ use super::*;
 use plumb_check::discover::Sources;
 use plumb_syntax::diag::Severity;
 
-const AXIS_ROLES: &[(&str, &[&str])] = include!(concat!(env!("OUT_DIR"), "/axis_roles.rs"));
+pub(super) fn axis_roles(path: &Path, bytes: &[u8]) -> Result<BTreeSet<String>, LoaderError> {
+    let axes: AxesArtifact = parse_json_strict(bytes, &path.to_string_lossy())?;
+    if axes.schema_version != "plumb.axis_manifest/v1" {
+        return Err(LoaderError::InvalidDataArtifact {
+            path: path.into(),
+            detail: "expected an axis manifest".into(),
+        });
+    }
+    Ok(axes.items.into_iter().filter_map(|i| i.role).collect())
+}
 
 pub fn read(
     target: Option<&Path>,
@@ -204,29 +213,22 @@ fn add(
                     actual,
                 });
             }
-            let axes: AxesArtifact = parse_json_strict(&bytes, path)?;
-            if axes.schema_version != "plumb.axis_manifest/v1" {
+            let roles = axis_roles(&file, &bytes)?;
+            if let Some(index) = pin.and_then(|p| p.axis_roles.as_ref())
+                && !roles.iter().eq(index)
+            {
                 return Err(LoaderError::InvalidDataArtifact {
                     path: file,
-                    detail: "expected an axis manifest".into(),
+                    detail: "pinned role index differs from axis manifest".into(),
                 });
             }
-            (
-                axes.items.into_iter().filter_map(|i| i.role).collect(),
-                sha256_hex(&bytes),
-            )
+            (roles, sha256_hex(&bytes))
         } else {
-            let digest = &pin.expect("embedded lock").sha256;
-            let (_, names) = AXIS_ROLES
-                .iter()
-                .find(|(sha, _)| sha == digest)
-                .ok_or_else(|| {
-                    LoaderError::EmbeddedStdLock(format!("missing axis role index for {path}"))
-                })?;
-            (
-                names.iter().map(|s| s.to_string()).collect(),
-                digest.clone(),
-            )
+            let pin = pin.expect("embedded lock");
+            let roles = pin.axis_roles.as_ref().ok_or_else(|| {
+                LoaderError::EmbeddedStdLock(format!("missing axis role index for {path}"))
+            })?;
+            (roles.iter().cloned().collect(), pin.sha256.clone())
         };
         sources
             .axes
