@@ -859,6 +859,42 @@ incomplete. Justify any extra assumption before adding it.
   dependencies outside the catalogue, behind undeclared physical links or
   in omitted modules. An empty list gives no scientific verdict.
 
+## Start from an observation
+
+`plumb coverage` runs a full audit of each selected theory on the same
+loaded sources and data. For example, the incomplete `star.plumb` above
+should give a blocked comparison and a missing prediction.
+
+```sh
+plumb coverage star.plumb --scope std.cosmology.same_host --json
+plumb coverage star.plumb --scope std.cosmology.same_host \
+  --observation cchp_r24_ceph_minus_trgb
+```
+
+All theories declared in the entry run by default. Repeat `--theory NAME`
+to select a subset or name imported theories. Each run searches the theory's
+declared domain. To run a named audit with fixed coordinates or a supplied
+witness, use `audit --case` separately. Coverage can read measurement data.
+Use `discover` for a source-only search.
+
+- `snapshot_sha256` identifies the shared inputs before selecting a theory.
+  Each theory has its own `requirements.provenance`, `audit_summary`,
+  `requirements.open_goals` and `findings`. Look up the tested domain,
+  premises, observed lineage, active biases and actual bridge there.
+- `observations` maps a symbol and theory to the blocks that mention it.
+  `declared` and `observed` can differ after a replacement or a joint test.
+  An empty list means the theory's audit omitted this observation.
+  `--observation` filters this index after evaluation. It never drops
+  other evidence or changes a budget.
+- `block_result` belongs to the whole block. Two checks may each admit a
+  different parameter value while `global_joint` finds a conflict.
+  `joint_excluded` marks blocks left out of that joint test. When a core
+  was reported, `primary_core_member` indicates membership. A null value
+  means there was no reported primary core. Read `conflict_core.minimal`,
+  `conflict_cores.complete` and the other measures on the finding before
+  drawing conclusions about minimality or other possible cores. A conflict
+  alone does not identify a faulty observation or a cause.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -962,6 +998,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
+| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
@@ -1005,7 +1042,7 @@ running:
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `coverage`, `requirements`, `why`, `expand`, `impact`, `goals` and `axioms`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
@@ -1028,6 +1065,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb diff <old.json> <new.json>` | Describe changes to evidence, study policy, provenance and packaging. |
 | `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
 | `plumb expand <file.plumb> [--theory <name>]` | Inspect resolved theories, quantities and dependencies. |
+| `plumb coverage <file.plumb> --scope <name>` | Audit the selected theories on a shared input snapshot and index their results by observation. |
 | `plumb discover [file.plumb]` | Find related observations and missing inputs. Search by `--role`, `--observation` or `--scope`. |
 | `plumb impact <file.plumb> --symbol <name>` | Trace possible dependents and inspect their current findings. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |

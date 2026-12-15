@@ -650,6 +650,27 @@ fn audit_in(
         cache.artifacts(),
     )?;
     let request = AuditRequest::read(target, &mut loaded, selection, case, options)?;
+    audit_loaded(
+        target,
+        loaded,
+        request,
+        options,
+        cache,
+        inspect,
+        predecessor,
+    )
+}
+
+fn audit_loaded(
+    target: &Path,
+    mut loaded: LoadedProgram,
+    request: AuditRequest,
+    options: RunOptions<'_>,
+    cache: &mut modules::CheckCache,
+    inspect: Option<&mut inspection::Requirements>,
+    predecessor: Option<ParentReceipt>,
+) -> Result<CheckRun, RunnerError> {
+    let locked = options.locked;
     let audit = request.audit();
     let (theory, scope) = (audit.theory, audit.scope);
     let witness_sha = &request.inputs.witness_sha256;

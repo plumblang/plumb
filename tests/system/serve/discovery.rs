@@ -285,3 +285,121 @@ scope demo {
     fs::write(root.join("trial.plumb"), trial.replace("0.01 mag", "1 mag")).unwrap();
     assert_eq!(run("audit")["audit_summary"]["empirical"], "conflict");
 }
+
+#[test]
+fn reverse_index_keeps_the_joint_test_and_does_not_accuse_every_observation() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let cache = root.join("cache");
+    let lab = r#"role sample.mass: kg
+role other: kg
+measurement a: sample.mass = 84 +- 2 kg
+measurement b: sample.mass = 94 +- 2 kg
+measurement c: sample.mass = 93 +- 3 kg
+scope frozen { check mass: a, b, c accept chi2 <= 12 }
+scope joint {
+  check low: a accept chi2 <= 1
+  check high: b accept chi2 <= 1
+}
+scope first { check low: a accept chi2 <= 1 }
+"#;
+    let theories = r#"import lab (sample.mass, other)
+theory near { predict sample.mass = 84 kg }
+theory far { predict sample.mass = 90 kg }
+theory gap { predict other = 1 kg }
+theory movable {
+  param x: kg in [80 kg,100 kg]
+  predict sample.mass = x
+}
+"#;
+    fs::write(root.join("lab.plumb"), lab).unwrap();
+    fs::write(root.join("candidate.plumb"), theories).unwrap();
+    lock_dir(root).unwrap();
+    let query = |args: &[&str]| {
+        cli(
+            root,
+            &cache,
+            &[
+                &["coverage", "candidate.plumb", "--locked", "--scope"][..],
+                args,
+            ]
+            .concat(),
+        )
+    };
+    let report = query(&["first"]);
+    let view = &report["observations"]["lab.a"];
+    for (t, result) in [
+        ("near", "compared"),
+        ("far", "conflict"),
+        ("gap", "blocked"),
+        ("movable", "compared"),
+    ] {
+        assert_eq!(view[t][0]["block_result"], result, "{report}");
+        let audit = cli(
+            root,
+            &cache,
+            &[
+                "audit",
+                "candidate.plumb",
+                "--scope",
+                "first",
+                "--theory",
+                t,
+                "--locked",
+            ],
+        );
+        for key in ["audit_summary", "findings"] {
+            assert_eq!(report["theories"][t][key], audit[key]);
+        }
+    }
+    assert!(
+        view["gap"][0]["goals"][0]
+            .as_str()
+            .unwrap()
+            .contains("missing_prediction")
+    );
+    let together = query(&["joint", "--observation", "lab::a", "--theory", "movable"]);
+    assert_eq!(together["observations"].as_object().unwrap().len(), 1);
+    let rows = &together["observations"]["lab.a"]["movable"];
+    assert_eq!(rows[0]["id"], "joint::global_joint");
+    assert_eq!(rows[0]["block_result"], "conflict");
+    assert_eq!(rows[0]["primary_core_member"], true);
+    assert_eq!(rows[1]["block_result"], "compared");
+    let measured = &together["theories"]["movable"]["findings"]["joint::global_joint"]["measures"];
+    assert_eq!(measured["conflict_core"], "a,b");
+    assert_eq!(measured["conflict_core.minimal"], "proved");
+    let triple = query(&["frozen", "--theory", "far", "--theory", "near"]);
+    assert_eq!(
+        triple["observations"]["lab.c"]["far"][0]["primary_core_member"],
+        false
+    );
+    assert_eq!(
+        triple["observations"]["lab.c"]["far"][0]["block_result"],
+        "conflict"
+    );
+    assert_eq!(triple["theories"].as_object().unwrap().len(), 2);
+    for args in [
+        &["first", "--observation", "missing"][..],
+        &["first", "--theory", "unknown"],
+        &["first", "--theory", "near", "--theory", "near"],
+    ] {
+        assert_eq!(query(args)["exit_code"], 2);
+    }
+    let mut server = Session::start(root, &cache);
+    let request = json!({"target":"candidate.plumb","scope":"joint","theories":["movable"],"observation":"lab::a","locked":true});
+    let served = server.call(1, "coverage", request.clone());
+    assert_eq!(served["result"], together);
+    fs::write(root.join("lab.plumb"), lab.replace("94 +-", "84 +-")).unwrap();
+    assert_eq!(server.call(2, "coverage", request.clone())["exit_code"], 2);
+    lock_dir(root).unwrap();
+    let changed = server.call(3, "coverage", request);
+    assert_ne!(
+        together["snapshot_sha256"],
+        changed["result"]["snapshot_sha256"]
+    );
+    assert_eq!(
+        changed["result"]["theories"]["movable"]["audit_summary"]["empirical"],
+        "agreement"
+    );
+    server.finish();
+}

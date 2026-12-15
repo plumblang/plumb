@@ -19,6 +19,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod coverage;
 mod discover;
 mod inspect;
 mod inspection;
@@ -288,6 +289,8 @@ enum Commands {
     Impact(inspect::Impact),
     /// Find observations and missing inputs across libraries without evaluating measurements.
     Discover(discover::Args),
+    /// Audit selected theories on the same inputs and trace observations back to their blocks.
+    Coverage(coverage::Args),
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Path to the candidate .plumb module.
@@ -620,6 +623,13 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     .ok_or(CliError::Rendered(1, String::new()))
             }),
         Commands::Serve { worker } => serve::run(worker, cli.offline),
+        Commands::Coverage(args) => coverage::command(
+            args,
+            cli.json,
+            cli.offline,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
         Commands::Discover(args) => discover::command(args, cli.json, &mut Out::Stdout),
         Commands::Expand(args) => inspect::command(
             args.into(),

@@ -39,6 +39,7 @@ enum Method {
     Expand,
     Impact,
     Discover,
+    Coverage,
     Goals,
     Axioms,
     Show,
@@ -267,6 +268,18 @@ impl Server {
         let artifacts_before = self.cache.artifact_stats();
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
+            Method::Coverage => {
+                let args: super::coverage::Args = match params(raw) {
+                    Ok(p) => p,
+                    Err(message) => return invalid(Some(id), "invalid_params", message),
+                };
+                let cached = !args.no_cache;
+                let cache = if cached { &mut self.cache } else { &mut fresh };
+                (
+                    super::coverage::command(args, true, self.offline, &mut out, cache),
+                    cached,
+                )
+            }
             Method::Discover => match params(raw) {
                 Ok(args) => (super::discover::command(args, true, &mut out), false),
                 Err(message) => return invalid(Some(id), "invalid_params", message),

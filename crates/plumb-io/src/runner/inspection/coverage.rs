@@ -1,0 +1,200 @@
+//! Reverse index over independent runs against one loaded referee.
+use super::super::{AuditRequest, audit_loaded, experiments, prepare_embedded_std};
+use super::{AuditSelection, CheckCache, Provenance, Requirements, RunOptions, RunnerError};
+use crate::loader::load_audit_program_in;
+use plumb_domain::{AuditSummary, Finding};
+use plumb_syntax::ast::ItemKind;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[derive(Serialize)]
+pub struct Coverage {
+    pub scope: String,
+    pub snapshot_sha256: String,
+    pub std_lock_sha256: String,
+    pub observations: BTreeMap<String, BTreeMap<String, Vec<Block>>>,
+    pub theories: BTreeMap<String, Trial>,
+}
+
+#[derive(Serialize)]
+pub struct Trial {
+    pub audit_summary: AuditSummary,
+    pub requirements: Requirements,
+    pub findings: BTreeMap<String, Finding>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Block {
+    pub id: String,
+    pub name: String,
+    pub declared: bool,
+    pub observed: bool,
+    pub joint_excluded: bool,
+    pub primary_core_member: Option<bool>,
+    pub block_result: &'static str,
+    pub goals: Vec<String>,
+}
+
+pub fn coverage(
+    target: &Path,
+    scope: &str,
+    theories: &[String],
+    observation: Option<&str>,
+    options: RunOptions<'_>,
+    cache: &mut CheckCache,
+) -> Result<Coverage, RunnerError> {
+    if options.out_dir.is_some()
+        || options.parent.is_some()
+        || options.boltzmann.is_some()
+        || options.fix.is_some()
+    {
+        return Err(RunnerError::Validation("coverage runs unmodified domains without an output directory, parent or external backend".into()));
+    }
+    prepare_embedded_std(target, options.cache)?;
+    let mut loaded = load_audit_program_in(
+        target,
+        options.std_root,
+        Some(scope),
+        None,
+        options.locked,
+        options.offline,
+        cache.artifacts(),
+    )?;
+    let entry = loaded.parses.get(&loaded.entry_file);
+    experiments::check_parse(target, &loaded.entry_file, &entry)?;
+    let selected: BTreeSet<_> = if theories.is_empty() {
+        entry
+            .module
+            .items
+            .iter()
+            .filter_map(|i| match &i.kind {
+                ItemKind::Theory { name, .. } => Some(name.text.clone()),
+                _ => None,
+            })
+            .collect()
+    } else {
+        let names: BTreeSet<_> = theories.iter().cloned().collect();
+        if names.len() != theories.len() {
+            return Err(RunnerError::Validation(
+                "select each theory only once".into(),
+            ));
+        }
+        names
+    };
+    if selected.is_empty() {
+        return Err(RunnerError::Validation(
+            "no theory declared in the entry. Pass --theory to audit an imported theory".into(),
+        ));
+    }
+    let mut result = Coverage {
+        scope: scope.to_owned(),
+        snapshot_sha256: loaded.inputs_sha256.clone(),
+        std_lock_sha256: loaded.std_lock_sha256.clone(),
+        observations: BTreeMap::new(),
+        theories: BTreeMap::new(),
+    };
+    for theory in selected {
+        let mut snapshot = loaded.clone();
+        let selection = AuditSelection {
+            theory: Some(&theory),
+            scope: Some(scope),
+            witness: None,
+        };
+        let request = AuditRequest::read(target, &mut snapshot, selection, None, options)?;
+        let mut requirements = Requirements::default();
+        let run = audit_loaded(
+            target,
+            snapshot,
+            request,
+            options,
+            cache,
+            Some(&mut requirements),
+            None,
+        )?;
+        requirements.provenance = Provenance::from(&run.receipt);
+        let body = run.receipt.body;
+        let audit_summary = body
+            .audit_summary
+            .ok_or_else(|| RunnerError::Validation(format!("no audit summary for `{theory}`")))?;
+        for (id, block) in &requirements.obligations {
+            let names = block
+                .declared
+                .iter()
+                .chain(&block.observed)
+                .collect::<BTreeSet<_>>();
+            for name in names {
+                let symbol = &requirements.observations[name].symbol;
+                let observed = block.observed.contains(name);
+                let primary_core_member = body
+                    .findings
+                    .get(id)
+                    .and_then(|f| f.measures.get("conflict_core"))
+                    .and_then(|m| m.as_str())
+                    .map(|core| core.split(',').any(|member| member.trim() == name));
+                let block_result = if !observed && block.supersession.is_some() {
+                    "superseded"
+                } else {
+                    block
+                        .disposition
+                        .as_ref()
+                        .map_or("unassessed", |d| d.class_key())
+                };
+                result
+                    .observations
+                    .entry(symbol.clone())
+                    .or_default()
+                    .entry(theory.clone())
+                    .or_default()
+                    .push(Block {
+                        id: id.clone(),
+                        name: name.clone(),
+                        declared: block.declared.contains(name),
+                        observed,
+                        primary_core_member,
+                        joint_excluded: body.coverage.joint_excluded.contains(id),
+                        block_result,
+                        goals: body
+                            .open_goals
+                            .iter()
+                            .filter(|g| g.block.as_ref() == Some(id))
+                            .map(|g| g.id.clone())
+                            .collect(),
+                    });
+            }
+        }
+        result.theories.insert(
+            theory,
+            Trial {
+                audit_summary,
+                findings: body.findings,
+                requirements,
+                warnings: run
+                    .report
+                    .diagnostics
+                    .iter()
+                    .map(|d| format!("{} {}", d.code.as_str(), d.message))
+                    .collect(),
+            },
+        );
+    }
+    if let Some(query) = observation {
+        let qualified = query.replacen("::", ".", 1);
+        result.observations.retain(|symbol, trials| {
+            *symbol == qualified || trials.values().flatten().any(|b| b.name == query)
+        });
+        if result.observations.len() != 1 {
+            return Err(RunnerError::Validation(format!(
+                "expected one observation `{query}` in these audits, found {}. Use an observation symbol from coverage",
+                result.observations.len()
+            )));
+        }
+    }
+    for rows in result.observations.values_mut() {
+        for theory in result.theories.keys() {
+            rows.entry(theory.clone()).or_default();
+        }
+    }
+    Ok(result)
+}
