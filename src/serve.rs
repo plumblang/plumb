@@ -38,6 +38,7 @@ enum Method {
     Why,
     Expand,
     Impact,
+    Discover,
     Goals,
     Axioms,
     Show,
@@ -266,6 +267,10 @@ impl Server {
         let artifacts_before = self.cache.artifact_stats();
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
+            Method::Discover => match params(raw) {
+                Ok(args) => (super::discover::command(args, true, &mut out), false),
+                Err(message) => return invalid(Some(id), "invalid_params", message),
+            },
             Method::Expand | Method::Impact => {
                 let query = if matches!(request.method, Method::Expand) {
                     params::<super::inspect::Expand>(raw).map(super::inspect::Query::from)

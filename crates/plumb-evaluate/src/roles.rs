@@ -20,7 +20,7 @@ use plumb_syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The longest chain of reductions composed between a theory's bridges and a role.
-pub(crate) const MAX_REDUCTION_HOPS: usize = 6;
+pub const MAX_REDUCTION_HOPS: usize = 6;
 
 /// Per loaded `Axes` artifact, the canonical role of every row.
 pub(crate) type AxesRoles = BTreeMap<String, Vec<Option<String>>>;

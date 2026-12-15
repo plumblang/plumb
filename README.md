@@ -69,6 +69,7 @@ see `conflict`.
 ## Use Plumb in a study
 
 Import measurements and models from the [standard library](guide/08-std-reference.md).
+Run [`plumb discover theory.plumb`](guide/06-verdicts-and-receipts.md#find-observations-a-theory-has-yet-to-address) to find related observations, missing predictions and shared data.
 Use `plumb audit` to test a theory against a library scope, and `plumb parity`
 to compare fixed-point likelihoods with an external fitter.
 

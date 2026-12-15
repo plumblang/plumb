@@ -800,6 +800,62 @@ this test. `status: "mismatch"` includes both body hashes and the scientific
 changes. A missing input, changed executable or unverified lock gives an
 error before replay can establish a match.
 
+## Find observations a theory has yet to address
+
+`plumb discover` follows declared physical roles across the standard library,
+including modules you did not import. It reads source declarations and axis
+roles offline. It never evaluates a measurement, runs a solver, writes a
+receipt or changes your audit. A path can cancel, fail its conditions or
+require inputs the theory does not supply.
+
+For example, save this as `star.plumb`. The 0.05 mag shift is illustrative.
+
+<!-- plumb:check -->
+```plumb
+import std.astronomy.ladder.same_host (local_ladder.ceph_host_true_minus_gr)
+
+theory shift {
+  predict local_ladder.ceph_host_true_minus_gr = 0.05 mag
+}
+```
+
+```sh
+plumb discover star.plumb
+plumb discover star.plumb --observation cchp_r24_ceph_minus_trgb --json
+plumb discover --role local_ladder.ceph_host_true_minus_gr
+```
+
+The host correction enters a comparison between Cepheid and red giant
+distances. The `n4258_stellar_contrast` rule also needs the Cepheid
+correction at the anchor and the relative red giant correction. Equal
+host and anchor corrections cancel. The full comparison and its seven-host
+subset share observations. Counting both as independent would reuse data.
+
+Use `plumb requirements --scope std.cosmology.same_host` to review the
+conditions, then run `plumb audit star.plumb --scope std.cosmology.same_host`
+when ready to evaluate the data. With only the host prediction the audit is
+incomplete. Justify any extra assumption before adding it.
+
+- Use `--theory NAME` to select one entry theory. With several theories,
+  `--observation NAME` works backwards from one measurement and `--scope NAME`
+  includes disconnected measurements in that scope. Omit the file to search
+  just the standard library by role, observation or scope. Qualify ambiguous
+  names with `module::name`.
+- A file adds its imports and the workspace's pinned vendor modules. Use
+  `--include-workspace` to search other pinned sources too. The entry stays
+  live. A local `--std` uses its source and axis pins. A source can contain
+  inline values. Keep sealed observations outside the searched sources.
+- In JSON, check `warnings`, `workspace_modules`, `catalogue_sha256` and
+  `std_lock_sha256` for the search boundary. Each theory lists its seeds,
+  unconnected roles and candidates. Inspect `rules`, `missing_predictions`,
+  `alternatives`, `requires` and `next`. With alternative routes, missing
+  roles are possible inputs across those routes. `overlap` flags common
+  declared origins or value references within the results. An empty overlap
+  list cannot establish independence. Use the checker to verify a joint fit.
+- A search resolves names without checking numerical validity. It can miss
+  dependencies outside the catalogue, behind undeclared physical links or
+  in omitted modules. An empty list gives no scientific verdict.
+
 ## Inspect a theory and trace an edit
 
 Use `plumb expand candidate.plumb --theory trial` to see the parameter boxes,
@@ -903,6 +959,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
+| `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `compare` | `left`, `right` | `plumb --json compare` |
@@ -968,6 +1025,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `requirements
 | `plumb diff <old.json> <new.json>` | Describe changes to evidence, study policy, provenance and packaging. |
 | `plumb replay <receipt.json> [--target <file.plumb>]` | Verify a locked attempt offline with fresh results. |
 | `plumb expand <file.plumb> [--theory <name>]` | Inspect resolved theories, quantities and dependencies. |
+| `plumb discover [file.plumb]` | Find related observations and missing inputs. Search by `--role`, `--observation` or `--scope`. |
 | `plumb impact <file.plumb> --symbol <name>` | Trace possible dependents and inspect their current findings. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
 | `plumb list <units \| roles \| modules \| scopes \| checkers> [--filter <q>]` | List entries, optionally filtering by substring. |

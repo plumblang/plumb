@@ -254,3 +254,22 @@ fn a_package_cannot_initiate_an_implicit_std_data_download() {
         );
     }
 }
+
+#[test]
+fn discovery_searches_installed_declarations_even_without_an_import() {
+    let source = tempdir().unwrap();
+    let author = source.path();
+    let file = "vendor/lab/time.plumb";
+    let module = "role lab.frequency: Hz\nmeasurement observed: lab.frequency = 1 +- 0.1 Hz {}\n";
+    write(author, file, module);
+    ok(author, &["lock"]);
+    let project = tempdir().unwrap();
+    let root = project.path();
+    library::add(root, "lab", author, None).unwrap();
+    write(root, "draft.plumb", "theory trial {}");
+    let args = ["discover", "draft.plumb", "--role", "lab.frequency"];
+    let report = ok(root, &args);
+    assert!(report.contains("vendor.lab.time::observed"), "{report}");
+    write(root, file, module.replace("0.1", "0.2"));
+    refuse(root, &args, "lockfile pin");
+}

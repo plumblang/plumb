@@ -19,6 +19,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod discover;
 mod inspect;
 mod inspection;
 mod library;
@@ -285,6 +286,8 @@ enum Commands {
     Expand(inspect::Expand),
     /// Trace possible consequences of editing a symbol through reverse dependencies.
     Impact(inspect::Impact),
+    /// Find observations and missing inputs across libraries without evaluating measurements.
+    Discover(discover::Args),
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Path to the candidate .plumb module.
@@ -617,6 +620,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     .ok_or(CliError::Rendered(1, String::new()))
             }),
         Commands::Serve { worker } => serve::run(worker, cli.offline),
+        Commands::Discover(args) => discover::command(args, cli.json, &mut Out::Stdout),
         Commands::Expand(args) => inspect::command(
             args.into(),
             cli.json,

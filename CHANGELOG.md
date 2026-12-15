@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+- Find candidate observations and missing predictions across installed libraries with `plumb discover`, including the `discover` request in `plumb serve`.
 - Export the bundled Plumb agent skill with `plumb doc --skill`. The skill
   includes a runnable comparison and guidance on shared errors, missing
   evidence and the limits of a verdict.

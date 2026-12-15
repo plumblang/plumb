@@ -31,3 +31,5 @@ ureq.workspace = true
 
 [build-dependencies]
 sha2.workspace = true
+plumb-domain.workspace = true
+plumb-syntax.workspace = true

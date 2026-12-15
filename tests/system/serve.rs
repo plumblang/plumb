@@ -1,4 +1,5 @@
 mod comparison;
+mod discovery;
 mod inspection;
 
 use crate::write_tower;

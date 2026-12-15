@@ -3,6 +3,7 @@ use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 #[doc(hidden)]
 pub mod audit;
 mod audit_summary;
+pub mod discover;
 mod goals;
 pub mod inspect;
 pub mod lineage;

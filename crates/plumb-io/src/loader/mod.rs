@@ -25,6 +25,7 @@ use thiserror::Error;
 
 mod artifacts;
 pub mod data;
+pub mod discovery;
 pub mod library;
 pub use artifacts::{ArtifactMemo, ArtifactStats};
 pub use data::{
