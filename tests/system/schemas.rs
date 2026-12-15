@@ -89,6 +89,12 @@ fn matches(value: &Value, schema: &Value, root: &Value) -> bool {
             "items" => value
                 .as_array()
                 .is_none_or(|a| a.iter().all(|v| matches(v, rule, root))),
+            "uniqueItems" => {
+                !rule.as_bool().unwrap()
+                    || value
+                        .as_array()
+                        .is_none_or(|a| a.iter().enumerate().all(|(i, v)| !a[..i].contains(v)))
+            }
             "minItems" => value
                 .as_array()
                 .is_none_or(|a| a.len() as u64 >= rule.as_u64().unwrap()),
@@ -429,6 +435,21 @@ fn shipped_lockfiles_match_schema() {
         module["sha256"] = json!("A".repeat(64));
         assert!(!matches(&lock, &schema, &schema), "{path}: malformed hash");
     }
+}
+
+#[test]
+fn lock_schema_rejects_repeated_axis_roles() {
+    let schema = read("schemas/v1/lock.schema.json");
+    let mut lock = read("std/lock.json");
+    let roles = lock["artifacts"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .filter_map(|pin| pin.get_mut("axis_roles")?.as_array_mut())
+        .find(|roles| !roles.is_empty())
+        .unwrap();
+    roles.push(roles[0].clone());
+    assert!(!matches(&lock, &schema, &schema));
 }
 
 #[test]
