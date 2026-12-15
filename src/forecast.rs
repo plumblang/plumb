@@ -185,6 +185,9 @@ pub fn command(
             }
         }
     } else if let Some(f) = report.coverage.forecast {
+        for (block, reason) in &f.evidence_mismatches {
+            println!("  Different evidence  {block}  {reason}");
+        }
         for (name, reason) in f.unavailable {
             println!("  {name}  unavailable  {reason}");
         }

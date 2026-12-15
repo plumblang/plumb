@@ -100,6 +100,9 @@ pub fn command(
         for (t, p) in &f.predictions {
             println!("  {t}  {} {} including declared shifts", p.outer, p.unit);
         }
+        for (block, reason) in &f.evidence_mismatches {
+            println!("  Different evidence  {block}  {reason}");
+        }
         for (t, reason) in &f.unavailable {
             println!("  {t}  unavailable  {reason}");
         }

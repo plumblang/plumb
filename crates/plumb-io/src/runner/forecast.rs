@@ -58,7 +58,7 @@ pub fn run(
     let power = coverage
         .forecast
         .as_ref()
-        .filter(|f| f.unavailable.is_empty())
+        .filter(|f| f.unavailable.is_empty() && f.evidence_mismatches.is_empty())
         .map(|f| plan.assess(&f.predictions))
         .transpose()
         .map_err(RunnerError::Validation)?;
@@ -139,7 +139,7 @@ impl Prospective {
         }
         let commitment = self.commitment_sha256.as_ref().ok_or_else(|| {
             RunnerError::Validation(
-                "a commitment requires two evaluated predictions. Check forecast.unavailable"
+                "a commitment requires two predictions against the same evidence. Check forecast.unavailable and forecast.evidence_mismatches"
                     .into(),
             )
         })?;

@@ -211,6 +211,45 @@ fn evaluate(ctx: &Ctx<'_>, plan: &Plan<'_>, role: &str, scale: &UnitScale) -> Re
         .ok_or_else(|| "invalid role unit".into())
 }
 
+/// Require the same empirical questions as a receipt comparison. Mathematical
+/// obligations can differ between theories without changing the evidence.
+pub fn evidence_mismatches(
+    left: &BTreeMap<String, Finding>,
+    right: &BTreeMap<String, Finding>,
+) -> BTreeMap<String, &'static str> {
+    fn evidence(
+        findings: &BTreeMap<String, Finding>,
+    ) -> BTreeMap<&String, (&Finding, &ComparisonRecord)> {
+        findings
+            .iter()
+            .filter_map(|(id, f)| match &f.disposition {
+                Disposition::Evaluated {
+                    outcome: Outcome::Compared { record },
+                } => Some((id, (f, record))),
+                _ => None,
+            })
+            .collect()
+    }
+    let (a, b) = (evidence(left), evidence(right));
+    let mut differences = BTreeMap::new();
+    for id in a.keys().chain(b.keys()).copied().collect::<BTreeSet<_>>() {
+        let detail = match (a.get(id), b.get(id)) {
+            (Some((lf, lr)), Some((rf, rr))) => {
+                let Some((_, detail)) = crate::comparison_mismatch(lf, lr, rf, rr) else {
+                    continue;
+                };
+                detail
+            }
+            _ => "Only one audit evaluated this comparison.",
+        };
+        differences.insert(id.clone(), detail);
+    }
+    if a.is_empty() && b.is_empty() {
+        differences.insert("<scope>".into(), "No empirical comparison was evaluated.");
+    }
+    differences
+}
+
 pub fn predict(
     program: &ElaboratedProgram,
     name: &str,

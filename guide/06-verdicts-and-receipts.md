@@ -934,7 +934,15 @@ plumb coverage models.plumb --scope known --forecast future --locked --json
 ```
 
 Use `--theory A --theory B` when there are more than two theories.
-Both must have complete, accepted audits. The prediction records the
+Both must have complete, accepted audits on the same empirical questions.
+Plumb compares the rows, values, lineage, conditions, limits, noise and
+active biases using the receipt comparison checks. For example, a theory
+that uses a summary and another that uses its underlying data may both pass
+the same named scope. In that case `forecast.evidence_mismatches` identifies
+the affected blocks. Each prediction remains visible, while the comparison
+is unresolved and no power calculation or commitment is available.
+
+The prediction records the
 actual role, unit, rule path, premises, parameter boxes, nominal enclosure,
 bounded loadings, outer enclosure and any verified points. The old fit
 constrains `x` here. `narrowed_by` identifies a finding whose feasible

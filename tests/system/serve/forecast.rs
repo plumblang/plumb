@@ -497,3 +497,45 @@ fn forecast_commitment_precedes_outcomes_and_preserves_both_audits() {
     }
     server.finish();
 }
+
+#[test]
+fn accepted_audits_on_different_measurements_cannot_support_a_joint_forecast() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    let library = LAB.replace(
+        "measurement training: history = 0 +- 0.001 mag",
+        "role alternate: mag\nassumption regime.compression: regime\ninference training: history = 0 +- 0.001 mag { conditioned on compressed requires regime.compression }\nmeasurement deep: alternate = 1 +- 1 mag { supersedes training when not regime.compression }",
+    ).replace("scope known {", "scope known { allow regime.compression");
+    let proposals = MODELS
+        .replace(
+            "theory uniform {",
+            "theory uniform {\n  assume regime.compression",
+        )
+        .replace(
+            "theory varying {",
+            "theory varying {\n  predict alternate = 1 mag",
+        );
+    fs::write(root.join("lab.plumb"), library).unwrap();
+    fs::write(root.join("models.plumb"), proposals).unwrap();
+    lock_dir(root).unwrap();
+    let args = [
+        "forecast",
+        "models.plumb",
+        "--study",
+        "study.plumb",
+        "--locked",
+    ];
+    let report = cli(root, &cache, &args);
+    let f = &report["coverage"]["forecast"];
+    assert_eq!(f["predictions"].as_object().unwrap().len(), 2);
+    assert_eq!(f["unavailable"], json!({}));
+    assert_eq!(f["comparison"]["result"], "unresolved");
+    assert!(f["evidence_mismatches"]["known::base"].is_string());
+    assert!(report["power"].is_null());
+    assert!(report["commitment_sha256"].is_null());
+    let refused = cli(root, &cache, &[&args[..], &["--out", "saved"]].concat());
+    assert_eq!(refused["exit_code"], 2);
+    assert!(!root.join("saved").exists());
+}

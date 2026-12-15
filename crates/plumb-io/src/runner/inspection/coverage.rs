@@ -30,6 +30,7 @@ pub struct Forecast {
     pub role: String,
     pub predictions: BTreeMap<String, Prediction>,
     pub unavailable: BTreeMap<String, String>,
+    pub evidence_mismatches: BTreeMap<String, &'static str>,
     pub comparison: Comparison,
 }
 
@@ -129,6 +130,7 @@ pub fn coverage(
             role: r.into(),
             predictions: BTreeMap::new(),
             unavailable: BTreeMap::new(),
+            evidence_mismatches: BTreeMap::new(),
             comparison: Comparison::Unresolved {
                 reason:
                     "both predictions require complete accepted audits and an evaluable scalar role"
@@ -274,7 +276,15 @@ pub fn coverage(
     if let Some(f) = &mut result.forecast {
         let mut predictions = f.predictions.values();
         if let (Some(a), Some(b)) = (predictions.next(), predictions.next()) {
-            f.comparison = forecast::compare(a, b);
+            f.evidence_mismatches = forecast::evidence_mismatches(
+                &result.theories[&a.theory].body.findings,
+                &result.theories[&b.theory].body.findings,
+            );
+            f.comparison = if f.evidence_mismatches.is_empty() {
+                forecast::compare(a, b)
+            } else {
+                Comparison::Unresolved { reason: "the audits do not establish a common empirical test. Check evidence_mismatches".into() }
+            };
         }
     }
     if let Some(query) = observation {
