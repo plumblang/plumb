@@ -1258,7 +1258,7 @@ be combined with the other backend, `witness` or `fix`. `no_cache` evaluates tha
 in memory or in the private cache, as `--no-cache` does; the server also
 verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
-string and is echoed back unchanged. For `check`, `audit`, `requirements`,
+string and is echoed back unchanged. For `check`, `audit`, `coverage`, `forecast`, `requirements`,
 live `why`, `goals` and `axioms`, `modules` counts the
 imported modules whose checked results were `reused` or freshly `checked`,
 the upstream claims and fits whose results were reused from them

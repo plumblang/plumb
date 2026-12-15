@@ -28,6 +28,14 @@ Run `plumb audit candidate.plumb --scope weighing --theory proposal --out result
 
 For a locked scope, stop at the theory's closing brace. Leave out `compare`, `audit`, roles, observations and cuts. An audit enforces which evidence the proposal must face. If given an observation module without a scope, import it and use its original names in your `compare`. A local definition can hide an import in an ordinary check.
 
+## Find overlooked observations and test predictions
+
+Run `plumb discover candidate.plumb --json` to search beyond imports. Check the catalogue, warnings, shared origins and premise statements. Follow each candidate's `next`. An open physical or measurement response needs a reviewed equation. Search results leave the original verdict unchanged. Keep sealed values out of the searched sources.
+
+Use `plumb coverage candidate.plumb --scope SCOPE --json` to compare full audits. Read joint conflicts and their reported cores alongside individual checks. For two surviving theories, add `--forecast ROLE`. Only a verified common point establishes overlap. Intersecting bounds can remain unresolved.
+
+For a proposed experiment use `plumb doc forecast` and `plumb forecast candidate.plumb --study study.plumb --json`. Check sample reuse separately from precision and power. Before unblinding, record the commitment externally. Recompute it with `--verify` before scoring separate outcomes. Report when both explanations miss.
+
 ## Make a standalone prediction executable
 
 A role identifies the physical quantity. Use it after the measurement name and after `predict`. Write `theory name {` with no role in the header. Comments start with `--`. Here is a complete `main.plumb` for one fixed test point.

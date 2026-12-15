@@ -366,3 +366,70 @@ fn the_guide_joint_fit_verifies_a_single_point_and_detects_a_changed_cut() {
         "a,b"
     );
 }
+
+#[test]
+fn offline_forecast_guide_runs_from_saved_sources_to_the_synthetic_score() {
+    let project = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("--offline")
+            .args(args)
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let page = run(&["doc", "forecast"]);
+    for name in ["discover", "coverage"] {
+        assert_eq!(run(&["doc", name]), page);
+    }
+    let guide = page.split_once("## Compare a future prediction").unwrap().1;
+    let mut modules = guide.split("```plumb\n").skip(1);
+    for name in ["lab.plumb", "models.plumb", "study.plumb"] {
+        let text = modules.next().unwrap().split_once("```").unwrap().0;
+        fs::write(project.path().join(name), text).unwrap();
+    }
+    run(&["lock"]);
+    let base = [
+        "forecast",
+        "models.plumb",
+        "--study",
+        "study.plumb",
+        "--locked",
+    ];
+    run(&[&base[..], &["--out", "frozen"]].concat());
+    let digest = fs::read_to_string(project.path().join("frozen/commitment.sha256")).unwrap();
+    let csv = guide
+        .split_once("```csv\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    fs::write(project.path().join("measured.csv"), csv).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&run(&[
+        &base[..],
+        &[
+            "--verify",
+            digest.trim(),
+            "--outcomes",
+            "measured.csv",
+            "--json",
+        ],
+    ]
+    .concat()))
+    .unwrap();
+    assert_eq!(report["verified"], true);
+    assert_eq!(
+        report["design"]["forecast"]["weight_check"],
+        "minimum_variance"
+    );
+    assert_eq!(report["score"]["statistic"], "1/50");
+    assert_eq!(report["score"]["decision"], "reject_null");
+    assert_eq!(report["score"]["within_prediction_region"]["varying"], true);
+}
