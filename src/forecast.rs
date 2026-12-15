@@ -146,6 +146,21 @@ pub fn command(
             number(&power.per_model_allowance),
             design.unit
         );
+        if let Some(limits) = &power.row_bias_limits {
+            println!(
+                "  Mean ranges touch at per-row bias  {} {}",
+                number(&limits.contact),
+                design.unit
+            );
+            if let Some(bias) = &limits.sufficient {
+                let relation = if limits.inclusive { "at most" } else { "below" };
+                println!(
+                    "  For the requested power, per-row bias {relation} {} {} suffices",
+                    number(bias),
+                    design.unit
+                );
+            }
+        }
         for (name, range) in &power.adjusted {
             println!(
                 "  {name}  [{}, {}] {}",

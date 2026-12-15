@@ -246,6 +246,10 @@ fn a_design_checks_size_power_correlation_and_reuse_independently() {
     assert_eq!(p["absolute_weight_sum"], "2");
     assert_eq!(p["signed_weight_sum"], "0");
     assert_eq!(p["per_model_allowance"], "3/500");
+    assert_eq!(p["row_bias_limits"]["contact"], "1/200");
+    assert_eq!(p["row_bias_limits"]["inclusive"], true);
+    let bias = q_from_str(p["row_bias_limits"]["sufficient"].as_str().unwrap()).unwrap();
+    assert!(q_rat(36, 10000) < bias && bias < q_rat(37, 10000));
     assert_eq!(p["comparison"]["gap_lower"], "1/125");
     assert_eq!(
         forecast["design"]["forecast"]["effects"]["common"]["loading"],
@@ -295,6 +299,19 @@ fn a_design_checks_size_power_correlation_and_reuse_independently() {
     let paired = query(&SAMPLE.replace("independent", "correlation [[1, 1], [1, 1]]"));
     assert_eq!(paired["result"]["power"]["standard_error_upper"], "0");
     assert_eq!(paired["result"]["power"]["test"]["power_lower"], "1");
+    assert_eq!(
+        paired["result"]["power"]["row_bias_limits"],
+        json!({"contact":"1/200", "sufficient":"1/200", "inclusive":false})
+    );
+    let touching = query(&SAMPLE.replace("bias 0.003", "bias 0.005"));
+    assert_eq!(
+        touching["result"]["power"]["verdict"],
+        "indistinguishable_pair"
+    );
+    assert_eq!(
+        touching["result"]["power"]["row_bias_limits"],
+        p["row_bias_limits"]
+    );
     let unequal = query(&SAMPLE.replace("independent", "correlation [[1, -1/2], [-1/2, 1]]"));
     assert_eq!(
         unequal["result"]["design"]["forecast"]["variance_factor"],
@@ -306,6 +323,7 @@ fn a_design_checks_size_power_correlation_and_reuse_independently() {
         "indistinguishable_pair"
     );
     assert!(confounded["result"]["power"]["test"].is_null());
+    assert!(confounded["result"]["power"]["row_bias_limits"].is_null());
     let reversed = query(
         &SAMPLE
             .replace("null uniform", "null varying")

@@ -1041,6 +1041,16 @@ the order for effect loadings and correlation matrices.
   `minimum_repeats_for_envelopes` appears when both quantile bounds give
   the same count. A null `sufficient_sigma` on a separated test means the
   design's noise cancels exactly. Use the exact rational limits in JSON.
+- `power.row_bias_limits` varies only the per-row `bias`. All signed
+  effects and model uncertainties stay in place. If the remaining mean
+  gap at zero row bias is $g>0$, the outer ranges touch at
+  `contact` $= g/(2\sum_i |c_i|)$. At this precision and repeat count,
+  `sufficient` also reserves the noise margin for the requested power.
+  Use a bias at or below that limit when `inclusive` is true. With zero
+  noise the means must remain strictly separated. A null `sufficient`
+  means the calculation supplies no such budget. The entire field is null
+  if the ranges already intersect at zero row bias. Touching outer ranges
+  alone cannot prove that two explanations coincide.
 - `sample.status` is `reused` for a shared declared dataset family or
   overlapping release rows, `unknown` for missing reviews or possible
   common objects, and `no_declared_overlap` otherwise. Declare all previous

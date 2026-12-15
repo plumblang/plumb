@@ -8,6 +8,7 @@ pub struct Power {
     pub adjusted: BTreeMap<String, IntervalBound>,
     pub prediction_regions: BTreeMap<String, IntervalBound>,
     pub per_model_allowance: String,
+    pub row_bias_limits: Option<RowBiasLimits>,
     pub absolute_weight_sum: String,
     pub signed_weight_sum: String,
     pub standard_error_upper: String,
@@ -15,6 +16,13 @@ pub struct Power {
     pub power_quantile: IntervalBound,
     pub verdict: &'static str,
     pub test: Option<Test>,
+}
+
+#[derive(Serialize)]
+pub struct RowBiasLimits {
+    pub contact: String,
+    pub sufficient: Option<String>,
+    pub inclusive: bool,
 }
 
 #[derive(Serialize)]
@@ -114,6 +122,20 @@ impl Design {
         let variance = Interval::point(&self.variance_factor / q_int(i128::from(self.repeats)));
         let factor = variance.sqrt().ok_or("negative forecast variance")?;
         let se = &self.sigma * &factor.hi;
+        let z_hi = &z.hi + &power.hi;
+        let (a, b) = endpoints(&null.outer)?;
+        let (c, d) = endpoints(&alternative.outer)?;
+        // Undo only the per-row box under both models. Keep all other effects fixed.
+        let rate = q_int(2) * self.magnitude();
+        let room = (&c - &b).max(&a - &d) + &rate * &self.bias;
+        let row_bias_limits = room.is_positive().then(|| {
+            let available = &room - &z_hi * &se;
+            RowBiasLimits {
+                contact: q_canonical(&(&room / &rate)),
+                sufficient: (!available.is_negative()).then(|| q_canonical(&(available / &rate))),
+                inclusive: !se.is_zero(),
+            }
+        });
         let margin = quantile(&(&self.size / q_int(2)))?.hi * &se;
         let region = |p: &Prediction| -> Result<IntervalBound, String> {
             let (lo, hi) = endpoints(&p.outer)?;
@@ -129,6 +151,7 @@ impl Design {
                 (self.alternative.clone(), alternative.outer.clone()),
             ]),
             per_model_allowance: q_canonical(&self.allowance()),
+            row_bias_limits,
             absolute_weight_sum: q_canonical(&self.magnitude()),
             signed_weight_sum: q_canonical(&self.rows.iter().map(|r| &r.weight).sum()),
             standard_error_upper: q_canonical(&se),
@@ -144,14 +167,11 @@ impl Design {
         let Comparison::Separated { higher, .. } = &report.comparison else {
             return Ok(report);
         };
-        let (a, b) = endpoints(&null.outer)?;
-        let (c, d) = endpoints(&alternative.outer)?;
         let (gap, cut, rule) = if higher == &self.alternative {
             (c - &b, b + &z.hi * &se, "greater_than")
         } else {
             (&a - d, a - &z.hi * &se, "less_than")
         };
-        let z_hi = &z.hi + &power.hi;
         let z_lo = &z.lo + &power.lo;
         let required = |v: &Q| minimum((v * &self.sigma / &gap).pow(2) * &self.variance_factor);
         let n = required(&z_hi);
