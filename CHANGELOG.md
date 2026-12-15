@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 ## [Unreleased]
 
 - Save a forecast with both prior audits, verify its commitment, and score a separate CSV against the fixed test and each prediction region.
+- Verify proposed study weights and exact minimum-variance certificates under declared linear equalities, including worst-case Gaussian correlation.
 - Verify the power, precision, tolerable row bias, repeat count and declared data overlap of a one-sided Gaussian experiment with `plumb forecast` and a `forecast` block in a study.
 - Compare prospective scalar predictions on surviving domains with `coverage --forecast ROLE`, including bounded systematics and explicit overlap witnesses.
 - Use `plumb coverage` or the `coverage` service request to trace observations to audited theories, joint conflicts and open goals on the same evidence.

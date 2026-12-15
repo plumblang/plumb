@@ -139,6 +139,13 @@ pub fn command(
         report.sample.status
     );
     println!("  Selection  {}", design.selection);
+    if !design.constraints.is_empty() {
+        println!(
+            "  Weights under {} declared equalities  {}",
+            design.constraints.len(),
+            design.weight_check.replace('_', " ")
+        );
+    }
     if let Some(power) = report.power {
         println!("  Design  {}", power.verdict);
         println!(

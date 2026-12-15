@@ -997,6 +997,8 @@ study followup {
     selection "One target and one control chosen before observing the new run"
     row "target" weight 1
     row "control" weight -1
+    constraint "keep the target" along [1, 0] = 1 multiplier 2
+    constraint "cancel a common offset" along [1, 1] = 0 multiplier -1
     bias 0
     effect "common offset" bound 1 along [1, 1]
     gaussian independent sigma 0.001 repeats 1
@@ -1010,7 +1012,32 @@ $L=\sum_i c_i Y_i$. The study declares how to compute it from the
 measurement rows. Establish the physical identification of this statistic
 with the role before using the result. The unit must match exactly.
 Weights, loadings and limits accept decimals or fractions. Row order sets
-the order for effect loadings and correlation matrices.
+the order for weight constraints, effect loadings and correlation matrices.
+
+### Verify weights chosen outside Plumb
+
+Each optional `constraint` is an exact dot product of a coefficient row
+with the submitted weights. Together they specify $Ac=b$. For example,
+require the target shares to sum to one, or a selected covariate to have
+equal weighted means in two groups. A wrong sum blocks the design.
+`design.forecast.weight_check` reports `feasible` for verified equalities
+alone and `no_constraints` when no equalities were supplied.
+
+To certify minimum variance, give each equality a `multiplier`. Plumb checks
+$A^T\lambda=Rc$ exactly for the stated correlation matrix $R$. Independent
+noise uses the identity. The example gives $2(1,0)-(1,1)=(1,-1)$.
+Any feasible perturbation $d$ satisfies $Ad=0$, so the change in variance
+factor is $d^TRd\ge0$. This gives `minimum_variance` even for singular $R$.
+
+With `arbitrary` correlations, certify `minimum_worst_case_variance`
+by making $A^T\lambda$ equal the sign of each nonzero weight and lie in
+$[-1,1]$ on zero weights. Its dot product with any feasible vector is
+$\lambda^T b$, a lower bound on the sum of absolute weights. The submitted
+weights attain that bound. These certificates cover only variance on the
+specified rows under the declared equalities. Changing target selection,
+bias sensitivity or the predicted signal can change the best experiment.
+
+### Interpret precision and sample overlap
 
 - `bias B` adds an independent worst-case allowance of $B$ per row **under
   each explanation**. The allowance on $L$ is $B\sum_i|c_i|$ per model.

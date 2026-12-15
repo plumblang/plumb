@@ -612,3 +612,94 @@ artifact historical: CSV[mag] layout table labels "release", "row", "repeat", "u
             .contains("already occur in the development inputs")
     );
 }
+
+#[test]
+fn weight_constraints_check_feasibility_and_certify_only_the_declared_objective() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    let three = SAMPLE
+        .replace(
+            "row \"control\" weight -1",
+            r#"row "left" weight -1/2
+    row "right" weight -1/2
+    constraint "all" along [1,1,1] = 0 multiplier -1/2
+    constraint "target" along [1,0,0] = 1 multiplier 3/2"#,
+        )
+        .replace("along [1, 1]", "along [1, 1, 1]");
+    let mut server = Session::start(root, &cache);
+    let mut n = 0;
+    let mut run = |s: &str| {
+        n += 1;
+        fs::write(root.join("study.plumb"), s).unwrap();
+        server.call(
+            n,
+            "forecast",
+            json!({"target":"models.plumb","study":"study.plumb"}),
+        )
+    };
+    let result = run(&three);
+    let checked = &result["result"]["design"]["forecast"];
+    assert_eq!(checked["weight_check"], "minimum_variance", "{result}");
+    assert_eq!(checked["variance_factor"], "3/2");
+    let unbalanced = three
+        .replace("left\" weight -1/2", "left\" weight -1/4")
+        .replace("right\" weight -1/2", "right\" weight -3/4");
+    let feasible = unbalanced
+        .replace(" multiplier -1/2", "")
+        .replace(" multiplier 3/2", "");
+    assert_eq!(
+        run(&feasible)["result"]["design"]["forecast"]["weight_check"],
+        "feasible"
+    );
+    let worst = unbalanced
+        .replace("independent", "arbitrary")
+        .replace("multiplier -1/2", "multiplier -1")
+        .replace("multiplier 3/2", "multiplier 2");
+    let certified = run(&worst);
+    assert_eq!(
+        certified["result"]["design"]["forecast"]["weight_check"],
+        "minimum_worst_case_variance"
+    );
+    assert_eq!(
+        certified["result"]["design"]["forecast"]["variance_factor"],
+        "4"
+    );
+    let common = three
+        .replace("independent", "correlation [[1,1,1],[1,1,1],[1,1,1]]")
+        .replace("multiplier -1/2", "multiplier 0")
+        .replace("multiplier 3/2", "multiplier 0");
+    let singular = run(&common);
+    assert_eq!(
+        singular["result"]["design"]["forecast"]["weight_check"],
+        "minimum_variance"
+    );
+    assert_eq!(
+        singular["result"]["design"]["forecast"]["variance_factor"],
+        "0"
+    );
+    let unused = worst
+        .replace("weight -1/4", "weight 0")
+        .replace("weight -3/4", "weight -1");
+    assert_eq!(
+        run(&unused)["result"]["design"]["forecast"]["weight_check"],
+        "minimum_worst_case_variance"
+    );
+    for invalid in [
+        unbalanced,
+        feasible.replace("weight -3/4", "weight -1/2"),
+        three.replace(" multiplier 3/2", ""),
+        three.replace("multiplier 3/2", "multiplier 2"),
+        three.replace("[1,1,1]", "[1,1]"),
+        three.replace("constraint \"target\"", "constraint \"all\""),
+        worst.replace("multiplier -1", "multiplier -2"),
+        unused.replace("[1,1,1]", "[1,2,1]"),
+        common.replace("multiplier 0", "multiplier 1"),
+    ] {
+        let rejected = run(&invalid);
+        assert_eq!(rejected["exit_code"], 2, "{invalid}");
+        assert!(rejected["result"]["power"].is_null());
+    }
+    server.finish();
+}

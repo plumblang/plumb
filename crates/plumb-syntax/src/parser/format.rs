@@ -2013,6 +2013,22 @@ pub(super) fn forecast_text(clause: &ForecastClause) -> String {
         ForecastClause::Row { label, weight } => {
             format!("row {} weight {weight}", quoted(&label.value))
         }
+        ForecastClause::Constraint {
+            label,
+            coefficients,
+            target,
+            multiplier,
+        } => {
+            let mut text = format!(
+                "constraint {} along [{}] = {target}",
+                quoted(&label.value),
+                coefficients.join(", ")
+            );
+            if let Some(value) = multiplier {
+                text.push_str(&format!(" multiplier {value}"));
+            }
+            text
+        }
         ForecastClause::Bias(b) => format!("bias {b}"),
         ForecastClause::Effect {
             label,

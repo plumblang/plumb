@@ -14,6 +14,8 @@ pub struct Design {
     pub datasets: BTreeSet<String>,
     pub selection: String,
     pub rows: Vec<Row>,
+    pub constraints: BTreeMap<String, Constraint>,
+    pub weight_check: &'static str,
     #[serde(serialize_with = "rational")]
     pub bias: Q,
     pub effects: BTreeMap<String, Effect>,
@@ -37,6 +39,13 @@ pub struct Row {
 }
 
 #[derive(Serialize)]
+pub struct Constraint {
+    pub coefficients: Vec<String>,
+    pub target: String,
+    pub multiplier: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct Effect {
     #[serde(serialize_with = "rational")]
     pub bound: Q,
@@ -49,11 +58,21 @@ fn rational<S: serde::Serializer>(q: &Q, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(&q_canonical(q))
 }
 
-fn variance(mode: &Correlation, rows: &[Row], span: Span) -> Result<Q, (Span, String)> {
+struct Variance {
+    value: Q,
+    product: Option<Vec<Q>>,
+}
+
+fn variance(mode: &Correlation, rows: &[Row], span: Span) -> Result<Variance, (Span, String)> {
     let n = rows.len();
-    match mode {
-        Correlation::Independent => Ok(rows.iter().map(|r| &r.weight * &r.weight).sum()),
-        Correlation::Arbitrary => Ok(rows.iter().map(|r| r.weight.abs()).sum::<Q>().pow(2)),
+    let product: Vec<Q> = match mode {
+        Correlation::Independent => rows.iter().map(|r| r.weight.clone()).collect(),
+        Correlation::Arbitrary => {
+            return Ok(Variance {
+                value: rows.iter().map(|r| r.weight.abs()).sum::<Q>().pow(2),
+                product: None,
+            });
+        }
         Correlation::Matrix(matrix) => {
             if matrix.len() != n || matrix.iter().any(|r| r.len() != n) {
                 return Err((
@@ -78,13 +97,91 @@ fn variance(mode: &Correlation, rows: &[Row], span: Span) -> Result<Q, (Span, St
             if (0..n).any(|i| c[i][i] != q_one()) || !fit::positive_semidefinite(&c) {
                 return Err((span,"a correlation matrix must be symmetric, positive semidefinite and have unit diagonal".into()));
             }
-            Ok(c.iter()
-                .zip(rows)
-                .map(|(row, left)| {
-                    &left.weight * row.iter().zip(rows).map(|(v, r)| v * &r.weight).sum::<Q>()
-                })
-                .sum())
+            c.iter()
+                .map(|row| row.iter().zip(rows).map(|(v, r)| v * &r.weight).sum::<Q>())
+                .collect()
         }
+    };
+    Ok(Variance {
+        value: product.iter().zip(rows).map(|(v, r)| v * &r.weight).sum(),
+        product: Some(product),
+    })
+}
+
+impl Variance {
+    fn verify_weights(
+        &self,
+        constraints: &BTreeMap<String, Constraint>,
+        rows: &[Row],
+        span: Span,
+    ) -> Result<&'static str, (Span, String)> {
+        if constraints.is_empty() {
+            return Ok("no_constraints");
+        }
+        let certify = constraints.values().any(|c| c.multiplier.is_some());
+        let mut dual = vec![q_zero(); rows.len()];
+        for (name, constraint) in constraints {
+            if constraint.coefficients.len() != rows.len() {
+                return Err((
+                    span,
+                    format!("constraint `{name}` needs one coefficient per row"),
+                ));
+            }
+            let multiplier = match &constraint.multiplier {
+                Some(x) => number(x, span)?,
+                None if certify => {
+                    return Err((
+                        span,
+                        format!("constraint `{name}` needs a multiplier. Supply all or none"),
+                    ));
+                }
+                None => q_zero(),
+            };
+            let mut achieved = q_zero();
+            for ((coefficient, row), value) in
+                constraint.coefficients.iter().zip(rows).zip(&mut dual)
+            {
+                let a = number(coefficient, span)?;
+                achieved += &a * &row.weight;
+                *value += a * &multiplier;
+            }
+            if achieved != number(&constraint.target, span)? {
+                return Err((
+                    span,
+                    format!(
+                        "constraint `{name}` gives {}, expected {}",
+                        q_canonical(&achieved),
+                        constraint.target
+                    ),
+                ));
+            }
+        }
+        if !certify {
+            return Ok("feasible");
+        }
+        // A^T lambda = R c proves minimum variance on A c = b. With arbitrary
+        // correlation it suffices to exhibit a subgradient of ||c||_1 instead.
+        for (i, (v, row)) in dual.iter().zip(rows).enumerate() {
+            let valid = match &self.product {
+                Some(product) => *v == product[i],
+                None if row.weight.is_zero() => v.abs() <= q_one(),
+                None => *v == row.weight.signum(),
+            };
+            if !valid {
+                return Err((
+                    span,
+                    format!(
+                        "multipliers do not certify minimum variance at row `{}`",
+                        row.label
+                    ),
+                ));
+            }
+        }
+        Ok(if self.product.is_some() {
+            "minimum_variance"
+        } else {
+            "minimum_worst_case_variance"
+        })
     }
 }
 
@@ -120,6 +217,7 @@ impl Design {
         let mut rows = vec![];
         let mut labels = BTreeSet::new();
         let mut effects = BTreeMap::new();
+        let mut constraints = BTreeMap::new();
         let missing = |key: &str| (plan.role.span, format!("forecast requires `{key}`"));
         for c in &plan.clauses {
             let span = c.span;
@@ -151,6 +249,22 @@ impl Design {
                         label: name,
                         weight: number(weight, span)?,
                     });
+                }
+                ForecastClause::Constraint {
+                    label: id,
+                    coefficients,
+                    target,
+                    multiplier,
+                } => {
+                    let name = label(id)?;
+                    let constraint = Constraint {
+                        coefficients: coefficients.clone(),
+                        target: target.clone(),
+                        multiplier: multiplier.clone(),
+                    };
+                    if constraints.insert(name.clone(), constraint).is_some() {
+                        return Err((span, format!("duplicate weight constraint `{name}`")));
+                    }
                 }
                 ForecastClause::Bias(b) => {
                     let limit = number(b, span)?;
@@ -230,7 +344,8 @@ impl Design {
         }
         let (release, datasets) = sample.ok_or_else(|| missing("sample"))?;
         let (correlation, sigma, repeats, span) = noise.ok_or_else(|| missing("gaussian"))?;
-        let variance_factor = variance(&correlation, &rows, span)?;
+        let variance = variance(&correlation, &rows, span)?;
+        let weight_check = variance.verify_weights(&constraints, &rows, plan.role.span)?;
         let (size, power) = test.ok_or_else(|| missing("size"))?;
         let mut resolved = BTreeMap::new();
         for (name, (span, bound, v)) in effects {
@@ -263,10 +378,12 @@ impl Design {
             datasets,
             selection: selection.ok_or_else(|| missing("selection"))?,
             rows,
+            constraints,
+            weight_check,
             bias: bias.ok_or_else(|| missing("bias"))?,
             effects: resolved,
             correlation,
-            variance_factor,
+            variance_factor: variance.value,
             sigma,
             repeats,
             size,

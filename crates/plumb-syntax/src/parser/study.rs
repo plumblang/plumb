@@ -89,6 +89,20 @@ impl Parser<'_> {
                     label,
                     weight: self.ratio()?,
                 }
+            } else if self.eat_word("constraint").is_some() {
+                let label = self.string()?;
+                self.expect_kw(Kw::Along)?;
+                let coefficients = self.ratios()?;
+                self.expect(TokenKind::Eq, "`=`")?;
+                ForecastClause::Constraint {
+                    label,
+                    coefficients,
+                    target: self.ratio()?,
+                    multiplier: self
+                        .eat_word("multiplier")
+                        .map(|_| self.ratio())
+                        .transpose()?,
+                }
             } else if self.eat_word("bias").is_some() {
                 ForecastClause::Bias(self.ratio()?)
             } else if self.eat_word("effect").is_some() {
@@ -129,7 +143,7 @@ impl Parser<'_> {
                     power: self.ratio()?,
                 }
             } else {
-                return Err(self.expected("a forecast clause (`null`, `alternative`, `unit`, `sample`, `selection`, `row`, `bias`, `effect`, `gaussian` or `size`)"));
+                return Err(self.expected("a forecast clause (`null`, `alternative`, `unit`, `sample`, `selection`, `row`, `constraint`, `bias`, `effect`, `gaussian` or `size`)"));
             };
             clauses.push(Spanned {
                 node,

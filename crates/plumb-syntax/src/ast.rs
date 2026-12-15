@@ -67,6 +67,12 @@ pub enum ForecastClause {
         label: StrLit,
         weight: String,
     },
+    Constraint {
+        label: StrLit,
+        coefficients: Vec<String>,
+        target: String,
+        multiplier: Option<String>,
+    },
     Bias(String),
     Effect {
         label: StrLit,
