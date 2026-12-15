@@ -932,7 +932,10 @@ scope hubble_audit {
 
 If `first_check` fails to pass, Plumb blocks `second_check` pending that upstream result. An `open` entry adds an unassessed obligation. Use `note [name] "text"` for a caveat that appears in the receipt and leaves coverage and the verdict unchanged.
 
-When a physical link is missing, give `open` an input list and an output role. For example, an analyst may know that individual stars change brightness but still need the response of a distance estimator.
+When an equation is missing, name the kind of link, its input roles and its output role.
+
+- Use `physical` for an unknown physical relation, such as the effect of an altered force on stellar luminosity.
+- Use `measurement` for an unknown response of an instrument, selection procedure or estimator. Even with a known brightness change, the effect on a fitted distance may be unknown.
 
 ```plumb
 role stars.brightening: mag
@@ -940,7 +943,7 @@ role ladder.distance_shift: mag
 assumption regime.fixed_sample: regime "The same stars enter both fits."
 
 scope calibration {
-  open reduction: (stars.brightening) -> ladder.distance_shift requires regime.fixed_sample "How does the fitted distance respond to a change in individual stellar magnitudes?"
+  open reduction: measurement (stars.brightening) -> ladder.distance_shift requires regime.fixed_sample "How does the fitted distance respond to a change in individual stellar magnitudes?"
 }
 ```
 

@@ -893,6 +893,7 @@ pub(crate) fn dump_open(
                 sexpr(
                     "response",
                     [
+                        r.kind.as_str().into(),
                         dump_paths("inputs", &r.inputs),
                         r.output.dotted(),
                         dump_paths("requires", &r.requires),

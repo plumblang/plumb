@@ -200,6 +200,7 @@ struct Goals<'a> {
 
 pub fn response_path(r: &OpenResponse) -> ResolutionPath {
     ResolutionPath::DefineResponse {
+        response_kind: r.kind,
         inputs: r.inputs.iter().map(Path::dotted).collect(),
         output: r.output.dotted(),
         requires: r.requires.iter().map(Path::dotted).collect(),

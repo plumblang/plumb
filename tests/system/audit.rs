@@ -3716,6 +3716,14 @@ fn a_box_coordinate_in_a_domain_constraint_can_be_unused_by_the_observations() {
 
 #[test]
 fn typed_questions_require_distinct_declared_roles_and_known_premises() {
+    refuses_mem(
+        &LIBRARY.replace(
+            "open unknown",
+            "open unknown: guess (particle.delta) -> cosmo.ruler",
+        ),
+        CANDIDATE,
+        "`physical` or `measurement`",
+    );
     for (link, reason) in [
         ("(particle.delta) -> particle.delta", "distinct roles"),
         (
@@ -3730,7 +3738,7 @@ fn typed_questions_require_distinct_declared_roles_and_known_premises() {
         ),
     ] {
         refuses_mem(
-            &LIBRARY.replace("open unknown", &format!("open unknown: {link}")),
+            &LIBRARY.replace("open unknown", &format!("open unknown: physical {link}")),
             CANDIDATE,
             reason,
         );

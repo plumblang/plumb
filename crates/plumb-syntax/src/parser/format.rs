@@ -2079,7 +2079,8 @@ fn scope_entry_text(entry: &ScopeEntry) -> String {
             let mut text = format!("open {}", name.dotted());
             if let Some(r) = response {
                 text.push_str(&format!(
-                    ": ({}) -> {}",
+                    ": {} ({}) -> {}",
+                    r.kind.as_str(),
                     paths_text(&r.inputs),
                     r.output.dotted()
                 ));

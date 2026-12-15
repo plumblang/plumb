@@ -222,7 +222,7 @@ assumption regime.fixed_sample: regime "The same stars enter both fits."
 rule calibration_response: (ladder.distance_shift) -> ladder.calibration = -distance_shift
 measurement sample: ladder.calibration = 0 +- 0.1 mag
 scope demo {
-  open reduction: (stars.brightening) -> ladder.distance_shift requires regime.fixed_sample "What is the response?"
+  open reduction: measurement (stars.brightening) -> ladder.distance_shift requires regime.fixed_sample "What is the response?"
   check sample_check: sample accept chi2 <= 9
 }
 "#;
@@ -245,6 +245,7 @@ scope demo {
     assert_eq!(row["open_responses"], json!(["demo::reduction"]));
     assert_eq!(row["reached_from"], json!(["lab::stars.brightening"]));
     assert_eq!(row["next"], "review_open_response");
+    assert_eq!(theory["open_responses"][0]["kind"], "measurement");
     assert_eq!(
         theory["open_responses"][0]["requires"],
         json!(["lab::regime.fixed_sample"])
@@ -267,7 +268,7 @@ scope demo {
     assert_eq!(
         gap["resolution_paths"],
         json!([{
-            "action":"define_response","inputs":["stars.brightening"],
+            "action":"define_response","response_kind":"measurement","inputs":["stars.brightening"],
             "output":"ladder.distance_shift","requires":["regime.fixed_sample"]
         }])
     );
@@ -441,10 +442,10 @@ scope follow {
   check second: b accept chi2 <= 1
 }
 scope last {
-  open needed: (stimulus) -> effect "How does the reading change?"
+  open needed: physical (stimulus) -> effect "How does the reading change?"
 }
 scope outside {
-  open separate: (stimulus) -> other "Does it depend on the stimulus?"
+  open separate: measurement (stimulus) -> other "Does it depend on the stimulus?"
   check third: c accept chi2 <= 1
 }
 "#,
@@ -464,6 +465,10 @@ scope outside {
         )
     };
     let report = query(&[]);
+    assert_eq!(
+        report["theories"][0]["open_responses"][0]["kind"],
+        "physical"
+    );
     assert_eq!(
         report["scope"]["members"],
         json!(["chain", "follow", "last"]),

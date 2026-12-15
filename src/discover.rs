@@ -82,8 +82,12 @@ fn render(report: &Report) {
         );
         for r in &t.open_responses {
             println!(
-                "  Open response  {}::{}  ({}:{})",
-                r.scope, r.name, r.location.file, r.location.line
+                "  Open {} response  {}::{}  ({}:{})",
+                r.kind.as_str(),
+                r.scope,
+                r.name,
+                r.location.file,
+                r.location.line
             );
             println!(
                 "    {} → {}",

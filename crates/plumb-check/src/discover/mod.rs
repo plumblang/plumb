@@ -59,6 +59,7 @@ pub struct Rule {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Response {
+    pub kind: plumb_domain::goals::ResponseKind,
     pub scope: String,
     pub name: String,
     pub inputs: Names,
@@ -369,6 +370,7 @@ impl Index {
                         } => {
                             if let Some(r) = response {
                                 index.responses.push(Response {
+                                    kind: r.kind,
                                     scope: scope.name.clone(),
                                     name: name.dotted(),
                                     inputs: ctx.ids(&r.inputs),

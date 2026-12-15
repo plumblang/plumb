@@ -760,6 +760,7 @@ pub struct ReplacementBudget {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenResponse {
+    pub kind: plumb_domain::goals::ResponseKind,
     pub inputs: Vec<Path>,
     pub output: Path,
     pub requires: Vec<Path>,

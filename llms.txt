@@ -32,7 +32,7 @@ expected unit and coordinate axes to predict. `broken_premise` lists every
 conditioning premise the model does not grant, and any deeper observation
 that supersedes the summary. `missing_data` marks an empirical gap.
 `missing_response` gives the inputs, output and premises of a missing
-physical link. `discover` lists these questions under `open_responses`. `unproved_assumption` never changes the status. Close a goal and
+link. Check `response_kind` for `physical` or `measurement`. `discover` lists these questions under `open_responses`. `unproved_assumption` never changes the status. Close a goal and
 rerun; the same goals appear in `receipt.json` under `body.open_goals`.
 
 Declare a `role` to connect data with `theory ... predict`. Use
@@ -176,8 +176,10 @@ significance level and selected Gaussian rows. `accept q_dmap <= <number>`
 requires a certified bound on partition tension. `share witness with <scope>`
 requires one parameter assignment to clear the linked scopes' budgets.
 Use `note [name] "text"` for a receipt caveat and `open name "text"` for an
-unassessed obligation. `open name: (input) -> output requires premise "text"`
-records a missing response without supplying a value or granting the premise.
+unassessed obligation. `open name: physical (input) -> output requires premise "text"`
+records a missing physical equation. Use `measurement` in place of `physical`
+for an unknown response of the instrument, selection or analysis. Neither
+supplies a value or grants the premise.
 [Scopes and audit policies](guide/03-language.md#scopes-and-audit-policies)
 
 Use `lookup(r in table where r["key"] == key, r["value"])` when exactly one

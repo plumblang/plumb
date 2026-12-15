@@ -4,6 +4,22 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ResponseKind {
+    Physical,
+    Measurement,
+}
+
+impl ResponseKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Physical => "physical",
+            Self::Measurement => "measurement",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GoalKind {
     MissingPrediction,
     BrokenPremise,
@@ -59,6 +75,7 @@ pub enum ResolutionPath {
         suggested_checkers: Vec<String>,
     },
     DefineResponse {
+        response_kind: ResponseKind,
         inputs: Vec<String>,
         output: String,
         requires: Vec<String>,
@@ -136,8 +153,14 @@ impl ResolutionPath {
                     format!("discharge `{assumption_id}` with {checkers}")
                 }
             }
-            Self::DefineResponse { inputs, output, .. } => format!(
-                "establish the response of `{output}` to `{}` and replace the open question with a reviewed check",
+            Self::DefineResponse {
+                response_kind,
+                inputs,
+                output,
+                ..
+            } => format!(
+                "establish the {} response of `{output}` to `{}` and replace the open question with a reviewed check",
+                response_kind.as_str(),
                 inputs.join("`, `")
             ),
             Self::SupplyEmpiricalInput { target, reason } => {

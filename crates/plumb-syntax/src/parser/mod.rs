@@ -2173,6 +2173,16 @@ impl<'a> Parser<'a> {
                 },
                 _ => {
                     let response = if self.eat(TokenKind::Colon).is_some() {
+                        use plumb_domain::goals::ResponseKind;
+                        let kind = if self.eat_word("physical").is_some() {
+                            ResponseKind::Physical
+                        } else if self.eat_kw(Kw::Measurement).is_some() {
+                            ResponseKind::Measurement
+                        } else {
+                            return Err(self.expected(
+                                "`physical` or `measurement` before the response inputs",
+                            ));
+                        };
                         let start = self.expect(TokenKind::LParen, "`(`")?;
                         let inputs = self.list(Self::path)?;
                         self.close(TokenKind::RParen, "`)`", start)?;
@@ -2180,6 +2190,7 @@ impl<'a> Parser<'a> {
                         let output = self.path()?;
                         let requires = self.optional_paths(Kw::Requires)?;
                         Some(Box::new(OpenResponse {
+                            kind,
                             inputs,
                             output,
                             requires,
