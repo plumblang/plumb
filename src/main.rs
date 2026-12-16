@@ -372,7 +372,7 @@ enum Commands {
         /// Directory to create the files in (defaults to the current directory).
         #[arg(default_value = ".")]
         dir: PathBuf,
-        /// Choose an example with arithmetic, data, an audit, or a Lean proof.
+        /// Choose arithmetic, data, an audit, a laboratory experiment or a Lean proof.
         #[arg(long, value_enum, default_value = "basic")]
         template: Template,
         /// Overwrite existing starter files.
@@ -574,6 +574,7 @@ enum Template {
     Basic,
     Data,
     Audit,
+    Laboratory,
     Lean,
 }
 
@@ -1673,6 +1674,25 @@ audit starter against std.gravity.cassini
             ("axes.json", AXES),
         ],
         Template::Audit => &[("main.plumb", AUDIT)],
+        Template::Laboratory => &[
+            (
+                "candidate.plumb",
+                include_str!("templates/laboratory/candidate.plumb"),
+            ),
+            ("lab.plumb", include_str!("templates/laboratory/lab.plumb")),
+            (
+                "models.plumb",
+                include_str!("templates/laboratory/models.plumb"),
+            ),
+            (
+                "study.plumb",
+                include_str!("templates/laboratory/study.plumb"),
+            ),
+            (
+                "synthetic.csv",
+                include_str!("templates/laboratory/synthetic.csv"),
+            ),
+        ],
         Template::Lean => &[("main.plumb", LEAN), ("proof.lean", "by decide +kernel\n")],
     };
     let paths: Vec<_> = files.iter().map(|(name, _)| dir.join(name)).collect();
@@ -1725,7 +1745,12 @@ audit starter against std.gravity.cassini
             )
         })?;
     }
-    let next = format!("plumb check {}", shell_path(&paths[0]));
+    let task = if matches!(template, Template::Laboratory) {
+        "discover"
+    } else {
+        "check"
+    };
+    let next = format!("plumb {task} {}", shell_path(&paths[0]));
     if json {
         print_json(&serde_json::json!({ "files": paths, "next": next }))?;
     } else {

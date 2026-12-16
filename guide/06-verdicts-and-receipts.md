@@ -1042,7 +1042,10 @@ Read `suggestions` in the JSON result.
    outside the audit, then canonical name. This greedy order need not give
    the smallest or cheapest experiment. The search makes no comparison of
    gap sizes across units.
-3. Look up each role in `roles`. Read its description, `observations`,
+3. Look up each entry in `roles` or `differences`. Read its `study_target`,
+   which uses the names visible in the model file. Import the role if
+   this field is null. For a difference, inspect each role in `components`.
+   Read the description, `observations`,
    those already `audited`, and `next`. A role with no known measurement
    still needs an observing procedure. An existing observation may reuse
    fitted data. Neither case establishes independence.
@@ -1051,6 +1054,14 @@ Read `suggestions` in the JSON result.
    overlap, unresolved bounds or a missing prediction. Two different
    measurements may each have an overlap witness at different parameter
    values. This does not establish joint overlap.
+
+For pairs still unseparated, Plumb looks for two scalar roles with
+identical declared units and a nonzero, same-sign loading on the same
+bounded systematic in a surviving model. It tries their difference as a
+[paired measurement](#find-a-control-that-cancels-a-shared-error), then
+extends the shortlist for the remaining pairs. Read `difference_search_limited`
+if there are many candidate controls. The search checks up to 512 differences.
+You can check any particular pair with `--forecast A --minus B`.
 
 For a certified gap $g$, an extra symmetric bias of $g/2$ per model makes
 the two outer envelopes touch. Keep any extra allowance strictly below
@@ -1105,6 +1116,40 @@ If a prediction averages a typed data table, the table appears in
 development datasets with `identity` so the sample review can check reuse.
 Weights, loadings and limits accept decimals or fractions. Row order sets
 the order for weight constraints, effect loadings and correlation matrices.
+
+### Find a control that cancels a shared error
+
+Suppose the clock can shift two readings by up to one second. The two
+models predict the same reference reading and differ by one second on
+the signal channel. Each individual reading admits a common value. If
+the **same** clock error enters both channels equally, the difference
+removes it. With two separate errors of the same size, the difference
+can move by two seconds in either direction.
+
+The [laboratory starter](02-quickstart.md#find-an-experiment-offline)
+demonstrates this search. After `--suggest` finds the control, inspect
+the pair with `plumb coverage models.plumb --scope bench --theory common
+--theory delayed --forecast echo --minus reference --json`. In a study,
+use `forecast echo - reference against bench`. Give exactly two rows,
+`row "echo" weight 1` and `row "reference" weight -1`. Use the role names
+as written in the forecast. This binds the sign to the correct reading
+when the CSV is scored, regardless of row order.
+
+Plumb checks each role under the same audit, subtracts the two nominal
+enclosures and combines loadings by the identity of the systematic.
+Read `component_loadings` and the resulting `coefficient`. Independent
+symbols stay separate. An overlap witness must use the same parameter
+assignment for both channels. Nominal interval subtraction can lose
+dependence, so a shared model parameter may still leave wide outer
+bounds. Check the physical basis of each shared error and the statistical
+correlation separately. A common deterministic error does not imply
+perfectly correlated statistical noise.
+
+Data used by either prediction enter sample review. Since a difference
+labels its rows by role, those labels cannot exclude reuse of a catalogue
+object. Plumb flags `unverified_object_catalogues` and treats a matching
+release as shared. Confirm the sample independently before interpreting
+a result as a new prediction.
 
 ### Verify weights chosen outside Plumb
 
@@ -1334,7 +1379,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
 | `forecast` | `target`, `study` and optional `verify` (digest), `outcomes` (CSV, requires `verify`), `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
-| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role) or `suggest` (boolean, optionally with `size` and `power` as strings), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
+| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role, optional `minus` role) or `suggest` (boolean, optionally with `size` and `power` as strings), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
@@ -1382,7 +1427,7 @@ Use `--json` for machine-readable CLI output. On `check`, `audit`, `discover`, `
 
 | Command | Purpose |
 | --- | --- |
-| `plumb init [dir] [--template basic \| data \| audit \| lean]` | Create a starter project. |
+| `plumb init [dir] [--template basic \| data \| audit \| laboratory \| lean]` | Create a starter project. |
 | `plumb check <file.plumb> [--locked] [--out <dir>] [--force]` | Run a module's checks. Use `--locked` to verify pinned inputs and `--force` to replace an existing output attempt. |
 | `plumb audit <file.plumb> --scope <name> [--theory <name>] [--locked] [--out <dir>] [--force]` | Test a theory against a frozen scope and emit `audit_summary`. |
 | `plumb requirements [file.plumb] [--case <name> \| --theory <name> --scope <name>]` | Inspect a frozen scope with `--scope` alone or list a candidate's obligations, bridges and open goals. Add `--template` to `--scope` alone for an unfilled scalar candidate on stdout. |

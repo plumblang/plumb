@@ -1,0 +1,17 @@
+study timing_test {
+  datasets ["development", "repeat"]
+  reviewed lab.timing
+  identity lab.timing = ["development"]
+  forecast echo - reference against bench {
+    null common
+    alternative delayed
+    unit "s"
+    sample "repeat23" uses ["repeat"]
+    selection "One simultaneous pair. Keep both readings regardless of value."
+    row "echo" weight 1
+    row "reference" weight -1
+    bias 0
+    gaussian independent sigma 0.1 repeats 1
+    size 0.005 power 0.90
+  }
+}

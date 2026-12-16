@@ -1,14 +1,54 @@
 # 2. Quickstart & Everyday Workflow
 
 In an empty directory, run `plumb init` and `plumb check main.plumb`.
-To start with a different example, pass `--template basic|data|audit|lean`
-and choose one of the four names.
+Other examples are available with `--template data`, `--template audit`,
+`--template laboratory` or `--template lean`.
 
 The basic example works offline. A standard observation may need a
 one-time data download. For `plumb init --template audit`, run
 `plumb data fetch std.gravity.cassini` while online. Then try
 `plumb --offline check main.plumb`. For another scope, substitute its
 name or use the fetch command in the missing-data diagnostic.
+
+## Find an experiment offline
+
+Try a synthetic timing problem. Start with one change to the model.
+You can leave the other files unopened while you search.
+
+```sh
+plumb init timing --template laboratory
+cd timing
+plumb discover candidate.plumb
+```
+
+Plumb finds a measurement of elapsed time. The pulse time alone leaves
+the trigger time `origin` missing. The matching scope is `bench`.
+Lock the local referee and check three proposed completions.
+
+```sh
+plumb lock
+plumb coverage candidate.plumb --scope bench --locked
+plumb coverage models.plumb --scope bench --suggest --size 0.005 --power 0.90 --locked
+```
+
+The first audit is incomplete. In the second command, `wrong_origin`
+conflicts with the timing measurement. Both `common` and `delayed` survive.
+Plumb proposes measuring `echo - reference`. Either reading alone can fit
+both models. Subtracting them cancels a shared clock offset. Inspect the
+[reason and assumptions](06-verdicts-and-receipts.md#find-a-control-that-cancels-a-shared-error).
+
+Now inspect `study.plumb`. The test assumes independent Gaussian noise,
+a 0.5% false-positive rate and 90% target power. Save the predictions and
+score the supplied synthetic readings.
+
+```sh
+plumb forecast models.plumb --study study.plumb --locked --out frozen
+plumb forecast models.plumb --study study.plumb --locked --verify "$(cat frozen/commitment.sha256)" --outcomes synthetic.csv
+```
+
+The difference is one second. The test rejects `common`. The example
+ships with the answers, so it only exercises the software. In a real
+experiment, record the digest independently before obtaining the outcomes.
 
 ## Check your first theory in 60 seconds
 

@@ -1,0 +1,21 @@
+-- Synthetic timing experiment. All readings and bounds are illustrative.
+role pulse: s "Time stamp of a calibration pulse."
+
+role origin: s "Time stamp of the calibration trigger."
+
+role elapsed: s "Pulse time relative to the trigger."
+
+rule synchronize: (pulse, origin) -> elapsed
+  = pulse - origin
+
+measurement timing: elapsed = 0 +- 0.1 s
+
+scope bench {
+  check known: timing accept chi2 <= 1
+}
+
+role echo: s "Time residual on the signal channel."
+
+role reference: s "Time residual on a simultaneous control channel."
+
+bounded clock_offset: abs(delta) <= 1 s

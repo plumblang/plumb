@@ -1,0 +1,16 @@
+import lab
+
+theory common {
+  predict pulse = 1 s
+  predict origin = 1 s
+  predict echo = 0 s shared clock_offset along 1
+  predict reference = 0 s shared clock_offset along 1
+}
+
+theory delayed extends common {
+  override predict echo = 1 s shared clock_offset along 1
+}
+
+theory wrong_origin extends common {
+  override predict origin = 0 s
+}

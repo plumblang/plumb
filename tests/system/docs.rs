@@ -433,3 +433,95 @@ fn offline_forecast_guide_runs_from_saved_sources_to_the_synthetic_score() {
     assert_eq!(report["score"]["decision"], "reject_null");
     assert_eq!(report["score"]["within_prediction_region"]["varying"], true);
 }
+#[test]
+fn offline_laboratory_starter_finds_the_referee_and_the_paired_experiment() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .args(["--offline", "--json"])
+            .args(args)
+            .current_dir(dir.path())
+            .env("PLUMB_STD_DATA_DIR", dir.path().join("no-data"))
+            .env("PLUMB_CACHE_DIR", dir.path().join(".cache"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?} {out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let starter = run(&["init", "--template", "laboratory"]);
+    assert_eq!(starter["files"].as_array().unwrap().len(), 5);
+    assert!(starter["next"].as_str().unwrap().contains("discover"));
+    for file in [
+        "candidate.plumb",
+        "lab.plumb",
+        "models.plumb",
+        "study.plumb",
+    ] {
+        let ok = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .args(["--offline", "fmt", "--check", file])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(ok.status.success(), "{ok:?}");
+    }
+    let report = run(&["discover", "candidate.plumb"]);
+    let search = &report["theories"][0];
+    assert_eq!(search["candidates"][0]["in_program"], false);
+    assert_eq!(
+        search["candidates"][0]["routes"][0]["add_predictions"],
+        serde_json::json!(["lab::origin"])
+    );
+    let scopes = search["matching_scopes"].as_object().unwrap();
+    assert_eq!(scopes.len(), 1);
+    let scope = scopes.keys().next().unwrap();
+    assert_eq!(scope, "bench");
+    run(&["lock"]);
+    let partial = run(&["coverage", "candidate.plumb", "--scope", scope, "--locked"]);
+    assert_eq!(
+        partial["theories"]["partial"]["audit_summary"]["status"],
+        "incomplete"
+    );
+    let report = run(&[
+        "coverage",
+        "models.plumb",
+        "--scope",
+        scope,
+        "--suggest",
+        "--size",
+        "0.005",
+        "--power",
+        "0.90",
+        "--locked",
+    ]);
+    let suggested = &report["suggestions"];
+    assert_eq!(
+        report["theories"]["wrong_origin"]["audit_summary"]["status"],
+        "contradicted"
+    );
+    let target = suggested["shortlist"][0]["role"].as_str().unwrap();
+    assert_eq!(
+        suggested["differences"][target]["study_target"],
+        "echo - reference"
+    );
+    let base = [
+        "forecast",
+        "models.plumb",
+        "--study",
+        "study.plumb",
+        "--locked",
+    ];
+    let result = run(&[&base[..], &["--out", "frozen"]].concat());
+    assert_eq!(result["power"]["verdict"], "sufficient");
+    assert_eq!(
+        result["coverage"]["forecast"]["predictions"],
+        suggested["differences"][target]["predictions"]
+    );
+    let digest = fs::read_to_string(dir.path().join("frozen/commitment.sha256")).unwrap();
+    let test = run(&[
+        &base[..],
+        &["--verify", digest.trim(), "--outcomes", "synthetic.csv"],
+    ]
+    .concat());
+    assert_eq!(test["score"]["decision"], "reject_null");
+    assert_eq!(test["score"]["statistic"], "1");
+}

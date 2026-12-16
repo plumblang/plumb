@@ -1,0 +1,5 @@
+import lab (pulse)
+
+theory partial {
+  predict pulse = 1 s
+}
