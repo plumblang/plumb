@@ -118,12 +118,29 @@ fn render(report: &Report) {
                     println!("    Valid when  {p}");
                 }
             }
-            for role in &c.missing_predictions {
-                if let Some(q) = report.quantities.get(role) {
-                    println!("    Missing prediction  {role}  ({})", q.unit);
+            for (i, route) in c.routes.iter().enumerate() {
+                let used = if route.uses_seeds.is_empty() && !t.seeds.is_empty() {
+                    "  (does not use the selected change)"
                 } else {
-                    println!("    Missing prediction  {role}");
+                    ""
+                };
+                println!("    Route {}{used}", i + 1);
+                for rule in route.via_rules.values() {
+                    println!("      Use rule  {rule}");
                 }
+                for role in &route.add_predictions {
+                    let unit = report.quantities.get(role).map_or("?", |q| q.unit.as_str());
+                    println!("      Missing prediction  {role}  ({unit})");
+                }
+                for (role, question) in &route.define_responses {
+                    println!("      Supply response  {question} → {role}");
+                }
+                for premise in &route.review_premises {
+                    println!("      Review  {premise}");
+                }
+            }
+            for limit in &c.route_limits {
+                println!("    Incomplete route search  {limit}");
             }
             for role in &c.alternatives {
                 println!("    Alternative routes  {role}");
@@ -141,6 +158,14 @@ fn render(report: &Report) {
         }
         for r in &t.unconnected {
             println!("  No path to a measurement in this catalogue  {r}");
+        }
+        for (name, scope) in &t.matching_scopes {
+            println!(
+                "  Review --scope {name}  ({} matches, {} other observations, {} open questions)",
+                scope.matches.len(),
+                scope.other_observations.len(),
+                scope.open.len()
+            );
         }
     }
 }

@@ -10,7 +10,9 @@ use plumb_syntax::span::{SourceFile, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod routes;
 mod search;
+pub use routes::Route;
 pub use search::{Query, Report, discover};
 
 type Names = BTreeSet<String>;

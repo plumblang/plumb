@@ -30,7 +30,7 @@ For a locked scope, stop at the theory's closing brace. Leave out `compare`, `au
 
 ## Find overlooked observations and test predictions
 
-Run `plumb discover candidate.plumb --json` to search beyond imports. Check the catalogue, warnings, shared origins and premise statements. Follow each candidate's `next`. An open physical or measurement response needs a reviewed equation. Search results leave the original verdict unchanged. Keep sealed values out of the searched sources.
+Run `plumb discover candidate.plumb --json` to search beyond imports. Check the catalogue, warnings, shared origins and premise statements. Use `matching_scopes` to find the whole test, including other observations. Read each candidate's `routes` separately. For each, look up the units and coordinates of `add_predictions`, check `review_premises` and follow `define_responses`. Report any `route_limits`. An open physical or measurement response needs a reviewed equation. Search results leave the original verdict unchanged. Keep sealed values out of the searched sources.
 
 Use `plumb coverage candidate.plumb --scope SCOPE --json` to compare full audits. Read joint conflicts and their reported cores alongside individual checks. For two surviving theories, add `--forecast ROLE`. Only a verified common point establishes overlap. Intersecting bounds can remain unresolved.
 

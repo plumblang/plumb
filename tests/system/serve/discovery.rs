@@ -243,6 +243,15 @@ scope demo {
     let row = &theory["candidates"][0];
     assert_eq!(row["id"], "lab::sample");
     assert_eq!(row["open_responses"], json!(["demo::reduction"]));
+    assert_eq!(row["routes"][0]["add_predictions"], json!([]));
+    assert_eq!(
+        row["routes"][0]["define_responses"],
+        json!({"lab::ladder.distance_shift":"demo::reduction"})
+    );
+    assert_eq!(
+        row["routes"][0]["review_premises"],
+        json!(["lab::regime.fixed_sample"])
+    );
     assert_eq!(row["reached_from"], json!(["lab::stars.brightening"]));
     assert_eq!(row["next"], "review_open_response");
     assert_eq!(theory["open_responses"][0]["kind"], "measurement");
@@ -466,6 +475,12 @@ scope outside {
     };
     let report = query(&[]);
     assert_eq!(
+        report["theories"][0]["matching_scopes"],
+        json!({
+            "chain": {"matches":["lab::a","lab::b"],"other_observations":[],"open":["last::needed"]}
+        })
+    );
+    assert_eq!(
         report["theories"][0]["open_responses"][0]["kind"],
         "physical"
     );
@@ -501,4 +516,199 @@ scope outside {
         "review_open_response"
     );
     assert_eq!(query(&["--observation", "c"])["exit_code"], 2);
+}
+#[test]
+fn find_alternative_changes_and_the_whole_experiment_before_any_audit() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let cache = root.join("cache");
+    fs::write(
+        root.join("lab.plumb"),
+        r#"role pulse: s
+role path_a: s
+role path_b: s
+role relative: s
+role delay: s
+role reference: s
+assumption steady: regime "Constant travel time"
+rule direct: (pulse, path_a) -> relative requires steady = pulse - path_a
+rule reflected: (pulse, path_b) -> relative = pulse - path_b
+rule transport: (relative) -> delay = 2 * relative
+measurement timing: delay = 0 +- 1 s
+measurement control: reference = 0 +- 1 s
+scope interferometer {
+  check arrival: timing accept chi2 <= 1
+  check reference_test: control accept chi2 <= 1
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("models.plumb"),
+        "import lab (pulse)\ntheory example { predict pulse = 2 s }",
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let initial = cli(root, &cache, &["discover", "models.plumb"]);
+    let search = &initial["theories"][0];
+    assert_eq!(
+        search["matching_scopes"],
+        json!({"interferometer":{
+            "matches":["lab::timing"], "other_observations":["lab::control"], "open":[]
+        }})
+    );
+    let timing = &search["candidates"][0];
+    assert_eq!(timing["in_program"], false);
+    assert_eq!(timing["route_limits"], json!([]));
+    let paths = timing["routes"].as_array().unwrap();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(paths[0]["uses_seeds"], json!(["lab::pulse"]));
+    assert_eq!(paths[0]["add_predictions"], json!(["lab::path_a"]));
+    assert_eq!(paths[0]["review_premises"], json!(["lab::steady"]));
+    assert_eq!(paths[1]["add_predictions"], json!(["lab::path_b"]));
+    assert_eq!(paths[1]["review_premises"], json!([]));
+    assert_eq!(
+        paths[1]["via_rules"],
+        json!({"lab::relative":"lab::reflected", "lab::delay":"lab::transport"})
+    );
+    let scope = search["matching_scopes"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap();
+    let run = || {
+        cli(
+            root,
+            &cache,
+            &["coverage", "models.plumb", "--scope", scope],
+        )
+    };
+    assert_eq!(
+        run()["theories"]["example"]["audit_summary"]["status"],
+        "incomplete"
+    );
+    fs::write(
+        root.join("models.plumb"),
+        r#"import lab (pulse, path_b, reference)
+theory example {
+  predict pulse = 2 s
+  predict path_b = 2 s
+  predict reference = 0 s
+}
+theory rival extends example { override predict path_b = 1 s }
+"#,
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let covered = run();
+    assert_eq!(
+        covered["theories"]["example"]["audit_summary"]["status"],
+        "consistent"
+    );
+    assert_eq!(
+        covered["theories"]["rival"]["audit_summary"]["status"],
+        "contradicted"
+    );
+    assert_eq!(
+        covered["observations"]["lab.timing"]["rival"][0]["primary_core_member"],
+        true
+    );
+}
+
+#[test]
+fn a_cycle_of_missing_responses_is_never_a_complete_route() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("lab.plumb"),
+        r#"role pulse: s
+role effect: s
+role reading: s
+measurement timing: reading = 0 +- 1 s
+scope chain {
+  open first: physical (pulse, reading) -> effect "What changes?"
+  open second: measurement (effect) -> reading "What is read?"
+  check arrival: timing accept chi2 <= 1
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("models.plumb"),
+        "import lab (pulse)\ntheory example { predict pulse = 2 s }",
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let initial = cli(root, &root.join("cache"), &["discover", "models.plumb"]);
+    let row = &initial["theories"][0]["candidates"][0];
+    assert_eq!(row["routes"], json!([]), "{initial}");
+    assert_eq!(row["route_limits"], json!(["cycle through lab::reading"]));
+}
+#[test]
+fn shared_legs_choose_one_response_and_report_limits_on_alternatives_and_depth() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut lab = String::from(
+        r#"role pulse: s
+role reflected: s
+role left: s
+role right: s
+role sum_time: s
+role extra_leg: s
+rule first_leg: (reflected) -> left = reflected
+rule other_leg: (reflected) -> right = -reflected
+rule add_legs: (left, right, extra_leg) -> sum_time = left + right + extra_leg
+measurement timing: sum_time = 0 +- 1 s
+"#,
+    );
+    for i in 0..7 {
+        let prev = if i == 0 {
+            "pulse".to_owned()
+        } else {
+            format!("tick{}", i - 1)
+        };
+        lab.push_str(&format!(
+            "role tick{i}: s\nrule shift{i}: ({prev}) -> tick{i} = {prev}\n"
+        ));
+    }
+    lab.push_str("measurement distant: tick6 = 0 +- 1 s\nscope network {\n");
+    for i in 0..65 {
+        lab.push_str(&format!(
+            " open gap{i}: physical (pulse) -> reflected \"Which path?\"\n"
+        ));
+    }
+    lab.push_str(" check pair: timing accept chi2 <= 1\n}\n");
+    fs::write(root.join("lab.plumb"), lab).unwrap();
+    fs::write(
+        root.join("models.plumb"),
+        "import lab (pulse)\ntheory example { predict pulse = 2 s }",
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    let initial = cli(root, &root.join("cache"), &["discover", "models.plumb"]);
+    let rows = &initial["theories"][0]["candidates"];
+    assert_eq!(rows[0]["id"], "lab::distant", "{initial}");
+    assert_eq!(rows[0]["routes"], json!([]));
+    assert!(
+        rows[0]["route_limits"][0]
+            .as_str()
+            .unwrap()
+            .contains("exceeds")
+    );
+    assert_eq!(rows[1]["id"], "lab::timing");
+    assert!(rows[1]["route_limits"][0].as_str().unwrap().contains("64"));
+    let routes = rows[1]["routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 64);
+    let mut choices = std::collections::BTreeSet::new();
+    for route in routes {
+        assert_eq!(route["add_predictions"], json!(["lab::extra_leg"]));
+        assert!(
+            choices.insert(
+                route["define_responses"]["lab::reflected"]
+                    .as_str()
+                    .unwrap()
+            )
+        );
+    }
 }

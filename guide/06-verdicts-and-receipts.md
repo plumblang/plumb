@@ -864,6 +864,33 @@ incomplete. Justify any extra assumption before adding it.
   dependencies outside the catalogue, behind undeclared physical links or
   in omitted modules. An empty list gives no scientific verdict.
 
+### Choose what the model needs to supply
+
+Start with `plumb discover star.plumb --json`. Read each theory's
+`matching_scopes` to find a referee by name. Its `matches` identify the
+observations returned by this search. Check `other_observations` and `open`
+before committing to a test. Run `discover` again with `--scope` to include
+the other observations that share the test, even if your change misses them.
+
+Read one candidate's `routes` **one at a time**. Each route covers all the
+measurement roles together. In the example, the anchor and red giant shifts
+are needed together. If an alternative rule used a different input, that
+input would belong to a separate route. The flat `missing_predictions` list
+can include inputs from several routes and outputs of missing responses.
+
+- `uses_seeds` shows which starting roles the route actually visits. A
+  direct prediction can bypass a rule that would otherwise carry the change.
+- `add_predictions` lists quantities to derive. Look up their units and
+  coordinates in `quantities`. `define_responses` identifies questions in
+  `open_responses` that need a physical law or a measurement model.
+- `via_rules` maps each output to its proposed rule. Read the expressions,
+  validity conditions and `review_premises`. A route grants no assumptions
+  and cannot resolve an open question or choose between ambiguous rules.
+- `route_limits` reports cycles, missing roles and search limits. Plumb
+  follows at most six links per path, keeps up to 64 alternatives at a
+  time and tries up to 16,384 route steps per observation. Treat a limited
+  search as partial. A completed route still needs a full audit.
+
 ## Start from an observation
 
 `plumb coverage` runs a full audit of each selected theory on the same
