@@ -1027,8 +1027,8 @@ plumb coverage models.plumb --scope known --suggest --size 0.005 --power 0.90 --
 
 Here `history` is already measured and the predictions can agree. Plumb
 suggests `lab::future` because the prediction ranges stay apart. The search
-uses predictions and connected rules in the loaded audit, including
-inherited predictions. Try `discover` first to find relevant observations
+uses inherited predictions, connected rules and typed open questions
+in the loaded modules. Try `discover` first to find relevant observations
 outside those modules. As with ordinary `coverage`, only use development
 inputs. Keep unopened outcomes separate.
 
@@ -1036,7 +1036,9 @@ Read `suggestions` in the JSON result.
 
 1. Review `excluded` for failed or incomplete audits and `different_evidence`
    for incompatible comparisons. Only `comparable_pairs` can support a test.
-   A surviving model alone cannot establish separation.
+   A surviving model alone cannot establish separation. Check
+   `study_limits_exceeded` separately. A model can fit the data and still
+   exceed a [study limit](#study-admission) on free parameters or price.
 2. Inspect `shortlist`. Each step picks the role separating the most
    remaining pairs. Ties favour a role with a known observation, then one
    outside the audit, then canonical name. This greedy order need not give
@@ -1054,6 +1056,14 @@ Read `suggestions` in the JSON result.
    overlap, unresolved bounds or a missing prediction. Two different
    measurements may each have an overlap witness at different parameter
    values. This does not establish joint overlap.
+5. Follow the IDs in a role's `open_responses` to `suggestions.open_responses`.
+   A physical question asks how a system changes. A measurement question
+   asks how that change reaches the reported value. Each entry gives the
+   question, inputs, output and required premises. One connected input
+   suffices to show a question, including through later rules. A question
+   supplies no equation, permission or forecast. A different, complete
+   route can still support a prediction. Use `discover` to inspect the
+   alternatives before deciding which relationship to investigate.
 
 For pairs still unseparated, Plumb looks for two scalar roles with
 identical declared units and a nonzero, same-sign loading on the same

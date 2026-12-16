@@ -50,6 +50,11 @@ impl Suggestions {
                             .zip(b.study_target.as_ref())
                             .map(|(x, y)| format!("{x} - {y}")),
                         unit: a.unit.clone(),
+                        open_responses: a
+                            .open_responses
+                            .union(&b.open_responses)
+                            .cloned()
+                            .collect(),
                         description: format!(
                             "Measure {first} and {second} together and subtract the second reading."
                         ),

@@ -195,11 +195,12 @@ fn render_suggestions(
 ) {
     use super::forecast::number;
     use plumb::evaluate::compare::forecast::Comparison;
+    let count = |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
     println!(
-        "\nMeasurement search  {} roles, {} differences, {} comparable pairs",
-        search.roles.len(),
-        search.differences.len(),
-        search.comparable_pairs.len()
+        "\nMeasurement search  {}, {}, {}",
+        count(search.roles.len(), "role"),
+        count(search.differences.len(), "difference"),
+        count(search.comparable_pairs.len(), "comparable pair")
     );
     if search.difference_search_limited {
         println!(
@@ -217,6 +218,11 @@ fn render_suggestions(
     for (name, reason) in &search.excluded {
         println!("  Excluded  {name}  {reason}");
     }
+    for name in &search.study_limits_exceeded {
+        println!(
+            "  Study limits exceeded  {name}  Admission is separate from the empirical check."
+        );
+    }
     for difference in &search.different_evidence {
         let [a, b] = &difference.theories;
         for (id, why) in &difference.blocks {
@@ -232,11 +238,11 @@ fn render_suggestions(
             .get(&item.role)
             .unwrap_or_else(|| &search.differences[&item.role]);
         println!(
-            "  {}. {}  ·  {}  ({} additional pairs)",
+            "  {}. {}  ·  {}  ({})",
             i + 1,
             item.role,
             row.next.replace('_', " "),
-            item.additional_pairs.len()
+            count(item.additional_pairs.len(), "additional pair")
         );
         if !row.description.is_empty() {
             println!("     {}", row.description);
@@ -248,8 +254,23 @@ fn render_suggestions(
     for [a, b] in &search.unseparated_pairs {
         println!("  No separating measurement found  {a} vs {b}");
     }
+    for (id, r) in &search.open_responses {
+        println!(
+            "  Open {} response  {id}  ({}) -> {}  {}",
+            r.kind.as_str(),
+            r.inputs.iter().cloned().collect::<Vec<_>>().join(", "),
+            r.output,
+            r.question
+        );
+        for premise in &r.requires {
+            println!("    Requires  {premise}");
+        }
+    }
     for (role, row) in search.roles.iter().chain(&search.differences) {
         println!("\n  {role}  ({})  {}", row.unit, row.next.replace('_', " "));
+        for id in &row.open_responses {
+            println!("    Connected question  {id}");
+        }
         for obs in &row.observations {
             println!("    Observation  {obs}");
         }

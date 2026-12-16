@@ -283,3 +283,127 @@ fn a_single_survivor_does_not_generate_a_pair_or_a_power_claim() {
     assert_eq!(search["roles"]["lab::delay"]["next"], "review_audits");
     assert_eq!(search["roles"]["lab::delay"]["comparisons"], json!([]));
 }
+#[test]
+fn a_connected_question_reaches_the_experiment_without_supplying_a_prediction() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let lab = format!(
+        r#"{CLOCK}
+role duration: s
+role reading: s
+role adjusted: s
+role unrelated: s
+rule subtract: (reading, clock) -> adjusted = reading - clock
+scope questions {{
+  open mechanism: physical (delay, extra) -> duration "What delays the pulse?"
+  open estimator: measurement (duration) -> reading requires linear "Which pulses are recorded?"
+  open other: measurement (extra) -> unrelated "What is unconnected?"
+  open alternative: physical (delay) -> echo "Is there another route?"
+}}
+"#
+    );
+    prepare(root, &lab, MODELS);
+    let search = &cli(root, &root.join("cache"), SEARCH)["suggestions"];
+    let rows = &search["roles"];
+    let gaps = &search["open_responses"];
+    assert_eq!(gaps["questions::mechanism"]["kind"], "physical", "{search}");
+    assert_eq!(
+        gaps["questions::mechanism"]["inputs"],
+        json!(["lab::delay", "lab::extra"])
+    );
+    assert_eq!(
+        gaps["questions::estimator"],
+        json!({
+            "kind": "measurement", "inputs": ["lab::duration"], "output": "lab::reading",
+            "requires": ["lab::linear"], "question": "Which pulses are recorded?"
+        })
+    );
+    assert!(gaps.get("questions::other").is_none());
+    assert!(rows.get("lab::unrelated").is_none());
+    for name in ["lab::reading", "lab::adjusted"] {
+        let row = &rows[name];
+        assert_eq!(
+            row["open_responses"],
+            json!(["questions::estimator", "questions::mechanism"])
+        );
+        assert_eq!(row["next"], "review_open_response");
+        assert_eq!(row["predictions"], json!({}));
+        assert_eq!(row["comparisons"], json!([]));
+        assert_eq!(row["separates"], json!([]));
+    }
+    assert_eq!(
+        rows["lab::echo"]["open_responses"],
+        json!(["questions::alternative"])
+    );
+    assert_eq!(search["shortlist"][0]["role"], "lab::echo");
+    assert_eq!(rows["lab::echo"]["next"], "review_existing_observations");
+    let text = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .current_dir(root)
+        .args(SEARCH)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let rendered = String::from_utf8(text.stdout).unwrap();
+    for message in [
+        "Open measurement response",
+        "Which pulses are recorded?",
+        "Requires  lab::linear",
+        "Connected question  questions::mechanism",
+    ] {
+        assert!(rendered.contains(message), "{rendered}");
+    }
+}
+
+#[test]
+fn cyclic_questions_do_not_bootstrap_answers_or_hide_the_missing_step() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let lab = format!(
+        r#"{CLOCK}
+role change: s
+role recorded: s
+scope questions {{
+  open first: physical (delay, recorded) -> change "What changes?"
+  open second: measurement (change) -> recorded "What is recorded?"
+}}
+"#
+    );
+    prepare(root, &lab, MODELS);
+    let search = &cli(root, &root.join("cache"), SEARCH)["suggestions"];
+    for name in ["lab::change", "lab::recorded"] {
+        let row = &search["roles"][name];
+        assert_eq!(row["next"], "review_open_response");
+        assert_eq!(
+            row["open_responses"],
+            json!(["questions::first", "questions::second"])
+        );
+        assert_eq!(row["predictions"], json!({}));
+    }
+}
+
+#[test]
+fn a_study_limit_is_visible_separately_from_empirical_agreement() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let lab = CLOCK.replace("check known", "limit free_parameters <= 0\n check known");
+    prepare(
+        root,
+        &lab,
+        r#"import lab
+theory fixed { predict clock = 0 s predict delay = 0 s }
+theory varied {
+  param t in [1, 2]
+  predict clock = 0 s
+  predict delay = t * 1 s
+}
+"#,
+    );
+    let search = &cli(root, &root.join("cache"), SEARCH)["suggestions"];
+    assert_eq!(
+        search["study_limits_exceeded"],
+        json!(["varied"]),
+        "{search}"
+    );
+    assert_eq!(search["comparable_pairs"], json!([["fixed", "varied"]]));
+    assert_eq!(search["shortlist"][0]["role"], "lab::echo");
+}

@@ -4,6 +4,8 @@ use crate::roles::{observable_roles, prediction_targets};
 use power::GaussianTarget;
 
 mod paired;
+mod reach;
+pub use reach::Response;
 
 type Names = BTreeSet<String>;
 pub type Pair = [String; 2];
@@ -12,6 +14,8 @@ pub type Pair = [String; 2];
 pub struct Suggestions {
     pub gaussian: Option<GaussianTarget>,
     pub excluded: BTreeMap<String, String>,
+    pub study_limits_exceeded: Names,
+    pub open_responses: BTreeMap<String, Response>,
     pub different_evidence: Vec<Mismatch>,
     pub comparable_pairs: BTreeSet<Pair>,
     pub roles: BTreeMap<String, Candidate>,
@@ -35,6 +39,7 @@ pub struct Candidate {
     pub unit: String,
     pub description: String,
     pub coordinates: Vec<String>,
+    pub open_responses: Names,
     pub observations: Names,
     pub audited: BTreeMap<String, Names>,
     pub predictions: BTreeMap<String, Prediction>,
@@ -65,34 +70,6 @@ pub struct Selection {
     pub additional_pairs: BTreeSet<Pair>,
 }
 
-fn reached_roles(p: &ResolvedProgram, theory: &ResolvedTheory) -> Names {
-    let mut reached: Names = prediction_targets(p, theory)
-        .iter()
-        .map(|name| canonical(p, name))
-        .collect();
-    // One connected input justifies a search. Only a complete, checked plan supplies a prediction.
-    loop {
-        let before = reached.len();
-        for rule in p.reductions.values() {
-            if rule.inputs.is_empty()
-                || rule
-                    .inputs
-                    .iter()
-                    .any(|input| reached.contains(&canonical(p, &input.dotted())))
-            {
-                reached.extend(
-                    rule.targets
-                        .iter()
-                        .map(|output| canonical(p, &output.dotted())),
-                );
-            }
-        }
-        if reached.len() == before {
-            return reached;
-        }
-    }
-}
-
 impl Suggestions {
     pub fn record(
         &mut self,
@@ -102,6 +79,9 @@ impl Suggestions {
         findings: &BTreeMap<String, Finding>,
     ) {
         let p = &program.resolved;
+        if audit.study_admission.status == plumb_domain::AdmissionStatus::Rejected {
+            self.study_limits_exceeded.insert(name.into());
+        }
         let theory = match accepted(program, name, audit) {
             Ok(t) => t,
             Err(reason) => {
@@ -109,9 +89,10 @@ impl Suggestions {
                 return;
             }
         };
-        let reached = reached_roles(p, theory);
-        for role in &reached {
+        let reached = reach::reached_roles(p, theory, &mut self.open_responses);
+        for (role, gaps) in &reached {
             let row = self.roles.entry(role.clone()).or_default();
+            row.open_responses.extend(gaps.iter().cloned());
             if let Ok(decl) = selected_role(p, role) {
                 row.study_target = p
                     .roles
@@ -257,6 +238,8 @@ impl Candidate {
             } else {
                 "design_measurement"
             }
+        } else if !self.unavailable.is_empty() && !self.open_responses.is_empty() {
+            "review_open_response"
         } else if !self.unavailable.is_empty() {
             "review_missing_predictions"
         } else if self
