@@ -3610,6 +3610,29 @@ impl Quadratic {
         }
     }
 
+    // The squared residual Q(x + t e_i) is nonnegative for every real t.
+    // Its discriminant gives (g_i + G_i x)^2 <= G_ii Q(x) <= G_ii cut.
+    fn coordinate_support(&self, axis: usize, domain: &[Interval], cut: &Q) -> Option<Interval> {
+        let row = &self.gram[axis];
+        let diagonal = &row[axis];
+        if diagonal.is_zero() {
+            return None;
+        }
+        let square = diagonal * cut;
+        let radius =
+            exact_sqrt(&square).or_else(|| Interval::point(square).sqrt().map(|r| r.hi))?;
+        let mut rest = Interval::point(self.linear[axis].clone());
+        for (i, (weight, span)) in row.iter().zip(domain).enumerate() {
+            if axis != i && !weight.is_zero() {
+                rest = rest.add(&span.mul(&Interval::point(weight.clone())));
+            }
+        }
+        Some(Interval::new(
+            (-&radius - rest.hi) / diagonal,
+            (radius - rest.lo) / diagonal,
+        ))
+    }
+
     fn minimize(&self, outer: &[Interval], inner: &[Interval], sweeps: &Sweeps) -> Minimum {
         let mut gradient = self.linear.clone();
         let mut point: Vec<_> = inner.iter().map(Interval::midpoint).collect();
@@ -4627,6 +4650,31 @@ impl<'a> Problem<'a> {
         }
     }
 
+    fn refine_affine_hull(&self, hull: &mut [Interval]) {
+        // All cuts read the same enclosing box, including bounded shifts, priors and row slack.
+        let mut domain = self.outer.clone();
+        domain[..hull.len()].clone_from_slice(hull);
+        for metric in &self.metrics {
+            let (Some(budget), Some((form, slack))) = (metric.budget, metric.affine_lower.get())
+            else {
+                continue;
+            };
+            let Some(limit) = budget.0.iter().map(|cut| &cut.value.hi).min() else {
+                continue;
+            };
+            domain.truncate(self.outer.len());
+            domain.extend_from_slice(slack);
+            for (axis, span) in hull.iter_mut().enumerate() {
+                if let Some(tighter) = form
+                    .coordinate_support(axis, &domain, limit)
+                    .and_then(|support| span.intersection(&support))
+                {
+                    *span = tighter;
+                }
+            }
+        }
+    }
+
     fn rejects(&self, at: &[Interval]) -> bool {
         self.joint.domain_truth(at) == Some(false) || self.lower(at).1
     }
@@ -4698,6 +4746,9 @@ impl<'a> Problem<'a> {
         }
         if joint.affine.is_none() && (1..=2).contains(&n) {
             self.refine_parameter_hull(&mut hull, &fit.parameters);
+        }
+        if n > 0 {
+            self.refine_affine_hull(&mut hull);
         }
         kernel.measures.insert(
             "chi2_min".into(),

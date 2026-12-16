@@ -1629,6 +1629,95 @@ compare agreement : first, second ~ model
     }
 
     #[test]
+    fn an_affine_fit_retains_the_exact_endpoints_allowed_by_a_shared_offset() {
+        let input = r#"
+role signal
+measurement datum: signal = 20 +- 1
+theory model {
+  param a in [0,40]
+  param z in [-1,1]
+  predict signal = a + z
+}
+compare agreement: datum ~ model accept chi2 <= 1 by consistency_graph
+"#;
+        for (formula, lo, hi) in [
+            ("a + z", 18, 22),
+            ("a - 3 * z", 16, 24),
+            ("40 - a + z", 18, 22),
+            ("2 * a + z", 9, 11),
+        ] {
+            let finding = run(&input.replace("a + z", formula));
+            assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+            assert_eq!(
+                bounds(&finding, "param.a"),
+                Interval::new(q_int(lo), q_int(hi)),
+                "{formula}"
+            );
+            assert_eq!(
+                bounds(&finding, "param.z"),
+                Interval::new(q_int(-1), q_int(1))
+            );
+        }
+        let shifted = input.replace(
+            "20 +- 1",
+            "20 +- 1 { bounded offset: abs(delta) <= 3 along -1 }",
+        );
+        let fit = run(&shifted);
+        assert_eq!(bounds(&fit, "param.a"), Interval::new(q_int(15), q_int(25)));
+        let incompatible = run(&shifted.replace("[0,40]", "[0,14]"));
+        assert_eq!(incompatible.disposition.class_key(), "conflict");
+    }
+
+    #[test]
+    fn affine_parameter_support_uses_the_joint_covariance_and_refuses_an_invalid_one() {
+        let input = r#"
+role signal
+measurement first: signal = 20 +- 1
+measurement second: signal = 20 +- 1
+correlated pair: first, second cov 0.28
+theory model {
+  param a in [0,40]
+  param z in [-1,1]
+  predict signal = a + z
+}
+compare agreement: first, second ~ model accept chi2 <= 1 by consistency_graph
+"#;
+        // The variance of the mean is (1 + rho)/2. Both endpoints require an extreme z.
+        for (rho, radius) in [("0.28", q_rat(4, 5)), ("-0.28", q_rat(3, 5))] {
+            let source = input.replace("0.28", rho);
+            let fit = run(&source);
+            assert_eq!(fit.disposition.class_key(), "compared", "{fit:?}");
+            let interval = bounds(&fit, "param.a");
+            assert_eq!(
+                interval,
+                Interval::new(q_int(19) - &radius, q_int(21) + &radius)
+            );
+            for (endpoint, shift) in [(&interval.lo, 1), (&interval.hi, -1)] {
+                let fixed = source.replace(
+                    "first, second ~ model",
+                    &format!("first, second ~ model at a = {endpoint}, z = {shift}"),
+                );
+                assert_eq!(run(&fixed).disposition.class_key(), "compared");
+                assert_eq!(
+                    run(&fixed.replace("chi2 <=", "chi2 <"))
+                        .disposition
+                        .class_key(),
+                    "conflict"
+                );
+            }
+        }
+        let invalid = run(&input.replace("0.28", "1.1"));
+        assert!(matches!(
+            invalid.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::NonPositiveDefiniteCovariance,
+                ..
+            }
+        ));
+        assert!(!invalid.measures.contains_key("param.a"));
+    }
+
+    #[test]
     fn boxes_shrink_with_information_and_new_free_directions_are_ledger_premises() {
         let base = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x ~")

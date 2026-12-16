@@ -524,6 +524,15 @@ can make the intersection empty. The same offset must also satisfy
 every check that uses a shared calibration. Even an unbounded offset
 can be ruled out if two checks require disjoint ranges.
 
+For a Gaussian check with affine predictions, Plumb can also tighten
+the reported parameter ranges using the joint squared residual and each
+applicable budget. For example, suppose a reading is $20\pm1$, a model
+predicts $a+z$, the allowed offset satisfies $|z|\le1$ and the cut is
+$\chi^2\le1$. Then $|a+z-20|\le1$, so $18\le a\le22$. The two
+endpoints need different offsets. In a forecast, use the whole surviving
+range unless a stronger constraint is established. Reported boxes can
+still include combinations that fail a joint check.
+
 For an affine prediction against a published interval, `param.x` can
 enclose all values of `x` that could satisfy the interval. If it ends
 at 3 while a Gaussian check requires at least 5, no common assignment
