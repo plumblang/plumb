@@ -229,6 +229,71 @@ fn setup(path: &std::path::Path) {
 }
 
 #[test]
+fn a_common_target_must_be_attainable_throughout_an_enclosed_point_value() {
+    use plumb::evaluate::num::{q_from_str, q_rat};
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    let run = |models: &str, study: &str| {
+        fs::write(root.join("models.plumb"), models).unwrap();
+        fs::write(root.join("study.plumb"), study).unwrap();
+        lock_dir(root).unwrap();
+        cli(
+            root,
+            &cache,
+            &[
+                "forecast",
+                "models.plumb",
+                "--study",
+                "study.plumb",
+                "--locked",
+            ],
+        )
+    };
+    let irrational = MODELS.replace("0.02 mag", "sqrt(2) * 0.01 mag");
+    let separated = run(&irrational, SAMPLE);
+    assert_eq!(
+        separated["power"]["comparison"]["result"], "separated",
+        "{separated}"
+    );
+    let blurred = run(&irrational, &SAMPLE.replace("bias 0.003", "bias 0.004"));
+    let c = &blurred["power"]["comparison"];
+    assert_eq!(
+        blurred["power"]["verdict"], "indistinguishable_pair",
+        "{blurred}"
+    );
+    assert_eq!(c["result"], "overlap");
+    let points = &blurred["coverage"]["forecast"]["predictions"]["varying"]["points"];
+    let centre = &points[c["point_indices"]["varying"].as_u64().unwrap() as usize]["value"];
+    let q = |s: &Value| q_from_str(s.as_str().unwrap()).unwrap();
+    let common = q(&c["value"]);
+    assert!(q(&centre["lo"]) < q(&centre["hi"]));
+    let u = &c["adjustments"]["uniform"];
+    assert_eq!(q(&u["row:target"]) - q(&u["row:control"]), common);
+    let offsets = &c["adjustments"]["varying"];
+    assert_eq!(offsets["effect:common"], "0");
+    for (row, sign, ends) in [
+        ("row:target", 1, ["hi", "lo"]),
+        ("row:control", -1, ["lo", "hi"]),
+    ] {
+        let change = &offsets[row];
+        let factor = q(&change["per_unit_gap"]);
+        assert_eq!(factor, q_rat(sign, 2));
+        for (end, input) in ["lo", "hi"].into_iter().zip(ends) {
+            let delta = q(&change["range"][end]);
+            assert_eq!(delta, &factor * (&common - q(&centre[input])));
+            assert!(-q_rat(4, 1000) <= delta && delta <= q_rat(4, 1000));
+        }
+    }
+    // Intersecting numerical enclosures alone do not supply a rational target.
+    let close = irrational.replace("future = 0 mag", "future = sqrt(2) * 0.01 mag");
+    let unresolved = run(&close, &SAMPLE.replace("bias 0.003", "bias 0"));
+    assert_eq!(unresolved["power"]["verdict"], "unresolved", "{unresolved}");
+    assert!(unresolved["power"]["test"].is_null());
+}
+
+#[test]
 fn a_design_checks_size_power_correlation_and_reuse_independently() {
     use plumb::evaluate::num::{q_from_str, q_rat};
     let dir = tempdir().unwrap();

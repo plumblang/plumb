@@ -962,14 +962,27 @@ Read `forecast.comparison.result`.
   own adverse shifts and adds repeated loadings of one systematic coherently.
 - `overlap` supplies a common value, zero-based `point_indices` into
   each prediction's `points` and the corresponding signed `adjustments`.
-  These values reproduce the overlap even when other parameter values
-  would distinguish the models.
+  These reproduce the overlap at specific parameter assignments even
+  when other assignments would distinguish the models.
 - `unresolved` can mean the outer bounds intersect but no common value
   was verified. Plumb tries recorded coordinates and a limited set of
   points for unprobed parameters. It withholds a constructive overlap
   if that would reuse a fitted systematic with an unknown displacement.
   Check `unavailable` for missing predictions, failed audits, invalid
   units, unmet rule requirements or unsupported calculations.
+
+At a verified parameter point, `value` can be an exact number or a
+numerical enclosure `{lo, hi}`, for example after a logarithm. If the
+centre lies in $[l,u]$ and the available shifts cover $[-R,R]$, every
+centre can reach a target in $[u-R,l+R]$, subject to strict bounds.
+Plumb needs a common target in both models' reachable ranges. An empty
+range leaves this proof unavailable. It never rounds a centre to get a match.
+
+An adjustment is either an exact signed number or has a `per_unit_gap`
+factor and a certified `range`. Multiply each factor by the common target
+minus that model's actual centre. All adjustments for one model use the
+same gap. Picking values independently from their ranges can give an
+incorrect prediction.
 
 The result describes a scalar statistic conditional on the equations and
 ranges. Supply a scalar reduction first for roles with coordinates. A
@@ -1011,6 +1024,9 @@ The forecast role is the predicted **mean of the whole statistic**
 $L=\sum_i c_i Y_i$. The study declares how to compute it from the
 measurement rows. Establish the physical identification of this statistic
 with the role before using the result. The unit must match exactly.
+If a prediction averages a typed data table, the table appears in
+`inputs` even when the calculation goes through a helper. Map it to its
+development datasets with `identity` so the sample review can check reuse.
 Weights, loadings and limits accept decimals or fractions. Row order sets
 the order for weight constraints, effect loadings and correlation matrices.
 

@@ -37,7 +37,26 @@ pub struct Parameter {
 #[derive(Debug, Clone, Serialize)]
 pub struct Point {
     pub parameters: BTreeMap<String, String>,
-    pub value: String,
+    pub value: Measure,
+}
+
+impl Point {
+    fn enclosure(&self) -> Option<Interval> {
+        match &self.value {
+            Measure::Text(_) => self.value.as_rational().map(Interval::point),
+            Measure::Interval(range) => range.rationals().map(|(lo, hi)| Interval::new(lo, hi)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum Adjustment {
+    Exact(String),
+    Proportional {
+        per_unit_gap: String,
+        range: IntervalBound,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,7 +83,7 @@ pub enum Comparison {
     Overlap {
         value: String,
         point_indices: BTreeMap<String, usize>,
-        adjustments: BTreeMap<String, BTreeMap<String, String>>,
+        adjustments: BTreeMap<String, BTreeMap<String, Adjustment>>,
     },
     Unresolved {
         reason: String,
@@ -351,10 +370,14 @@ pub fn predict(
             consistency::require_domain_point(&ctx, Some(theory), || globals.clone().into_iter())
                 .ok()?;
             ctx.set_globals(globals);
-            let value = evaluate(&ctx, &plan, role, &scale).ok()?;
+            let centre = evaluate(&ctx, &plan, role, &scale).ok()?.iv();
             Some(Point {
                 parameters: values,
-                value: q_canonical(value.exact()?),
+                value: if centre.is_point() {
+                    q_canonical(&centre.lo).into()
+                } else {
+                    IntervalBound::exact(&centre.lo, &centre.hi).into()
+                },
             })
         })
         .collect();
@@ -375,8 +398,14 @@ pub fn predict(
 }
 
 impl Prediction {
+    fn inner_radius(&self) -> Q {
+        self.biases
+            .values()
+            .map(|b| b.weight.abs() * &b.inner)
+            .sum()
+    }
+
     fn attainable(&self, point: &Point) -> Option<Interval> {
-        let value = q_from_str(&point.value)?;
         if self
             .biases
             .values()
@@ -384,35 +413,47 @@ impl Prediction {
         {
             return None;
         }
-        let delta: Q = self
-            .biases
-            .values()
-            .map(|b| b.weight.abs() * &b.inner)
-            .sum();
-        Some(Interval::new(&value - &delta, value + delta))
+        // At one feasible assignment the nominal value c is enclosed. Intersect
+        // [c - radius, c + radius] over every c to certify a common target.
+        let centre = point.enclosure()?;
+        let radius = self.inner_radius();
+        let (lo, hi) = (centre.hi - &radius, centre.lo + radius);
+        (lo <= hi).then(|| Interval::new(lo, hi))
     }
 
-    fn adjustments(&self, point: &Point, value: &Q) -> Option<BTreeMap<String, String>> {
-        let centre = q_from_str(&point.value)?;
-        let needed = value - centre;
-        let radius: Q = self
-            .biases
-            .values()
-            .map(|b| b.weight.abs() * &b.inner)
-            .sum();
-        let fraction = if radius.is_zero() {
-            q_zero()
-        } else {
-            needed / radius
-        };
+    fn adjustments(&self, point: &Point, value: &Q) -> Option<BTreeMap<String, Adjustment>> {
+        let centre = point.enclosure()?;
+        let radius = self.inner_radius();
         self.biases
             .iter()
             .map(|(name, b)| {
-                let change = b.weight.signum() * &fraction * &b.inner;
-                if change.abs() > b.inner || (b.strict && change.abs() == b.inner) {
+                // Every shift uses the same signed gap. The weighted factors
+                // sum to one whenever a displacement is possible.
+                let factor = if radius.is_zero() {
+                    q_zero()
+                } else {
+                    b.weight.signum() * &b.inner / &radius
+                };
+                let at_lo = &factor * (value - &centre.lo);
+                let at_hi = &factor * (value - &centre.hi);
+                let size = at_lo.abs().max(at_hi.abs());
+                if size > b.inner || (b.strict && size == b.inner) {
                     return None;
                 }
-                Some((name.clone(), q_canonical(&change)))
+                let change = if at_lo == at_hi {
+                    Adjustment::Exact(q_canonical(&at_lo))
+                } else {
+                    let (lo, hi) = if factor.is_positive() {
+                        (at_hi, at_lo)
+                    } else {
+                        (at_lo, at_hi)
+                    };
+                    Adjustment::Proportional {
+                        per_unit_gap: q_canonical(&factor),
+                        range: IntervalBound::exact(&lo, &hi),
+                    }
+                };
+                Some((name.clone(), change))
             })
             .collect()
     }
