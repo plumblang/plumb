@@ -1010,6 +1010,13 @@ bounds tightened a declared box. If Plumb cannot safely tighten a box,
 it retains the whole range. Separate coordinates can remain correlated.
 The outer enclosure need not be attainable at its edges.
 
+When Plumb proves that a scalar expression is a constant plus a weighted
+sum of the model's parameters, `affine` reports its exact `intercept` and
+`coefficients`. Each coefficient gives the change in the reading's unit
+per unit of that parameter. Plumb combines repeated occurrences before
+bounding the expression over the parameter box. If the algebra cannot
+establish this form, Plumb retains the ordinary interval calculation.
+
 Read `forecast.comparison.result`.
 
 - `separated` gives the higher prediction and a positive lower bound
@@ -1095,7 +1102,9 @@ Read `suggestions` in the JSON result.
 
 For pairs still unseparated, Plumb looks for two scalar roles with
 identical declared units and a nonzero, same-sign loading on the same
-bounded systematic in a surviving model. It tries their difference as a
+bounded systematic or the same varying parameter in a surviving model.
+The parameter search needs a proved affine form for both roles.
+Plumb tries their difference as a
 [paired measurement](#find-a-control-that-cancels-a-shared-error), then
 extends the shortlist for the remaining pairs. Read `difference_search_limited`
 if there are many candidate controls. The search checks up to 512 differences.
@@ -1173,13 +1182,18 @@ use `forecast echo - reference against bench`. Give exactly two rows,
 as written in the forecast. This binds the sign to the correct reading
 when the CSV is scored, regardless of row order.
 
-Plumb checks each role under the same audit, subtracts the two nominal
-enclosures and combines loadings by the identity of the systematic.
-Read `component_loadings` and the resulting `coefficient`. Independent
-symbols stay separate. An overlap witness must use the same parameter
-assignment for both channels. Nominal interval subtraction can lose
-dependence, so a shared model parameter may still leave wide outer
-bounds. Check the physical basis of each shared error and the statistical
+Plumb checks each role under the same audit. For each shared systematic
+it subtracts the signed loadings before bounding the result. For two
+affine predictions it also subtracts each parameter's coefficients before
+using its range. For example, if the model predicts `offset + 1 s` and
+`offset`, the contrast is exactly one second for every allowed offset.
+Read `component_loadings` and the resulting `coefficient` under `biases`
+and `affine.coefficients`. Independent symbols stay separate.
+
+Other expressions use interval subtraction, which can lose dependence.
+Agreement at sampled points cannot prove cancellation throughout the box.
+An overlap witness must use the same parameter assignment for both
+channels. Check the physical basis of each shared error and the statistical
 correlation separately. A common deterministic error does not imply
 perfectly correlated statistical noise.
 

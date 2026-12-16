@@ -5,6 +5,8 @@ use plumb_domain::{AuditStatus, AuditSummary, EmpiricalResult, ScopeCoverage};
 use plumb_syntax::ir::ResolvedRole;
 use serde::Serialize;
 
+mod affine;
+pub use affine::{Affine, Loading};
 pub mod design;
 mod difference;
 pub use difference::predict_difference;
@@ -25,6 +27,8 @@ pub struct Prediction {
     pub premises: BTreeSet<String>,
     pub inputs: BTreeSet<String>,
     pub nominal: IntervalBound,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affine: Option<Affine>,
     pub biases: BTreeMap<String, Bias>,
     pub outer: IntervalBound,
     pub points: Vec<Point>,
@@ -370,6 +374,8 @@ pub fn predict(
         .collect();
     rule_validity::check_scalar(&ctx, &plan, role, &bindings).map_err(detail)?;
     let nominal = evaluate(&ctx, &plan, role, &scale)?.iv();
+    let affine = Affine::read(program, &plan, role, &scale);
+    let nominal = affine::tighten(nominal, &affine, &parameters.report)?;
     let biases = biases(&ctx, &plan, role, &scale, findings, &mut premises)?;
     let radius: Q = biases.values().map(|b| b.weight.abs() * &b.outer).sum();
     let outer = IntervalBound::exact(&(&nominal.lo - &radius), &(&nominal.hi + &radius));
@@ -402,6 +408,7 @@ pub fn predict(
         inputs,
         premises,
         nominal: IntervalBound::exact(&nominal.lo, &nominal.hi),
+        affine,
         biases,
         outer,
         points,

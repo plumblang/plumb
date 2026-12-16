@@ -3,6 +3,12 @@ use crate::compare::forecast::difference::difference;
 
 const MAX_DIFFERENCES: usize = 512;
 
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+enum Source<'a> {
+    Systematic(&'a str),
+    Parameter(&'a str),
+}
+
 impl Suggestions {
     pub(super) fn search_differences(&mut self) {
         let pending: BTreeSet<_> = self.unseparated_pairs.iter().flatten().collect();
@@ -16,9 +22,30 @@ impl Suggestions {
                 for (symbol, bias) in &prediction.biases {
                     if !bias.weight.is_zero() && !bias.outer.is_zero() {
                         groups
-                            .entry((name, &prediction.unit, symbol, bias.weight.is_positive()))
+                            .entry((
+                                name,
+                                &prediction.unit,
+                                Source::Systematic(symbol),
+                                bias.weight.is_positive(),
+                            ))
                             .or_default()
                             .push(role);
+                    }
+                }
+                if let Some(form) = &prediction.affine {
+                    for (param, loading) in &form.coefficients {
+                        let range = &prediction.parameters[param].outer;
+                        if range.lo != range.hi && !loading.coefficient.is_zero() {
+                            groups
+                                .entry((
+                                    name,
+                                    &prediction.unit,
+                                    Source::Parameter(param),
+                                    loading.coefficient.is_positive(),
+                                ))
+                                .or_default()
+                                .push(role);
+                        }
                     }
                 }
             }

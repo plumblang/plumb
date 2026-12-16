@@ -285,13 +285,35 @@ fn a_control_must_use_the_same_parameter_assignment_and_only_cancels_its_loading
     let forecast = &result["forecast"];
     assert_eq!(
         forecast["predictions"]["shifted"]["nominal"],
-        json!({"lo":"-1","hi":"3"}),
+        json!({"lo":"1","hi":"1"}),
         "{result}"
     );
     let points = forecast["predictions"]["shifted"]["points"]
         .as_array()
         .unwrap();
     assert!(points.len() > 1);
+    assert!(points.iter().all(|p| p["value"] == "1"));
+    assert_eq!(forecast["comparison"]["gap_lower"], "1");
+    assert_eq!(
+        forecast["predictions"]["shifted"]["affine"]["coefficients"]["offset"]["coefficient"],
+        "0"
+    );
+    assert_eq!(
+        check(root, COVERAGE, &["--suggest"])["suggestions"]["shortlist"][0]["role"],
+        LABEL
+    );
+    // At 0, 1, 2 s the gap is 1 s. At 1.5 s it reverses sign.
+    let nonlinear = uncertain.replace(
+        "offset + 1 s shared",
+        "offset + 1 s + 4 * offset * (offset / (1 s) - 1) * (offset / (1 s) - 2) shared",
+    );
+    write(root, LAB, &nonlinear, STUDY);
+    let result = check(root, COVERAGE, PAIR);
+    let forecast = &result["forecast"];
+    let shifted = &forecast["predictions"]["shifted"];
+    assert!(shifted.get("affine").is_none(), "{result}");
+    let points = shifted["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3);
     assert!(points.iter().all(|p| p["value"] == "1"));
     assert_eq!(forecast["comparison"]["result"], "unresolved");
     let report = check(root, COVERAGE, &["--suggest"]);
@@ -372,4 +394,118 @@ fn paired_role_labels_cannot_clear_a_release_or_unmatched_catalogue_ids() {
     let repeated = study.sample_review(design, std::iter::once(&finding), std::iter::empty());
     assert_eq!(repeated.status, "reused");
     assert!(repeated.shared_releases.contains("repeat23"));
+}
+const PARAMETERS: &str = r#"import lab
+theory common {
+  param offset in [-1000,1000] ms
+  predict initial = 0 s
+  predict echo = offset
+  predict reference = offset
+}
+theory shifted extends common {
+  override predict echo = offset + 1 s
+}
+"#;
+
+#[test]
+fn find_a_parameter_control_without_a_declared_bias_and_verify_the_same_study() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, LAB, PARAMETERS, STUDY);
+    let search = &check(root, COVERAGE, &["--suggest"])["suggestions"];
+    for role in ["lab::echo", "lab::reference"] {
+        let row = &search["roles"][role];
+        assert_eq!(row["comparisons"][0]["result"], "overlap", "{search}");
+        assert_eq!(
+            row["predictions"]["common"]["affine"]["coefficients"]["offset"]["coefficient"],
+            "1/1000"
+        );
+    }
+    assert_eq!(search["shortlist"][0]["role"], LABEL, "{search}");
+    let row = &search["differences"][LABEL];
+    assert_eq!(row["comparisons"][0]["gap_lower"], "1");
+    let prediction = &row["predictions"]["shifted"];
+    assert_eq!(prediction["biases"], json!({}));
+    assert_eq!(
+        prediction["affine"],
+        json!({
+            "intercept":"1", "coefficients": {
+                "offset":{"coefficient":"0", "component_loadings":["1/1000","1/1000"]}
+            }
+        })
+    );
+    let report = check(root, FORECAST, &[]);
+    assert_eq!(
+        report["coverage"]["forecast"]["predictions"], row["predictions"],
+        "{report}"
+    );
+    assert_eq!(report["power"]["verdict"], "sufficient");
+
+    let partial = PARAMETERS.replace("reference = offset", "reference = 3 * offset / 4");
+    write(root, LAB, &partial, STUDY);
+    let row = &check(root, COVERAGE, &["--suggest"])["suggestions"]["differences"][LABEL];
+    assert_eq!(row["comparisons"][0]["gap_lower"], "1/2", "{row}");
+    let prediction = &row["predictions"]["shifted"];
+    assert_eq!(
+        prediction["affine"]["coefficients"]["offset"]["coefficient"],
+        "1/4000"
+    );
+    assert_eq!(prediction["nominal"], json!({"lo":"3/4", "hi":"5/4"}));
+}
+
+#[test]
+fn separate_parameters_or_opposite_responses_do_not_cancel() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    for model in [
+        PARAMETERS.replace(
+            "predict reference = offset",
+            "param second in [-1000,1000] ms\n  predict reference = second",
+        ),
+        PARAMETERS.replace("reference = offset", "reference = -offset"),
+    ] {
+        write(root, LAB, &model, STUDY);
+        let search = &check(root, COVERAGE, &["--suggest"])["suggestions"];
+        assert_eq!(search["shortlist"], json!([]), "{search}");
+        assert_eq!(search["differences"], json!({}));
+        let f = &check(root, COVERAGE, PAIR)["forecast"];
+        assert_eq!(
+            f["predictions"]["shifted"]["nominal"],
+            json!({"lo":"-1","hi":"3"}),
+            "{f}"
+        );
+        assert_ne!(f["comparison"]["result"], "separated");
+    }
+}
+#[test]
+fn a_fitted_coordinate_can_cancel_through_an_inherited_rule() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let lab = format!(
+        "{LAB}\nrole auxiliary: s\nrule normalize: (auxiliary) -> reference = auxiliary / 2\n"
+    );
+    let model = PARAMETERS
+        .replace("[-1000,1000]", "[-5000,5000]")
+        .replace("predict initial = 0 s", "predict initial = offset")
+        .replace(
+            "predict reference = offset",
+            "predict auxiliary = 2 * offset",
+        );
+    write(root, &lab, &model, STUDY);
+    let search = &check(root, COVERAGE, &["--suggest"])["suggestions"];
+    let role = &search["roles"]["lab::reference"]["predictions"]["shifted"];
+    assert_eq!(
+        role["parameters"]["offset"]["narrowed_by"], "bench::known",
+        "{search}"
+    );
+    assert_eq!(role["route"]["lab::reference"], "lab::normalize");
+    assert_eq!(
+        role["affine"]["coefficients"]["offset"]["coefficient"],
+        "1/1000"
+    );
+    assert_eq!(
+        search["differences"][LABEL]["comparisons"][0]["gap_lower"],
+        "1"
+    );
+    assert_eq!(check(root, FORECAST, &[])["power"]["verdict"], "sufficient");
 }

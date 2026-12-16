@@ -69,7 +69,13 @@ pub(super) fn difference(a: &Prediction, b: &Prediction) -> Result<Prediction, S
 
     let (alo, ahi) = a.nominal.rationals().ok_or("invalid first prediction")?;
     let (blo, bhi) = b.nominal.rationals().ok_or("invalid second prediction")?;
-    let (lo, hi) = (alo - bhi, ahi - blo);
+    let affine = a
+        .affine
+        .as_ref()
+        .zip(b.affine.as_ref())
+        .map(|(x, y)| x.difference(y));
+    let nominal = affine::tighten(Interval::new(alo - bhi, ahi - blo), &affine, &a.parameters)?;
+    let (lo, hi) = (nominal.lo, nominal.hi);
     let radius: Q = biases.values().map(|b| b.weight.abs() * &b.outer).sum();
     let mut points = Vec::new();
     for left in &a.points {
@@ -98,6 +104,7 @@ pub(super) fn difference(a: &Prediction, b: &Prediction) -> Result<Prediction, S
         premises: a.premises.union(&b.premises).cloned().collect(),
         inputs: a.inputs.union(&b.inputs).cloned().collect(),
         nominal: IntervalBound::exact(&lo, &hi),
+        affine,
         biases,
         outer: IntervalBound::exact(&(lo - &radius), &(hi + &radius)),
         points,

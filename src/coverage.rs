@@ -318,6 +318,16 @@ fn render_suggestions(
         }
         if row.components.is_some() {
             for (name, prediction) in &row.predictions {
+                if let Some(form) = &prediction.affine {
+                    for (parameter, loading) in &form.coefficients {
+                        if let Some([left, right]) = &loading.component_loadings {
+                            println!(
+                                "    {name}  parameter {parameter} loading  ({left}) - ({right}) = {}",
+                                loading.coefficient
+                            );
+                        }
+                    }
+                }
                 for (source, bias) in &prediction.biases {
                     if let Some([left, right]) = &bias.component_loadings {
                         println!(

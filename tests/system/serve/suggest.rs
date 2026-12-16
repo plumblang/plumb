@@ -242,7 +242,7 @@ theory zero {
 theory shifted {
   param d in [0, 1]
   predict clock = 0.5 s
-  predict delay = (d - d + 0.5) * 1 s
+  predict delay = (d * d - d + 0.5) * 1 s
 }
 "#,
     );

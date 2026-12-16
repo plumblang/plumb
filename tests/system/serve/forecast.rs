@@ -54,6 +54,11 @@ theory uncertain {
   predict history = 0 mag
   predict future = (g - g + 1) * 0.012 mag
 }
+theory curved {
+  param g in [-1,1]
+  predict history = 0 mag
+  predict future = (g * (g - 1) + 1) * 0.012 mag
+}
 theory wrong {
   predict history = 1 mag
   predict future = 0 mag
@@ -130,8 +135,16 @@ fn prospective_separation_and_constructive_overlap_are_distinct_from_fit_and_fea
     );
     assert_eq!(reused["comparison"]["result"], "unresolved");
     let uncertain = forecast(6, "uncertain", "uniform", "future");
-    assert_eq!(uncertain["comparison"]["result"], "unresolved");
+    assert_eq!(uncertain["comparison"]["result"], "separated");
+    assert_eq!(uncertain["comparison"]["gap_lower"], "3/500");
+    assert_eq!(
+        uncertain["predictions"]["uncertain"]["affine"],
+        json!({"intercept":"3/250","coefficients":{}})
+    );
     assert_eq!(uncertain["unavailable"], json!({}));
+    let curved = forecast(30, "curved", "uniform", "future");
+    assert_eq!(curved["comparison"]["result"], "unresolved");
+    assert!(curved["predictions"]["curved"].get("affine").is_none());
     let narrowed = forecast(7, "constant", "traced", "future_neg");
     assert_eq!(
         narrowed["predictions"]["traced"]["parameters"]["x"]["narrowed_by"],
