@@ -28,7 +28,15 @@ pub fn dump(module: &Module) -> String {
             }
             StudyEntry::Forecast(plan) => sexpr(
                 "forecast",
-                [plan.role.dotted(), plan.scope.dotted()].into_iter().chain(
+                [
+                    plan.minus.as_ref().map_or_else(
+                        || plan.role.dotted(),
+                        |rhs| sexpr("-", [plan.role.dotted(), rhs.dotted()]),
+                    ),
+                    plan.scope.dotted(),
+                ]
+                .into_iter()
+                .chain(
                     plan.clauses
                         .iter()
                         .map(|c| quoted(&super::format::forecast_text(&c.node))),

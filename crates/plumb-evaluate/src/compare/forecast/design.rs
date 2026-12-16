@@ -7,6 +7,8 @@ use plumb_syntax::span::Span;
 pub struct Design {
     pub scope: String,
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minus: Option<String>,
     pub null: String,
     pub alternative: String,
     pub unit: String,
@@ -337,6 +339,23 @@ impl Design {
                 "a forecast needs at least one nonzero row weight".into(),
             ));
         }
+        let role = plan.role.dotted();
+        let minus = plan.minus.as_ref().map(Path::dotted);
+        if let Some(other) = &minus
+            && (role == *other
+                || rows.len() != 2
+                || !rows.iter().any(|r| r.label == role && r.weight == q_one())
+                || !rows
+                    .iter()
+                    .any(|r| r.label == *other && r.weight == -q_one()))
+        {
+            return Err((
+                plan.role.span,
+                format!(
+                    "a difference requires two distinct roles and exactly the rows `{role}` with weight 1 and `{other}` with weight -1"
+                ),
+            ));
+        }
         let (release, datasets) = sample.ok_or_else(|| missing("sample"))?;
         let (correlation, sigma, repeats, span) = noise.ok_or_else(|| missing("gaussian"))?;
         let variance = variance(&correlation, &rows, span)?;
@@ -365,7 +384,8 @@ impl Design {
         }
         Ok(Self {
             scope: plan.scope.dotted(),
-            role: plan.role.dotted(),
+            role,
+            minus,
             null,
             alternative,
             unit: unit.ok_or_else(|| missing("unit"))?,

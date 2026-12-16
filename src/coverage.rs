@@ -22,6 +22,9 @@ pub struct Args {
     /// Compare a scalar future role for two surviving theories without observing it.
     #[arg(long, value_name = "ROLE")]
     forecast: Option<String>,
+    /// Subtract a second scalar role in the same unit, including its shared shifts.
+    #[arg(long, value_name = "ROLE", requires = "forecast")]
+    minus: Option<String>,
     /// Find scalar measurements that could separate surviving explanations.
     #[arg(long, conflicts_with = "forecast")]
     #[serde(default)]
@@ -65,6 +68,11 @@ pub fn command(
     };
     let report = require_plumb_file(&args.target)
         .and_then(|_| {
+            if args.minus.is_some() && args.forecast.is_none() {
+                return Err(plumb::runner::RunnerError::Validation(
+                    "minus requires forecast".into(),
+                ));
+            }
             let request = match (
                 args.suggest,
                 args.forecast.as_deref(),
@@ -72,7 +80,10 @@ pub fn command(
                 args.power.as_deref(),
             ) {
                 (false, None, None, None) => CoverageRequest::Index,
-                (false, Some(role), None, None) => CoverageRequest::Forecast(role),
+                (false, Some(role), None, None) => CoverageRequest::Forecast {
+                    role,
+                    minus: args.minus.as_deref(),
+                },
                 (true, None, None, None) => CoverageRequest::Suggest { size_power: None },
                 (true, None, Some(size), Some(power)) => CoverageRequest::Suggest {
                     size_power: Some((size, power)),
@@ -122,11 +133,18 @@ pub fn command(
         }
     }
     if let Some(search) = &report.suggestions {
-        render_suggestions(search);
+        render_suggestions(search, &report.scope);
     }
     if let Some(f) = &report.forecast {
         use plumb::evaluate::compare::forecast::Comparison;
-        println!("\nForecast  {}", f.role);
+        println!(
+            "\nForecast  {}{}",
+            f.role,
+            f.minus
+                .as_ref()
+                .map(|r| format!(" - {r}"))
+                .unwrap_or_default()
+        );
         for (t, p) in &f.predictions {
             println!("  {t}  {} {} including declared shifts", p.outer, p.unit);
         }
@@ -171,14 +189,24 @@ pub fn command(
     }
     Ok(())
 }
-fn render_suggestions(search: &plumb::evaluate::compare::forecast::suggest::Suggestions) {
+fn render_suggestions(
+    search: &plumb::evaluate::compare::forecast::suggest::Suggestions,
+    scope: &str,
+) {
     use super::forecast::number;
     use plumb::evaluate::compare::forecast::Comparison;
     println!(
-        "\nMeasurement search  {} roles, {} comparable pairs",
+        "\nMeasurement search  {} roles, {} differences, {} comparable pairs",
         search.roles.len(),
+        search.differences.len(),
         search.comparable_pairs.len()
     );
+    if search.difference_search_limited {
+        println!(
+            "  Paired search stopped after {} differences. Other controls may exist.",
+            search.differences.len()
+        );
+    }
     if let Some(target) = &search.gaussian {
         println!(
             "  One-sided Gaussian test per pair  size {}  power {}",
@@ -199,7 +227,10 @@ fn render_suggestions(search: &plumb::evaluate::compare::forecast::suggest::Sugg
         println!("  No certified separation found.");
     }
     for (i, item) in search.shortlist.iter().enumerate() {
-        let row = &search.roles[&item.role];
+        let row = search
+            .roles
+            .get(&item.role)
+            .unwrap_or_else(|| &search.differences[&item.role]);
         println!(
             "  {}. {}  ·  {}  ({} additional pairs)",
             i + 1,
@@ -210,14 +241,29 @@ fn render_suggestions(search: &plumb::evaluate::compare::forecast::suggest::Sugg
         if !row.description.is_empty() {
             println!("     {}", row.description);
         }
+        if let Some(target) = &row.study_target {
+            println!("     Study  forecast {target} against {scope}");
+        }
     }
     for [a, b] in &search.unseparated_pairs {
-        println!("  No separating role  {a} vs {b}");
+        println!("  No separating measurement found  {a} vs {b}");
     }
-    for (role, row) in &search.roles {
+    for (role, row) in search.roles.iter().chain(&search.differences) {
         println!("\n  {role}  ({})  {}", row.unit, row.next.replace('_', " "));
         for obs in &row.observations {
             println!("    Observation  {obs}");
+        }
+        if row.components.is_some() {
+            for (name, prediction) in &row.predictions {
+                for (source, bias) in &prediction.biases {
+                    if let Some([left, right]) = &bias.component_loadings {
+                        println!(
+                            "    {name}  {source} loading  ({left}) - ({right}) = {}",
+                            bias.coefficient
+                        );
+                    }
+                }
+            }
         }
         for (name, why) in &row.unavailable {
             println!("    {name}  unavailable  {why}");

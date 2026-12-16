@@ -30,7 +30,10 @@ pub struct Coverage {
 
 pub enum CoverageRequest<'a> {
     Index,
-    Forecast(&'a str),
+    Forecast {
+        role: &'a str,
+        minus: Option<&'a str>,
+    },
     Suggest {
         size_power: Option<(&'a str, &'a str)>,
     },
@@ -39,6 +42,8 @@ pub enum CoverageRequest<'a> {
 #[derive(Serialize)]
 pub struct Forecast {
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minus: Option<String>,
     pub predictions: BTreeMap<String, Prediction>,
     pub unavailable: BTreeMap<String, String>,
     pub evidence_mismatches: BTreeMap<String, &'static str>,
@@ -97,7 +102,7 @@ pub fn coverage(
     }
     let (role, suggestions) = match request {
         CoverageRequest::Index => (None, None),
-        CoverageRequest::Forecast(role) => (Some(role), None),
+        CoverageRequest::Forecast { role, minus } => (Some((role, minus)), None),
         CoverageRequest::Suggest { size_power } => {
             let gaussian = size_power
                 .map(|(a, p)| GaussianTarget::parse(a, p))
@@ -160,8 +165,9 @@ pub fn coverage(
     }
     let mut result = Coverage {
         suggestions,
-        forecast: role.map(|r| Forecast {
+        forecast: role.map(|(r, minus)| Forecast {
             role: r.into(),
+            minus: minus.map(str::to_owned),
             predictions: BTreeMap::new(),
             unavailable: BTreeMap::new(),
             evidence_mismatches: BTreeMap::new(),
@@ -227,7 +233,19 @@ pub fn coverage(
                     if let Some(f) = &mut result.forecast
                         && let Some(summary) = &report.audit_summary
                     {
-                        match forecast::predict(program, name, &f.role, summary, &report.findings) {
+                        let prediction = match &f.minus {
+                            Some(other) => forecast::predict_difference(
+                                program,
+                                name,
+                                [&f.role, other],
+                                summary,
+                                &report.findings,
+                            ),
+                            None => {
+                                forecast::predict(program, name, &f.role, summary, &report.findings)
+                            }
+                        };
+                        match prediction {
                             Ok(prediction) => {
                                 f.predictions.insert(name.into(), prediction);
                             }

@@ -76,6 +76,26 @@ conventions can be shared, while dependencies reached through their bodies
 remain visible. The same walk drives overlap, calibration, fits, selection
 and audit lineage. Noise scales stay distinct from observed values.
 
+## From a model change to a prospective test
+
+The discovery loader reads source and pinned axis roles. `plumb-check::discover`
+follows any affected input forward, then requires all inputs on each proposed
+return route. Keep alternatives, open responses and search limits explicit.
+Discovery cannot change a grant, a witness or an audit result.
+
+The coverage runner audits each selected theory once on the same loaded
+snapshot. `plumb-evaluate::compare::forecast` checks empirical comparability,
+prediction enclosures and attainable points. Both named forecasts and
+suggestions use these checks. A paired difference subtracts signed loadings
+by canonical systematic before bounding and joins points on the full
+parameter assignment. Every component contributes its premises and data
+inputs. Pairwise separations can guide a search without implying joint
+identifiability, a realizable instrument or independent observations.
+
+Only a separate `.plumb` study fixes the observations, weights and test.
+The runner binds that design and both audits to a commitment, verifies it
+before outcome I/O and checks for reuse of development data.
+
 ## Units
 
 `plumb_syntax::ir::BASE_UNITS` fixes the eight coherent units (`m`, `s`, `kg`, `A`, `K`, `mol`, `arcsec`, `mag`) and their dimensions. Unity is implicit. Each derived unit in `std/core.plumb` declares a symbol, a display name, a dimension in coherent factors, a scale and an authority. The parser bootstraps the vocabulary from the embedded or explicitly selected `std.core`. It uses provisional header tokens only to parse the prelude, then exports actual unit declarations for disambiguating quantities, reciprocal suffixes, boxes and type arguments. The parse cache is scoped to this vocabulary. Workspace declarations have no authority (`P0125`).

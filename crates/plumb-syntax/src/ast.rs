@@ -49,6 +49,7 @@ pub enum StudyEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForecastPlan {
     pub role: Path,
+    pub minus: Option<Path>,
     pub scope: Path,
     pub clauses: Vec<Spanned<ForecastClause>>,
 }

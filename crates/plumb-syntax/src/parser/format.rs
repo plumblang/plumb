@@ -446,8 +446,12 @@ impl Formatter<'_> {
                     },
                     |_| {
                         format!(
-                            "forecast {} against {} {{",
+                            "forecast {}{} against {} {{",
                             plan.role.dotted(),
+                            plan.minus
+                                .as_ref()
+                                .map(|p| format!(" - {}", p.dotted()))
+                                .unwrap_or_default(),
                             plan.scope.dotted()
                         )
                         .into()

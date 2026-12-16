@@ -3,6 +3,8 @@ use super::*;
 use crate::roles::{observable_roles, prediction_targets};
 use power::GaussianTarget;
 
+mod paired;
+
 type Names = BTreeSet<String>;
 pub type Pair = [String; 2];
 
@@ -13,6 +15,8 @@ pub struct Suggestions {
     pub different_evidence: Vec<Mismatch>,
     pub comparable_pairs: BTreeSet<Pair>,
     pub roles: BTreeMap<String, Candidate>,
+    pub differences: BTreeMap<String, Candidate>,
+    pub difference_search_limited: bool,
     pub shortlist: Vec<Selection>,
     pub unseparated_pairs: BTreeSet<Pair>,
 }
@@ -25,6 +29,9 @@ pub struct Mismatch {
 
 #[derive(Default, Serialize)]
 pub struct Candidate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub components: Option<Pair>,
+    pub study_target: Option<String>,
     pub unit: String,
     pub description: String,
     pub coordinates: Vec<String>,
@@ -106,6 +113,11 @@ impl Suggestions {
         for role in &reached {
             let row = self.roles.entry(role.clone()).or_default();
             if let Ok(decl) = selected_role(p, role) {
+                row.study_target = p
+                    .roles
+                    .keys()
+                    .find(|key| !key.contains("::") && canonical(p, key) == *role)
+                    .cloned();
                 row.unit = plumb_syntax::parser::type_text(&decl.ty);
                 row.description.clone_from(&decl.doc);
                 row.coordinates = decl
@@ -180,63 +192,84 @@ impl Suggestions {
                         });
                 }
             }
-            for pair in &self.comparable_pairs {
-                candidate.compare(pair, self.gaussian.as_ref());
-            }
-            candidate.next = if !candidate.coordinates.is_empty() {
-                "define_scalar_statistic"
-            } else if self.comparable_pairs.is_empty() {
-                "review_audits"
-            } else if !candidate.separates.is_empty() {
-                if !candidate.audited.is_empty() {
-                    "consider_independent_repeat"
-                } else if !candidate.observations.is_empty() {
-                    "review_existing_observations"
-                } else {
-                    "design_measurement"
-                }
-            } else if !candidate.unavailable.is_empty() {
-                "review_missing_predictions"
-            } else if candidate
-                .comparisons
-                .iter()
-                .any(|c| matches!(c.comparison, Comparison::Unresolved { .. }))
-            {
-                "refine_bounds_or_find_witness"
-            } else {
-                "seek_another_discriminator"
-            };
+            candidate.assess(&self.comparable_pairs, self.gaussian.as_ref());
         }
-        // Cover new pairs first. A larger number in different units says nothing about feasibility.
         self.unseparated_pairs.clone_from(&self.comparable_pairs);
-        while !self.unseparated_pairs.is_empty() {
-            let mut best = None;
-            let mut score = (0, false, false);
-            for (role, row) in &self.roles {
-                let n = row.separates.intersection(&self.unseparated_pairs).count();
-                let priority = (n, !row.observations.is_empty(), row.audited.is_empty());
-                if n > 0 && priority > score {
-                    score = priority;
-                    best = Some((role, row));
-                }
-            }
-            let Some((role, row)) = best else { break };
-            let additional_pairs = row
-                .separates
-                .intersection(&self.unseparated_pairs)
-                .cloned()
-                .collect();
-            self.unseparated_pairs
-                .retain(|pair| !row.separates.contains(pair));
-            self.shortlist.push(Selection {
-                role: role.clone(),
-                additional_pairs,
-            });
+        shortlist(
+            &self.roles,
+            &mut self.unseparated_pairs,
+            &mut self.shortlist,
+        );
+        if !self.unseparated_pairs.is_empty() {
+            self.search_differences();
+            shortlist(
+                &self.differences,
+                &mut self.unseparated_pairs,
+                &mut self.shortlist,
+            );
         }
     }
 }
 
+// Cover new pairs first. A larger number in different units says nothing about feasibility.
+fn shortlist(
+    choices: &BTreeMap<String, Candidate>,
+    pending: &mut BTreeSet<Pair>,
+    selected: &mut Vec<Selection>,
+) {
+    while !pending.is_empty() {
+        let mut best = None;
+        let mut score = (0, false, false);
+        for (role, row) in choices {
+            let n = row.separates.intersection(pending).count();
+            let priority = (n, !row.observations.is_empty(), row.audited.is_empty());
+            if n > 0 && priority > score {
+                score = priority;
+                best = Some((role, row));
+            }
+        }
+        let Some((role, row)) = best else { break };
+        let additional_pairs = row.separates.intersection(pending).cloned().collect();
+        pending.retain(|pair| !row.separates.contains(pair));
+        selected.push(Selection {
+            role: role.clone(),
+            additional_pairs,
+        });
+    }
+}
+
 impl Candidate {
+    fn assess(&mut self, pairs: &BTreeSet<Pair>, gaussian: Option<&GaussianTarget>) {
+        for pair in pairs {
+            self.compare(pair, gaussian);
+        }
+        self.next = if !self.coordinates.is_empty() {
+            "define_scalar_statistic"
+        } else if pairs.is_empty() {
+            "review_audits"
+        } else if !self.separates.is_empty() {
+            if self.components.is_some() {
+                "design_paired_measurement"
+            } else if !self.audited.is_empty() {
+                "consider_independent_repeat"
+            } else if !self.observations.is_empty() {
+                "review_existing_observations"
+            } else {
+                "design_measurement"
+            }
+        } else if !self.unavailable.is_empty() {
+            "review_missing_predictions"
+        } else if self
+            .comparisons
+            .iter()
+            .any(|c| matches!(c.comparison, Comparison::Unresolved { .. }))
+        {
+            "refine_bounds_or_find_witness"
+        } else {
+            "seek_another_discriminator"
+        };
+    }
+
     fn compare(&mut self, pair: &Pair, gaussian: Option<&GaussianTarget>) {
         let [a, b] = pair;
         let (Some(left), Some(right)) = (self.predictions.get(a), self.predictions.get(b)) else {

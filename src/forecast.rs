@@ -129,8 +129,16 @@ pub fn command(
     let study = &report.design.study;
     let design = study.forecast.as_ref().expect("checked study");
     println!(
-        "Forecast  {}   {}   {} against {}",
-        study.name, design.role, design.alternative, design.null
+        "Forecast  {}   {}{}   {} against {}",
+        study.name,
+        design.role,
+        design
+            .minus
+            .as_ref()
+            .map(|r| format!(" - {r}"))
+            .unwrap_or_default(),
+        design.alternative,
+        design.null
     );
     println!(
         "  Sample  {}   {} rows   {}",

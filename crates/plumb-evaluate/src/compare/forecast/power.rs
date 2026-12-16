@@ -48,6 +48,7 @@ fn expand(model: &Prediction, design: &Design) -> Result<Prediction, String> {
             name,
             Bias {
                 coefficient: q_canonical(&weight),
+                component_loadings: None,
                 bound: q_canonical(bound),
                 weight,
                 inner: bound.clone(),

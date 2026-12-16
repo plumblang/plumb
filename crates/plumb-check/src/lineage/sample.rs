@@ -11,6 +11,8 @@ pub struct SampleReview {
     pub shared_datasets: Families,
     pub shared_releases: BTreeSet<String>,
     pub possible_shared_objects: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub unverified_object_catalogues: BTreeSet<String>,
     pub unreviewed: BTreeSet<String>,
     pub observations: BTreeSet<String>,
 }
@@ -32,6 +34,7 @@ impl Study {
         let mut observations = BTreeSet::new();
         let mut shared_releases = BTreeSet::new();
         let mut possible_shared_objects = BTreeSet::new();
+        let mut unverified_object_catalogues = BTreeSet::new();
         let labels = design
             .rows
             .iter()
@@ -42,14 +45,19 @@ impl Study {
             if !inputs.identify(self, Symbols::Workspace, obs, &mut development_datasets) {
                 unreviewed.insert(obs.symbol.clone());
             }
+            // A difference binds row labels to roles. They cannot rule out a reused object.
             for (release, rows) in &obs.lineage.releases {
                 if *release == design.release
-                    && rows
-                        .as_ref()
-                        .is_none_or(|ids| ids.iter().any(|id| labels.contains(id)))
+                    && (design.minus.is_some()
+                        || rows
+                            .as_ref()
+                            .is_none_or(|ids| ids.iter().any(|id| labels.contains(id))))
                 {
                     shared_releases.insert(release.clone());
                 }
+            }
+            if design.minus.is_some() {
+                unverified_object_catalogues.extend(obs.lineage.objects.keys().cloned());
             }
             for objects in obs.lineage.objects.values().flatten() {
                 possible_shared_objects
@@ -71,6 +79,7 @@ impl Study {
             "reused"
         } else if !unreviewed.is_empty()
             || observations.is_empty()
+            || !unverified_object_catalogues.is_empty()
             || !possible_shared_objects.is_empty()
         {
             "unknown"
@@ -83,6 +92,7 @@ impl Study {
             shared_datasets,
             shared_releases,
             possible_shared_objects,
+            unverified_object_catalogues,
             unreviewed,
             observations,
         }

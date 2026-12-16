@@ -39,7 +39,10 @@ pub fn run(
         &plan.scope,
         &[plan.null.clone(), plan.alternative.clone()],
         None,
-        CoverageRequest::Forecast(&plan.role),
+        CoverageRequest::Forecast {
+            role: &plan.role,
+            minus: plan.minus.as_deref(),
+        },
         options,
         cache,
     )?;

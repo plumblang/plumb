@@ -6,6 +6,8 @@ use plumb_syntax::ir::ResolvedRole;
 use serde::Serialize;
 
 pub mod design;
+mod difference;
+pub use difference::predict_difference;
 mod parameters;
 pub mod power;
 pub mod score;
@@ -28,7 +30,7 @@ pub struct Prediction {
     pub points: Vec<Point>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Parameter {
     pub unit: String,
     pub outer: IntervalBound,
@@ -63,6 +65,8 @@ pub enum Adjustment {
 #[derive(Debug, Clone, Serialize)]
 pub struct Bias {
     pub coefficient: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component_loadings: Option<[String; 2]>,
     pub bound: String,
     pub strict: bool,
     pub used_in_audit: bool,
@@ -212,6 +216,7 @@ fn biases(
             key,
             Bias {
                 coefficient: q_canonical(&weight),
+                component_loadings: None,
                 bound: q_canonical(&bound),
                 strict,
                 used_in_audit,

@@ -61,6 +61,10 @@ impl Parser<'_> {
 
     fn forecast_plan(&mut self) -> Parsed<ForecastPlan> {
         let role = self.path()?;
+        let minus = self
+            .eat(TokenKind::Minus)
+            .map(|_| self.path())
+            .transpose()?;
         self.expect_kw(Kw::Against)?;
         let scope = self.path()?;
         let open = self.expect(TokenKind::LBrace, "`{`")?;
@@ -153,6 +157,7 @@ impl Parser<'_> {
         self.close(TokenKind::RBrace, "`}`", open)?;
         Ok(ForecastPlan {
             role,
+            minus,
             scope,
             clauses,
         })
