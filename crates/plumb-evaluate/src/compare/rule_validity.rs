@@ -212,6 +212,7 @@ fn check_input_units(
     input: &str,
     bindings: &BTreeMap<&str, Vec<&Expr>>,
 ) -> EvalResult<()> {
+    let program = ev.cx.program;
     let producers = plan.closure_producers(&[input.to_owned()]);
     for producer in &producers {
         // Even a binder-free arm can call another arm at an untyped coordinate.
@@ -219,7 +220,8 @@ fn check_input_units(
             return Err(format!("cannot certify coordinate-dependent input `{input}`").into());
         }
         if !certifies_scalar_input(
-            &ev.cx.program.resolved,
+            &program.resolved,
+            &program.typed_tables,
             ev.arm_theory(producer.owner),
             &producer.arm.body,
         ) {
@@ -230,7 +232,7 @@ fn check_input_units(
         if bindings.get(name).is_some_and(|exprs| {
             exprs
                 .iter()
-                .any(|e| !certifies_scalar_input(&ev.cx.program.resolved, None, e))
+                .any(|e| !certifies_scalar_input(&program.resolved, &program.typed_tables, None, e))
         }) {
             return Err(format!(
                 "parameter `{name}` supplies an uncertified dimension to input `{input}`"

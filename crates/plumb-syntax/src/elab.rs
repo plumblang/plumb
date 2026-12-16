@@ -2181,14 +2181,14 @@ enum Callee<'p> {
 /// A rule bound needs a known dimension throughout its scalar input expression.
 pub fn certifies_scalar_input(
     p: &ResolvedProgram,
+    typed_tables: &BTreeMap<String, TypedTable>,
     theory: Option<&ResolvedTheory>,
     expr: &Expr,
 ) -> bool {
     let shapes = BTreeMap::new();
-    let typed_tables = BTreeMap::new();
     let artifacts = BTreeMap::new();
     let mut memo = DefDimensions::new();
-    let mut typer = Typer::new(p, &typed_tables, &artifacts, &shapes, &mut memo);
+    let mut typer = Typer::new(p, typed_tables, &artifacts, &shapes, &mut memo);
     typer.require_scalar = true;
     let dim = typer.infer(expr, &mut Scope::in_theory(theory));
     typer.diags.is_empty() && !dim.is_array()
@@ -5032,7 +5032,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     if bound.modulus.is_some()
                         && (p.defs.contains_key("mod")
                             || p.theories.contains_key("mod")
-                            || !certifies_scalar_input(p, None, predicate))
+                            || !certifies_scalar_input(p, self.typed_tables, None, predicate))
                     {
                         return false;
                     }

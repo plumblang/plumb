@@ -1417,16 +1417,15 @@ fn node_key<'p>(p: &ResolvedProgram, step: &Step<'p>) -> Option<VisitKey<'p>> {
     }))
 }
 
-// An included systematic is a prerequisite. For data identity the artifact itself is a leaf.
+// Lineage also records data leaves. A forecast can depend on a raw table
+// without consuming a named observation or an included systematic.
 fn dependency_key<'p>(p: &ResolvedProgram, step: &Step<'p>) -> Option<VisitKey<'p>> {
-    if let Target::Artifact(a) = &step.target
-        && p.artifacts
-            .get(*a)
-            .is_some_and(|art| !art.includes.is_empty())
-    {
-        return Some(step.instances.key(format!("artifact:{a}")));
-    }
-    node_key(p, step)
+    Some(step.instances.key(match &step.target {
+        Target::Artifact(a) if p.artifacts.contains_key(*a) => format!("artifact:{a}"),
+        Target::InlineRows(t) => format!("rows:{t}"),
+        Target::Release(r) => format!("release:{r}"),
+        _ => return node_key(p, step),
+    }))
 }
 
 // These expressions affect the decision even when they supply no measured centre.

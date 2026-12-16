@@ -559,6 +559,110 @@ fn accepted_audits_on_different_measurements_cannot_support_a_joint_forecast() {
 }
 
 #[test]
+fn scalar_forecasts_check_typed_rows_and_keep_the_source_in_sample_review() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cache = root.join("cache");
+    setup(root);
+    fs::write(
+        root.join("values.csv"),
+        "id,value,weight\na,0.015,2\nb,0.01,-1\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("rows.json"),
+        r#"{"schema_version":"plumb.axis_manifest/v1","id":"values","items":[
+            {"id":"a","role":"history","unit":"mag","coordinate":""},
+            {"id":"b","role":"history","unit":"mag","coordinate":""}
+        ]}"#,
+    )
+    .unwrap();
+    let lab = format!(
+        r#"{LAB}
+artifact row_axis: Axes from "rows.json"
+artifact measured: CSV[mag, Dimensionless] layout table labels "id" from "values.csv" axes row_axis rows 2
+def estimate: mag = sum(r in measured, r["value"] * r["weight"])
+"#
+    );
+    fs::write(root.join("lab.plumb"), &lab).unwrap();
+    let models = MODELS.replace("0.02 mag", "estimate");
+    fs::write(root.join("models.plumb"), &models).unwrap();
+    let study = SAMPLE.replace("forecast future", "forecast positive");
+    let run = |source: &str| {
+        fs::write(root.join("study.plumb"), source).unwrap();
+        lock_dir(root).unwrap();
+        cli(
+            root,
+            &cache,
+            &[
+                "forecast",
+                "models.plumb",
+                "--study",
+                "study.plumb",
+                "--locked",
+            ],
+        )
+    };
+    let checked = run(&study);
+    let f = &checked["coverage"]["forecast"];
+    assert_eq!(f["comparison"]["result"], "separated", "{checked}");
+    assert_eq!(f["comparison"]["gap_lower"], "1/50");
+    assert_eq!(
+        f["predictions"]["varying"]["inputs"],
+        json!(["lab.measured"])
+    );
+    assert_eq!(checked["sample"]["status"], "unknown");
+    assert_eq!(checked["sample"]["unreviewed"], json!(["lab.measured"]));
+    let reviewed = study.replace(
+        "  forecast",
+        "  identity lab.measured = [\"future\"]\n  forecast",
+    );
+    let reused = run(&reviewed);
+    assert_eq!(reused["sample"]["status"], "reused", "{reused}");
+    assert_eq!(reused["sample"]["shared_datasets"], json!(["future"]));
+    fs::write(
+        root.join("models.plumb"),
+        models.replace("estimate", "estimate - 0.02 mag"),
+    )
+    .unwrap();
+    assert_eq!(
+        run(&study)["coverage"]["forecast"]["comparison"]["result"],
+        "overlap"
+    );
+    fs::write(
+        root.join("models.plumb"),
+        models.replace("estimate", "-estimate"),
+    )
+    .unwrap();
+    let result = run(&study);
+    let f = &result["coverage"]["forecast"];
+    assert_eq!(f["comparison"]["result"], "unresolved", "{result}");
+    assert!(
+        f["unavailable"]["varying"]
+            .as_str()
+            .is_some_and(|s| s.contains("nonnegative")),
+        "{f}"
+    );
+    fs::write(
+        root.join("models.plumb"),
+        models.replace("estimate", r#"measured["value"]"#),
+    )
+    .unwrap();
+    let implicit = run(&study);
+    assert_eq!(implicit["exit_code"], 2, "{implicit}");
+    assert!(
+        implicit["message"]
+            .as_str()
+            .unwrap()
+            .contains("fold row binder")
+    );
+    fs::write(root.join("models.plumb"), &models).unwrap();
+    fs::write(root.join("lab.plumb"), lab.replace("CSV[mag,", "CSV[s,")).unwrap();
+    let mismatch = run(&study);
+    assert_eq!(mismatch["exit_code"], 2, "{mismatch}");
+}
+
+#[test]
 fn outcome_bytes_already_in_a_development_artifact_are_refused_even_after_renaming() {
     let dir = tempdir().unwrap();
     let root = dir.path();
