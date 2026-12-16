@@ -314,7 +314,12 @@ module.exports = grammar({
     endpoint_method: $ => seq('by', field('method', alias('exclusion_contour', $.identifier))),
     replacement_budget: $ => seq('when', list(field('observed', $.path)), 'accept', field('budget', $._expression)),
     after_clause: $ => seq('after', list($.path)),
-    scope_open: $ => seq('open', field('name', $.path), $.string),
+    scope_open: $ => seq(
+      'open', field('name', $.path),
+      optional(seq(':', choice('physical', 'measurement'), parens(list(field('input', $.path))),
+        arrow, field('output', $.path), optional($.requires_clause))),
+      $.string,
+    ),
     scope_note: $ => seq('note', optional(field('name', $.path)), $.string),
     audit_declaration: $ => seq('audit', choice(
       seq(field('theory', $.path), 'against', field('scope', $.path)),
@@ -334,8 +339,27 @@ module.exports = grammar({
       seq('fit', field('name', $.identifier), 'from', field('source', $.identifier), 'uses', $.datasets),
       seq('identity', field('observation', $.path), '=', '[', optional(list($.string)), ']'),
       seq('reviewed', field('observation', $.path)),
+      $.forecast,
     ),
     datasets: $ => seq('[', list($.string), ']'),
+    forecast: $ => seq(
+      'forecast', field('role', $.path), optional(seq('-', field('minus', $.path))),
+      'against', field('scope', $.path), block(repeat($.forecast_clause)),
+    ),
+    forecast_clause: $ => choice(
+      seq(choice('null', 'alternative'), field('theory', $.identifier)),
+      seq(choice('unit', 'selection'), $.string),
+      seq('sample', $.string, 'uses', $.datasets),
+      seq('row', $.string, 'weight', $.ratio),
+      seq('constraint', $.string, 'along', $.ratios, '=', $.ratio, optional(seq('multiplier', $.ratio))),
+      seq('bias', $.ratio),
+      seq('effect', $.string, 'bound', $.ratio, 'along', $.ratios),
+      seq('gaussian', choice('independent', 'arbitrary', seq('correlation', '[', list($.ratios), ']')),
+        'sigma', $.ratio, 'repeats', $.ratio),
+      seq('size', $.ratio, 'power', $.ratio),
+    ),
+    ratio: $ => seq(optional('-'), $.number, optional(seq('/', $.number))),
+    ratios: $ => seq('[', list($.ratio), ']'),
 
     type: $ => choice(
       alias($._type_unit, $.unit),

@@ -2882,6 +2882,90 @@
     }
   },
   {
+    "type": "forecast",
+    "named": true,
+    "fields": {
+      "minus": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
+      "role": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
+      "scope": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "forecast_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "forecast_clause",
+    "named": true,
+    "fields": {
+      "theory": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "datasets",
+          "named": true
+        },
+        {
+          "type": "ratio",
+          "named": true
+        },
+        {
+          "type": "ratios",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "free_clause",
     "named": true,
     "fields": {
@@ -6638,6 +6722,36 @@
     }
   },
   {
+    "type": "ratio",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "number",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "ratios",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "ratio",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "relation_goal",
     "named": true,
     "fields": {
@@ -7383,6 +7497,16 @@
     "type": "scope_open",
     "named": true,
     "fields": {
+      "input": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -7392,12 +7516,26 @@
             "named": true
           }
         ]
+      },
+      "output": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "requires_clause",
+          "named": true
+        },
         {
           "type": "string",
           "named": true
@@ -7904,6 +8042,10 @@
       "types": [
         {
           "type": "datasets",
+          "named": true
+        },
+        {
+          "type": "forecast",
           "named": true
         },
         {
@@ -9151,11 +9293,19 @@
     "named": false
   },
   {
+    "type": "alternative",
+    "named": false
+  },
+  {
     "type": "and",
     "named": false
   },
   {
     "type": "approx",
+    "named": false
+  },
+  {
+    "type": "arbitrary",
     "named": false
   },
   {
@@ -9207,6 +9357,14 @@
     "named": false
   },
   {
+    "type": "bias",
+    "named": false
+  },
+  {
+    "type": "bound",
+    "named": false
+  },
+  {
     "type": "bounded",
     "named": false
   },
@@ -9252,6 +9410,10 @@
     "named": false
   },
   {
+    "type": "constraint",
+    "named": false
+  },
+  {
     "type": "contrasts",
     "named": false
   },
@@ -9269,6 +9431,10 @@
   },
   {
     "type": "correlated",
+    "named": false
+  },
+  {
+    "type": "correlation",
     "named": false
   },
   {
@@ -9309,6 +9475,10 @@
   },
   {
     "type": "discharges",
+    "named": false
+  },
+  {
+    "type": "effect",
     "named": false
   },
   {
@@ -9356,6 +9526,10 @@
     "named": false
   },
   {
+    "type": "forecast",
+    "named": false
+  },
+  {
     "type": "free",
     "named": false
   },
@@ -9365,6 +9539,10 @@
   },
   {
     "type": "from",
+    "named": false
+  },
+  {
+    "type": "gaussian",
     "named": false
   },
   {
@@ -9405,6 +9583,10 @@
   },
   {
     "type": "includes",
+    "named": false
+  },
+  {
+    "type": "independent",
     "named": false
   },
   {
@@ -9468,6 +9650,10 @@
     "named": false
   },
   {
+    "type": "multiplier",
+    "named": false
+  },
+  {
     "type": "noise",
     "named": false
   },
@@ -9485,6 +9671,10 @@
   },
   {
     "type": "nuisance",
+    "named": false
+  },
+  {
+    "type": "null",
     "named": false
   },
   {
@@ -9524,7 +9714,15 @@
     "named": false
   },
   {
+    "type": "physical",
+    "named": false
+  },
+  {
     "type": "pin",
+    "named": false
+  },
+  {
+    "type": "power",
     "named": false
   },
   {
@@ -9564,6 +9762,10 @@
     "named": false
   },
   {
+    "type": "repeats",
+    "named": false
+  },
+  {
     "type": "requires",
     "named": false
   },
@@ -9588,6 +9790,10 @@
     "named": false
   },
   {
+    "type": "row",
+    "named": false
+  },
+  {
     "type": "rows",
     "named": false
   },
@@ -9596,11 +9802,19 @@
     "named": false
   },
   {
+    "type": "sample",
+    "named": false
+  },
+  {
     "type": "scope",
     "named": false
   },
   {
     "type": "select",
+    "named": false
+  },
+  {
+    "type": "selection",
     "named": false
   },
   {
@@ -9613,6 +9827,14 @@
   },
   {
     "type": "shared",
+    "named": false
+  },
+  {
+    "type": "sigma",
+    "named": false
+  },
+  {
+    "type": "size",
     "named": false
   },
   {
@@ -9665,11 +9887,11 @@
   },
   {
     "type": "unit",
-    "named": true
+    "named": false
   },
   {
     "type": "unit",
-    "named": false
+    "named": true
   },
   {
     "type": "units",
@@ -9693,6 +9915,10 @@
   },
   {
     "type": "view",
+    "named": false
+  },
+  {
+    "type": "weight",
     "named": false
   },
   {

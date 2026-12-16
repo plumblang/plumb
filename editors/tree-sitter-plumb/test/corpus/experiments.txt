@@ -154,3 +154,66 @@ study demo {
       (path
         (identifier)
         (identifier)))))
+==================
+Paired experiment with a signed control and correlated readings
+==================
+
+study test {
+  forecast signal - control against bench {
+    null left
+    alternative right
+    unit "s"
+    sample "t1" uses ["new"]
+    selection "Both channels"
+    row "signal" weight 1
+    row "control" weight -1
+    bias 0
+    effect "offset" bound 2 along [1, 1]
+    constraint "zero" along [1, 1] = 0 multiplier -1/2
+    gaussian correlation [[1, 0], [0, 1]] sigma 0.1 repeats 1
+    size 1/200 power 0.9
+  }
+}
+
+---
+
+(source_file
+  (study_declaration
+    (identifier)
+    (study_entry
+      (forecast
+        (path (identifier))
+        (path (identifier))
+        (path (identifier))
+        (forecast_clause (identifier))
+        (forecast_clause (identifier))
+        (forecast_clause (string))
+        (forecast_clause (string) (datasets (string)))
+        (forecast_clause (string))
+        (forecast_clause (string) (ratio (number)))
+        (forecast_clause (string) (ratio (number)))
+        (forecast_clause (ratio (number)))
+        (forecast_clause (string) (ratio (number)) (ratios (ratio (number)) (ratio (number))))
+        (forecast_clause (string) (ratios (ratio (number)) (ratio (number))) (ratio (number)) (ratio (number) (number)))
+        (forecast_clause
+          (ratios (ratio (number)) (ratio (number)))
+          (ratios (ratio (number)) (ratio (number)))
+          (ratio (number)) (ratio (number)))
+        (forecast_clause (ratio (number) (number)) (ratio (number)))))))
+
+==================
+Unresolved physical and measurement responses
+==================
+
+scope bench {
+  open effect: physical (time, path) -> delay "What changes?"
+  open response: measurement (delay) -> reading requires fixed "How does the detector respond?"
+}
+
+---
+
+(source_file
+  (scope_declaration
+    (path (identifier))
+    (scope_open (path (identifier)) (path (identifier)) (path (identifier)) (path (identifier)) (string))
+    (scope_open (path (identifier)) (path (identifier)) (path (identifier)) (requires_clause (path (identifier))) (string))))

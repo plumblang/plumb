@@ -44,6 +44,7 @@
 
     "declarations": {
       "patterns": [
+        { "include": "#forecast" },
         { "include": "#import" },
         { "include": "#assumptions-block" },
         { "include": "#assumption-bundle" },
@@ -488,14 +489,26 @@
         "3": { "name": "punctuation.separator.colon.plumb" }
       }
     },
+    "forecast": {
+      "begin": "^\\s*(forecast)\\b(?=\\s+[\\wα-ωΑ-Ω])",
+      "beginCaptures": { "1": { "name": "storage.type.plumb" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.plumb" } },
+      "patterns": [
+        { "name": "keyword.other.clause.plumb", "match": "(?<![\\w.])(?:against|null|alternative|unit|sample|uses|selection|row|weight|constraint|along|multiplier|bias|effect|bound|gaussian|independent|arbitrary|correlation|sigma|repeats|size|power)\\b" },
+        { "include": "#expression" }
+      ]
+    },
     "open": {
-      "match": "^\\s*(open)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)",
+      "match": "^\\s*(open)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s*(:)\\s*(physical|measurement)\\b)?",
       "captures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": {
           "name": "variable.other.constant.open.plumb",
           "patterns": [{ "include": "#namespace-prefix" }]
-        }
+        },
+        "3": { "name": "punctuation.separator.colon.plumb" },
+        "4": { "name": "keyword.other.clause.plumb" }
       }
     },
     "arm": {
