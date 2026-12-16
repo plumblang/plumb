@@ -927,6 +927,34 @@ Use `discover` for a source-only search.
   drawing conclusions about minimality or other possible cores. A conflict
   alone does not identify a faulty observation or a cause.
 
+### Find predictions to revisit
+
+When a theory conflicts with observations, read `theories[NAME].revision`
+in the `coverage` result. The [timing example](02-quickstart.md#find-an-experiment-offline)
+shows why the other observations matter even when one discrepancy seems
+easy to fix.
+
+- `cores` traces each reported minimal group of conflicting observations
+  through the rules used in its audit to the predictions that feed it.
+  A joint conflict can involve observations that pass separately.
+- Each entry in `alternatives` is one set of predictions to investigate
+  together. It reaches every traced group. Removing any member would
+  miss at least one group. For example, two failed checks might both
+  read a clock correction and each read a separate travel time. Revisit
+  the correction or revisit both travel times.
+- Under `predictions`, `supplied_by` identifies the definitions, including
+  inherited ones. `recheck` lists observations using the prediction on
+  traced routes, including observations that passed. These are leads for
+  a change to the model with the evidence, rules and test budgets fixed.
+  A dependency can cancel, and a proposed change can create a new conflict.
+  Derive the new prediction and audit the **whole scope** again.
+- `incomplete_core_search` identifies blocks where more conflicts may
+  exist. `alternatives_limited` flags a partial search for changes among
+  the reported groups. The search keeps at most 32 sets and explores at
+  most 4,096 sets. If a conflict has no proved minimal group or no unique
+  trace to the candidate, `untraced_conflicts` explains why Plumb withholds
+  the combined suggestions. This can happen when a fixed control fails.
+
 ## Compare a future prediction
 
 Suppose two models can both reproduce the calibration data. A proposed

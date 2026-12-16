@@ -466,9 +466,14 @@ fn offline_laboratory_starter_finds_the_referee_and_the_paired_experiment() {
     }
     let report = run(&["discover", "candidate.plumb"]);
     let search = &report["theories"][0];
-    assert_eq!(search["candidates"][0]["in_program"], false);
+    let candidates = search["candidates"].as_array().unwrap();
+    assert!(candidates.iter().all(|row| row["in_program"] == false));
+    let elapsed = candidates
+        .iter()
+        .find(|row| row["id"] == "lab::timing")
+        .unwrap();
     assert_eq!(
-        search["candidates"][0]["routes"][0]["add_predictions"],
+        elapsed["routes"][0]["add_predictions"],
         serde_json::json!(["lab::origin"])
     );
     let scopes = search["matching_scopes"].as_object().unwrap();
@@ -498,6 +503,42 @@ fn offline_laboratory_starter_finds_the_referee_and_the_paired_experiment() {
         report["theories"]["wrong_origin"]["audit_summary"]["status"],
         "contradicted"
     );
+    let revision = &report["theories"]["wrong_origin"]["revision"];
+    assert_eq!(
+        revision["alternatives"],
+        serde_json::json!([["lab::origin"], ["lab::pulse"]])
+    );
+    assert_eq!(
+        revision["predictions"]["lab::pulse"]["recheck"],
+        serde_json::json!(["lab.monitor", "lab.timing"])
+    );
+    assert_eq!(
+        revision["predictions"]["lab::origin"]["recheck"],
+        serde_json::json!(["lab.timing"])
+    );
+    assert_eq!(
+        revision["predictions"]["lab::pulse"]["supplied_by"],
+        serde_json::json!(["common.pulse"])
+    );
+    assert_eq!(
+        revision["cores"][0]["rules"],
+        serde_json::json!(["lab::synchronize"])
+    );
+    let moved = &report["theories"]["moved_pulse"];
+    assert_eq!(moved["audit_summary"]["status"], "contradicted");
+    assert_eq!(
+        moved["revision"]["alternatives"],
+        serde_json::json!([["lab::pulse"]])
+    );
+    assert_eq!(
+        moved["findings"]["bench::known"]["disposition"]["outcome"]["outcome"],
+        "compared"
+    );
+    assert_eq!(
+        moved["findings"]["bench::independent"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+    assert!(report["theories"]["common"].get("revision").is_none());
     let target = suggested["shortlist"][0]["role"].as_str().unwrap();
     assert_eq!(
         suggested["differences"][target]["study_target"],

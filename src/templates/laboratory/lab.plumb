@@ -10,8 +10,12 @@ rule synchronize: (pulse, origin) -> elapsed
 
 measurement timing: elapsed = 0 +- 0.1 s
 
+-- A separate instrument measures the pulse independently of the elapsed-time counter.
+measurement monitor: pulse = 1 +- 0.1 s
+
 scope bench {
   check known: timing accept chi2 <= 1
+  check independent: monitor accept chi2 <= 1
 }
 
 role echo: s "Time residual on the signal channel."

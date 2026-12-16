@@ -131,6 +131,9 @@ pub fn command(
                 println!("    {id}  conflict core  {core}");
             }
         }
+        if let Some(review) = &trial.revision {
+            render_revision(review);
+        }
     }
     if let Some(search) = &report.suggestions {
         render_suggestions(search, &report.scope);
@@ -189,6 +192,45 @@ pub fn command(
     }
     Ok(())
 }
+fn render_revision(review: &plumb::evaluate::compare::revision::Revision) {
+    let join = |names: &std::collections::BTreeSet<String>| {
+        names
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for (id, reason) in &review.untraced_conflicts {
+        println!("    No change proposed for {id}  {reason}");
+    }
+    if !review.incomplete_core_search.is_empty() {
+        println!(
+            "    Conflict search incomplete  {}",
+            join(&review.incomplete_core_search)
+        );
+    }
+    if review.alternatives.is_empty() {
+        return;
+    }
+    println!("    With the rules and observations fixed, revisit one of these sets of predictions");
+    for (i, names) in review.alternatives.iter().enumerate() {
+        println!("      {}. {}", i + 1, names.join(" + "));
+    }
+    if review.alternatives_limited {
+        println!("      Search limited. Other sets may exist.");
+    }
+    for (role, usage) in &review.predictions {
+        println!(
+            "      {role} supplied by {}  recheck {}",
+            join(&usage.supplied_by),
+            join(&usage.recheck)
+        );
+    }
+    println!(
+        "    These inputs reach the reported conflicts. Audit the full scope again after any change."
+    );
+}
+
 fn render_suggestions(
     search: &plumb::evaluate::compare::forecast::suggest::Suggestions,
     scope: &str,

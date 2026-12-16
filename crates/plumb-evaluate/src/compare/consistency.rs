@@ -4721,15 +4721,17 @@ impl<'a> Problem<'a> {
         }
     }
 }
-/// Branch on an uncovered core. A set is minimal exactly when every member is the
-/// sole hit of at least one core.
 #[doc(hidden)]
 pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingSets {
+    let (sets, complete) = minimal_hitting_sets(cores);
+    AssumptionHittingSets { sets, complete }
+}
+
+/// Branch on an uncovered core. A set is minimal exactly when every member is the
+/// sole hit of at least one core.
+pub(super) fn minimal_hitting_sets(cores: &[BTreeSet<String>]) -> (Vec<Vec<String>>, bool) {
     if cores.iter().any(BTreeSet::is_empty) {
-        return AssumptionHittingSets {
-            sets: Vec::new(),
-            complete: true,
-        };
+        return (Vec::new(), true);
     }
     // Scan sorted cores for shared singletons before spending the search budget.
     let mut singletons: Vec<_> = cores
@@ -4746,14 +4748,14 @@ pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingS
         });
     }
     if singletons.len() > MAX_HITTING_SETS {
-        return AssumptionHittingSets {
-            sets: singletons
+        return (
+            singletons
                 .into_iter()
                 .take(MAX_HITTING_SETS)
                 .map(|id| vec![id.clone()])
                 .collect(),
-            complete: false,
-        };
+            false,
+        );
     }
     let mut sets: Vec<_> = singletons
         .iter()
@@ -4762,7 +4764,7 @@ pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingS
     let mut seen = BTreeSet::from([BTreeSet::new()]);
     let mut todo = VecDeque::from([BTreeSet::new()]);
     let mut complete = true;
-    // Each branch adds one assumption, so the queue visits smaller sets first.
+    // Each branch adds one member, so the queue visits smaller sets first.
     while let Some(set) = todo.pop_front() {
         if sets.iter().any(|old: &BTreeSet<_>| old.is_subset(&set)) {
             continue;
@@ -4772,12 +4774,12 @@ pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingS
             .filter(|core| core.is_disjoint(&set))
             .min_by_key(|core| core.len())
         {
-            for assumption in core {
-                if singletons.binary_search(&assumption).is_ok() {
+            for member in core {
+                if singletons.binary_search(&member).is_ok() {
                     continue;
                 }
                 let mut next = set.clone();
-                next.insert(assumption.clone());
+                next.insert(member.clone());
                 if !seen.contains(&next) {
                     if seen.len() == MAX_HITTING_SET_STEPS {
                         complete = false;
@@ -4787,10 +4789,10 @@ pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingS
                     todo.push_back(next);
                 }
             }
-        } else if set.iter().all(|assumption| {
+        } else if set.iter().all(|member| {
             cores.iter().any(|core| {
                 let mut shared = core.intersection(&set);
-                shared.next() == Some(assumption) && shared.next().is_none()
+                shared.next() == Some(member) && shared.next().is_none()
             })
         }) {
             if sets.len() == MAX_HITTING_SETS {
@@ -4805,7 +4807,7 @@ pub fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingS
         .map(|set| set.into_iter().collect())
         .collect();
     sets.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
-    AssumptionHittingSets { sets, complete }
+    (sets, complete)
 }
 
 fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {

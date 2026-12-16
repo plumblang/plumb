@@ -1,7 +1,9 @@
 study timing_test {
-  datasets ["development", "repeat"]
+  datasets ["development", "monitor", "repeat"]
   reviewed lab.timing
+  reviewed lab.monitor
   identity lab.timing = ["development"]
+  identity lab.monitor = ["monitor"]
   forecast echo - reference against bench {
     null common
     alternative delayed

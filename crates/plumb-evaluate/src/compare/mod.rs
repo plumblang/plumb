@@ -49,6 +49,7 @@ pub(crate) use identity::selection_predicate;
 pub use identity::{combined_inputs, include_condition};
 mod kernels;
 mod precision;
+pub mod revision;
 mod rule_validity;
 mod systematics;
 #[doc(hidden)]
@@ -61,6 +62,12 @@ use kernels::*;
 
 #[doc(hidden)]
 pub const MAX_BOX_DIMENSIONS: usize = 10;
+
+fn canonical(p: &ResolvedProgram, name: &str) -> String {
+    let (module, symbol) = symbol_id(p, name);
+    format!("{module}::{symbol}")
+}
+
 const MAX_CALL_DEPTH: u32 = 40;
 const MAX_EVAL_NESTING: u32 = 128;
 #[doc(hidden)]

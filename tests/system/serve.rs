@@ -3,6 +3,7 @@ mod discovery;
 mod forecast;
 mod inspection;
 mod paired;
+mod revision;
 mod suggest;
 
 use crate::write_tower;

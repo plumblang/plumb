@@ -14,3 +14,7 @@ theory delayed extends common {
 theory wrong_origin extends common {
   override predict origin = 0 s
 }
+
+theory moved_pulse extends wrong_origin {
+  override predict pulse = 0 s
+}

@@ -394,6 +394,20 @@ theory movable {
     let measured = &together["theories"]["movable"]["findings"]["joint::global_joint"]["measures"];
     assert_eq!(measured["conflict_core"], "a,b");
     assert_eq!(measured["conflict_core.minimal"], "proved");
+    let revision = &together["theories"]["movable"]["revision"];
+    assert_eq!(
+        revision["alternatives"],
+        json!([["lab::sample.mass"]]),
+        "{revision}"
+    );
+    assert_eq!(
+        revision["cores"][0]["observations"],
+        json!(["lab.a", "lab.b"])
+    );
+    assert_eq!(
+        revision["predictions"]["lab::sample.mass"]["recheck"],
+        json!(["lab.a", "lab.b"])
+    );
     let triple = query(&["frozen", "--theory", "far", "--theory", "near"]);
     assert_eq!(
         triple["observations"]["lab.c"]["far"][0]["primary_core_member"],

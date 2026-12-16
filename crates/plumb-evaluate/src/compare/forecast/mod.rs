@@ -105,11 +105,6 @@ fn detail(error: Halt) -> String {
     }
 }
 
-fn canonical(p: &ResolvedProgram, name: &str) -> String {
-    let (module, symbol) = symbol_id(p, name);
-    format!("{module}::{symbol}")
-}
-
 fn selected_role<'p>(p: &'p ResolvedProgram, query: &str) -> Result<&'p ResolvedRole, String> {
     let mut keys = BTreeSet::new();
     for name in p.roles.keys() {

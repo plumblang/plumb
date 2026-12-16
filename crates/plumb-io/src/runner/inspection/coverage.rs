@@ -5,6 +5,7 @@ use crate::loader::load_audit_program_in;
 use plumb_domain::{AttemptEnvelope, AuditBody, Receipt};
 use plumb_evaluate::compare::forecast::{self, Comparison, Prediction};
 use plumb_evaluate::compare::forecast::{power::GaussianTarget, suggest::Suggestions};
+use plumb_evaluate::compare::revision::{self, Revision};
 use plumb_syntax::ast::ItemKind;
 use plumb_syntax::ir::ElaboratedProgram;
 use serde::Serialize;
@@ -53,6 +54,8 @@ pub struct Forecast {
 #[derive(Serialize)]
 pub struct Trial {
     pub requirements: Requirements,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
     #[serde(flatten)]
     pub body: AuditBody,
     #[serde(skip)]
@@ -210,6 +213,7 @@ pub fn coverage(
         };
         let request = AuditRequest::read(target, &mut snapshot, selection, None, options)?;
         let mut requirements = Requirements::default();
+        let mut revision = None;
         let run = audit_loaded(
             target,
             snapshot,
@@ -219,6 +223,9 @@ pub fn coverage(
             Some(
                 |program: &ElaboratedProgram, name: &str, report: &plumb_check::Report| {
                     requirements.record(program, Some(name), report);
+                    if let Some(summary) = &report.audit_summary {
+                        revision = revision::review(program, summary, &report.findings);
+                    }
                     result.artifacts.extend(
                         program
                             .artifacts
@@ -318,6 +325,7 @@ pub fn coverage(
             theory,
             Trial {
                 body,
+                revision,
                 envelope: run.receipt.envelope,
                 schema_version: run.receipt.schema_version,
                 requirements,

@@ -21,9 +21,10 @@ cd timing
 plumb discover candidate.plumb
 ```
 
-Plumb finds a measurement of elapsed time. The pulse time alone leaves
-the trigger time `origin` missing. The matching scope is `bench`.
-Lock the local referee and check three proposed completions.
+Plumb finds an elapsed-time counter and an independent pulse monitor.
+It can already match the pulse to the monitor. To predict elapsed time
+it also needs the trigger time `origin`. The matching scope is `bench`.
+Lock the local referee and check four proposed completions.
 
 ```sh
 plumb lock
@@ -32,7 +33,13 @@ plumb coverage models.plumb --scope bench --suggest --size 0.005 --power 0.90 --
 ```
 
 The first audit is incomplete. In the second command, `wrong_origin`
-conflicts with the timing measurement. Both `common` and `delayed` survive.
+conflicts with elapsed time. Plumb [traces the conflict](06-verdicts-and-receipts.md#find-predictions-to-revisit)
+to `pulse` and `origin`. Changing either could affect the result. It also
+flags the monitor as a check to repeat if you change `pulse`. The
+`moved_pulse` model does exactly that. It gets elapsed time right but
+fails the monitor. Both `common` and `delayed` use the other trigger time
+and pass both checks.
+
 Plumb proposes measuring `echo - reference`. Either reading alone can fit
 both models. Subtracting them cancels a shared clock offset. Inspect the
 [reason and assumptions](06-verdicts-and-receipts.md#find-a-control-that-cancels-a-shared-error).
