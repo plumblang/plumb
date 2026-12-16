@@ -2,6 +2,7 @@ mod comparison;
 mod discovery;
 mod forecast;
 mod inspection;
+mod suggest;
 
 use crate::write_tower;
 use plumb::runner::lock_dir;

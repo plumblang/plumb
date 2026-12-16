@@ -1498,7 +1498,7 @@ pub enum ModelRef<'p> {
     Bridge(&'p ResolvedBridge),
 }
 
-fn prediction_targets(p: &ResolvedProgram, theory: &ResolvedTheory) -> BTreeSet<String> {
+pub(crate) fn prediction_targets(p: &ResolvedProgram, theory: &ResolvedTheory) -> BTreeSet<String> {
     p.theory_chain(theory)
         .into_iter()
         .flat_map(|level| bridges_of(p, level))

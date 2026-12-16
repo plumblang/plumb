@@ -1015,6 +1015,55 @@ The result describes a scalar statistic conditional on the equations and
 ranges. Supply a scalar reduction first for roles with coordinates. A
 positive gap alone establishes neither usable precision nor a fresh sample.
 
+### Find a discriminating measurement
+
+If you have competing explanations but no preferred measurement, ask Plumb
+to search. Use the same models and referee as above.
+
+```sh
+plumb coverage models.plumb --scope known --suggest
+plumb coverage models.plumb --scope known --suggest --size 0.005 --power 0.90 --json
+```
+
+Here `history` is already measured and the predictions can agree. Plumb
+suggests `lab::future` because the prediction ranges stay apart. The search
+uses predictions and connected rules in the loaded audit, including
+inherited predictions. Try `discover` first to find relevant observations
+outside those modules. As with ordinary `coverage`, only use development
+inputs. Keep unopened outcomes separate.
+
+Read `suggestions` in the JSON result.
+
+1. Review `excluded` for failed or incomplete audits and `different_evidence`
+   for incompatible comparisons. Only `comparable_pairs` can support a test.
+   A surviving model alone cannot establish separation.
+2. Inspect `shortlist`. Each step picks the role separating the most
+   remaining pairs. Ties favour a role with a known observation, then one
+   outside the audit, then canonical name. This greedy order need not give
+   the smallest or cheapest experiment. The search makes no comparison of
+   gap sizes across units.
+3. Look up each role in `roles`. Read its description, `observations`,
+   those already `audited`, and `next`. A role with no known measurement
+   still needs an observing procedure. An existing observation may reuse
+   fitted data. Neither case establishes independence.
+4. Check `predictions`, `unavailable` and `comparisons`, even for roles
+   outside the shortlist. A pair in `unseparated_pairs` can have a verified
+   overlap, unresolved bounds or a missing prediction. Two different
+   measurements may each have an overlap witness at different parameter
+   values. This does not establish joint overlap.
+
+For a certified gap $g$, an extra symmetric bias of $g/2$ per model makes
+the two outer envelopes touch. Keep any extra allowance strictly below
+`extra_bias_contact_per_model` to preserve a positive gap. Supply both
+`--size` and `--power` for a one-sided Gaussian test of **one pair**.
+With no extra bias, `sufficient_standard_error` is a conservative limit on
+the standard error of the entire statistic in the role's unit. It divides
+$g$ by an upper bound on the sum of the two normal quantiles. The two
+allowances cannot be spent together. Use a study to check noise, extra
+bias and repeated measurements together. The size applies to a
+preselected test. Selection after seeing outcomes or testing several
+pairs needs its own statistical treatment.
+
 ## Check a proposed experiment
 
 Use `plumb forecast` to evaluate a preselected linear statistic. An agent
@@ -1285,7 +1334,7 @@ named audits spanning different scopes are inspected afresh. Set
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `expand` | `target`, optional `theory`, `std`, `locked`, `offline`, `no_cache` | `plumb --json expand` |
 | `forecast` | `target`, `study` and optional `verify` (digest), `outcomes` (CSV, requires `verify`), `std`, `locked`, `offline`, `no_cache` | `plumb --json forecast` |
-| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
+| `coverage` | `target`, `scope` and optional `theories` (array), `observation`, `forecast` (role) or `suggest` (boolean, optionally with `size` and `power` as strings), `std`, `locked`, `offline`, `no_cache` | `plumb --json coverage` |
 | `discover` | optional `target`, `theory`, `role`, `observation`, `scope`, `std`, `include_workspace` | `plumb --json discover` |
 | `impact` | `target`, `symbol`, optional `std`, `locked`, `offline`, `no_cache` | `plumb --json impact` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |

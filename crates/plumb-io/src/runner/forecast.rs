@@ -1,4 +1,4 @@
-use super::inspection::{Coverage, coverage};
+use super::inspection::{Coverage, CoverageRequest, coverage};
 use super::lineage::{Inventory, inventory};
 use super::{RunOptions, RunnerError, modules::CheckCache};
 use crate::evidence::{sha256_hex, write_receipt_atomic};
@@ -39,7 +39,7 @@ pub fn run(
         &plan.scope,
         &[plan.null.clone(), plan.alternative.clone()],
         None,
-        Some(&plan.role),
+        CoverageRequest::Forecast(&plan.role),
         options,
         cache,
     )?;

@@ -88,6 +88,41 @@ fn quantile(tail: &Q) -> Result<Interval, String> {
         .ok_or_else(|| "could not enclose a normal quantile at this probability".into())
 }
 
+pub(super) fn check_target(size: &Q, power: &Q) -> Result<(), String> {
+    let half = q_rat(1, 2);
+    if !size.is_positive() || size >= &half || power <= &half || power >= &q_one() {
+        return Err("a one-sided design requires 0 < size < 1/2 and 1/2 < power < 1".into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct GaussianTarget {
+    pub size: String,
+    pub power: String,
+    pub size_quantile: IntervalBound,
+    pub power_quantile: IntervalBound,
+    #[serde(skip)]
+    pub(super) factor_upper: Q,
+}
+
+impl GaussianTarget {
+    pub fn parse(size: &str, power: &str) -> Result<Self, String> {
+        let a = q_from_str(size).ok_or("expected an exact size")?;
+        let p = q_from_str(power).ok_or("expected an exact power")?;
+        check_target(&a, &p)?;
+        let z = quantile(&a)?;
+        let zp = quantile(&(q_one() - &p))?;
+        Ok(Self {
+            size: q_canonical(&a),
+            power: q_canonical(&p),
+            size_quantile: IntervalBound::exact(&z.lo, &z.hi),
+            power_quantile: IntervalBound::exact(&zp.lo, &zp.hi),
+            factor_upper: z.hi + zp.hi,
+        })
+    }
+}
+
 fn minimum(x: Q) -> String {
     x.ceil().to_integer().max(BigInt::one()).to_string()
 }

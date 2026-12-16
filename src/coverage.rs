@@ -1,7 +1,7 @@
 use super::{
     CheckCache, CliError, Out, RunOptions, default_std_root, emit_static_error, require_plumb_file,
 };
-use plumb::runner::inspection::coverage;
+use plumb::runner::inspection::{CoverageRequest, coverage};
 use std::path::PathBuf;
 
 #[derive(clap::Args, serde::Deserialize)]
@@ -22,6 +22,16 @@ pub struct Args {
     /// Compare a scalar future role for two surviving theories without observing it.
     #[arg(long, value_name = "ROLE")]
     forecast: Option<String>,
+    /// Find scalar measurements that could separate surviving explanations.
+    #[arg(long, conflicts_with = "forecast")]
+    #[serde(default)]
+    suggest: bool,
+    /// One-sided false-positive rate for each proposed Gaussian test.
+    #[arg(long, requires_all = ["suggest", "power"])]
+    size: Option<String>,
+    /// Desired power for each proposed Gaussian test.
+    #[arg(long, requires_all = ["suggest", "size"])]
+    power: Option<String>,
     /// Local standard library.
     #[arg(long)]
     std: Option<PathBuf>,
@@ -55,12 +65,29 @@ pub fn command(
     };
     let report = require_plumb_file(&args.target)
         .and_then(|_| {
+            let request = match (
+                args.suggest,
+                args.forecast.as_deref(),
+                args.size.as_deref(),
+                args.power.as_deref(),
+            ) {
+                (false, None, None, None) => CoverageRequest::Index,
+                (false, Some(role), None, None) => CoverageRequest::Forecast(role),
+                (true, None, None, None) => CoverageRequest::Suggest { size_power: None },
+                (true, None, Some(size), Some(power)) => CoverageRequest::Suggest {
+                    size_power: Some((size, power)),
+                },
+                _ => return Err(plumb::runner::RunnerError::Validation(
+                    "use either forecast or suggest. Supply size and power together with suggest"
+                        .into(),
+                )),
+            };
             coverage(
                 &args.target,
                 &args.scope,
                 &args.theories,
                 args.observation.as_deref(),
-                args.forecast.as_deref(),
+                request,
                 options,
                 cache,
             )
@@ -93,6 +120,9 @@ pub fn command(
                 println!("    {id}  conflict core  {core}");
             }
         }
+    }
+    if let Some(search) = &report.suggestions {
+        render_suggestions(search);
     }
     if let Some(f) = &report.forecast {
         use plumb::evaluate::compare::forecast::Comparison;
@@ -140,4 +170,93 @@ pub fn command(
         }
     }
     Ok(())
+}
+fn render_suggestions(search: &plumb::evaluate::compare::forecast::suggest::Suggestions) {
+    use super::forecast::number;
+    use plumb::evaluate::compare::forecast::Comparison;
+    println!(
+        "\nMeasurement search  {} roles, {} comparable pairs",
+        search.roles.len(),
+        search.comparable_pairs.len()
+    );
+    if let Some(target) = &search.gaussian {
+        println!(
+            "  One-sided Gaussian test per pair  size {}  power {}",
+            number(&target.size),
+            number(&target.power)
+        );
+    }
+    for (name, reason) in &search.excluded {
+        println!("  Excluded  {name}  {reason}");
+    }
+    for difference in &search.different_evidence {
+        let [a, b] = &difference.theories;
+        for (id, why) in &difference.blocks {
+            println!("  Different evidence  {a} vs {b}  {id}  {why}");
+        }
+    }
+    if search.shortlist.is_empty() {
+        println!("  No certified separation found.");
+    }
+    for (i, item) in search.shortlist.iter().enumerate() {
+        let row = &search.roles[&item.role];
+        println!(
+            "  {}. {}  ·  {}  ({} additional pairs)",
+            i + 1,
+            item.role,
+            row.next.replace('_', " "),
+            item.additional_pairs.len()
+        );
+        if !row.description.is_empty() {
+            println!("     {}", row.description);
+        }
+    }
+    for [a, b] in &search.unseparated_pairs {
+        println!("  No separating role  {a} vs {b}");
+    }
+    for (role, row) in &search.roles {
+        println!("\n  {role}  ({})  {}", row.unit, row.next.replace('_', " "));
+        for obs in &row.observations {
+            println!("    Observation  {obs}");
+        }
+        for (name, why) in &row.unavailable {
+            println!("    {name}  unavailable  {why}");
+        }
+        for item in &row.comparisons {
+            let [a, b] = &item.theories;
+            let pair = format!("{a} vs {b}");
+            match &item.comparison {
+                Comparison::Separated { higher, gap_lower } => {
+                    println!(
+                        "    {pair}  separated  {higher} higher by at least {} {}",
+                        number(gap_lower),
+                        row.unit
+                    );
+                }
+                Comparison::Overlap { value, .. } => println!(
+                    "    {pair}  overlap  common value {} {}",
+                    number(value),
+                    row.unit
+                ),
+                Comparison::Unresolved { reason } => println!("    {pair}  unresolved  {reason}"),
+            }
+            if let Some(s) = &item.sensitivity {
+                println!(
+                    "      Extra bias per model at envelope contact  {} {}",
+                    number(&s.extra_bias_contact_per_model),
+                    row.unit
+                );
+                if let Some(se) = &s.sufficient_standard_error {
+                    println!(
+                        "      Sufficient standard error with no extra bias  {} {}",
+                        number(se),
+                        row.unit
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "\nConditional suggestions only. Check assumptions, feasibility and sample independence with a separate study."
+    );
 }

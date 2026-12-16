@@ -9,6 +9,7 @@ pub mod design;
 mod parameters;
 pub mod power;
 pub mod score;
+pub mod suggest;
 use parameters::Parameters;
 
 #[derive(Debug, Clone, Serialize)]
@@ -269,13 +270,11 @@ pub fn evidence_mismatches(
     differences
 }
 
-pub fn predict(
-    program: &ElaboratedProgram,
+fn accepted<'a>(
+    program: &'a ElaboratedProgram,
     name: &str,
-    query: &str,
     audit: &AuditSummary,
-    findings: &BTreeMap<String, Finding>,
-) -> Result<Prediction, String> {
+) -> Result<&'a ResolvedTheory, String> {
     let p = &program.resolved;
     if audit.empirical != EmpiricalResult::Agreement
         || audit.coverage != ScopeCoverage::Complete
@@ -296,6 +295,18 @@ pub fn predict(
     if audit.tested_domain.theory != theory.name || !audit.tested_domain.fixed.is_empty() {
         return Err("the surviving domain must come from the selected unrestricted audit".into());
     }
+    Ok(theory)
+}
+
+pub fn predict(
+    program: &ElaboratedProgram,
+    name: &str,
+    query: &str,
+    audit: &AuditSummary,
+    findings: &BTreeMap<String, Finding>,
+) -> Result<Prediction, String> {
+    let p = &program.resolved;
+    let theory = accepted(program, name, audit)?;
     let declared = selected_role(p, query)?;
     let role = &declared.name;
     if !declared.coordinates.is_empty() {

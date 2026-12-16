@@ -616,6 +616,22 @@ fn accepted_audits_on_different_measurements_cannot_support_a_joint_forecast() {
     assert_eq!(f["unavailable"], json!({}));
     assert_eq!(f["comparison"]["result"], "unresolved");
     assert!(f["evidence_mismatches"]["known::base"].is_string());
+    let search = cli(
+        root,
+        &cache,
+        &["coverage", "models.plumb", "--scope", "known", "--suggest"],
+    );
+    let suggestions = &search["suggestions"];
+    assert_eq!(
+        suggestions["different_evidence"][0]["blocks"],
+        f["evidence_mismatches"]
+    );
+    assert_eq!(suggestions["comparable_pairs"], json!([]));
+    assert_eq!(suggestions["shortlist"], json!([]));
+    assert_eq!(
+        suggestions["roles"]["lab::future"]["comparisons"],
+        json!([])
+    );
     assert!(report["power"].is_null());
     assert!(report["commitment_sha256"].is_null());
     let refused = cli(root, &cache, &[&args[..], &["--out", "saved"]].concat());

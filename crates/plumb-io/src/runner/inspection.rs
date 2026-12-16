@@ -1,7 +1,7 @@
 //! Read-only projections of a resolved referee and the evidence of a single run.
 mod coverage;
 mod requirements;
-pub use coverage::{Coverage, Forecast, coverage};
+pub use coverage::{Coverage, CoverageRequest, Forecast, coverage};
 mod why;
 
 use super::modules::CheckCache;

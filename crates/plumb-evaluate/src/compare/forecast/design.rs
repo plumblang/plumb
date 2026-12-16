@@ -318,12 +318,7 @@ impl Design {
                 }
                 ForecastClause::Test { size, power } => {
                     let (a, p) = (number(size, span)?, number(power, span)?);
-                    if !a.is_positive() || a >= q_rat(1, 2) || p <= q_rat(1, 2) || p >= q_one() {
-                        return Err((
-                            span,
-                            "a one-sided design requires 0 < size < 1/2 and 1/2 < power < 1".into(),
-                        ));
-                    }
+                    power::check_target(&a, &p).map_err(|e| (span, e))?;
                     put(&mut test, (a, p), span, "size")?;
                 }
             }

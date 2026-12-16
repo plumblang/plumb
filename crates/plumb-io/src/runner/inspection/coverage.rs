@@ -4,6 +4,7 @@ use super::{AuditSelection, CheckCache, Provenance, Requirements, RunOptions, Ru
 use crate::loader::load_audit_program_in;
 use plumb_domain::{AttemptEnvelope, AuditBody, Receipt};
 use plumb_evaluate::compare::forecast::{self, Comparison, Prediction};
+use plumb_evaluate::compare::forecast::{power::GaussianTarget, suggest::Suggestions};
 use plumb_syntax::ast::ItemKind;
 use plumb_syntax::ir::ElaboratedProgram;
 use serde::Serialize;
@@ -12,6 +13,8 @@ use std::path::Path;
 
 #[derive(Serialize)]
 pub struct Coverage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<Suggestions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forecast: Option<Forecast>,
     pub scope: String,
@@ -23,6 +26,14 @@ pub struct Coverage {
     pub artifacts: BTreeSet<String>,
     pub observations: BTreeMap<String, BTreeMap<String, Vec<Block>>>,
     pub theories: BTreeMap<String, Trial>,
+}
+
+pub enum CoverageRequest<'a> {
+    Index,
+    Forecast(&'a str),
+    Suggest {
+        size_power: Option<(&'a str, &'a str)>,
+    },
 }
 
 #[derive(Serialize)]
@@ -73,7 +84,7 @@ pub fn coverage(
     scope: &str,
     theories: &[String],
     observation: Option<&str>,
-    role: Option<&str>,
+    request: CoverageRequest<'_>,
     options: RunOptions<'_>,
     cache: &mut CheckCache,
 ) -> Result<Coverage, RunnerError> {
@@ -84,6 +95,23 @@ pub fn coverage(
     {
         return Err(RunnerError::Validation("coverage runs unmodified domains without an output directory, parent or external backend".into()));
     }
+    let (role, suggestions) = match request {
+        CoverageRequest::Index => (None, None),
+        CoverageRequest::Forecast(role) => (Some(role), None),
+        CoverageRequest::Suggest { size_power } => {
+            let gaussian = size_power
+                .map(|(a, p)| GaussianTarget::parse(a, p))
+                .transpose()
+                .map_err(RunnerError::Validation)?;
+            (
+                None,
+                Some(Suggestions {
+                    gaussian,
+                    ..Default::default()
+                }),
+            )
+        }
+    };
     prepare_embedded_std(target, options.cache)?;
     let mut loaded = load_audit_program_in(
         target,
@@ -125,7 +153,13 @@ pub fn coverage(
             "forecast needs exactly two distinct theories. Repeat --theory to select them".into(),
         ));
     }
+    if suggestions.is_some() && selected.len() < 2 {
+        return Err(RunnerError::Validation(
+            "suggesting a discriminating measurement needs at least two distinct theories. Use discover to find observations for one theory".into(),
+        ));
+    }
     let mut result = Coverage {
+        suggestions,
         forecast: role.map(|r| Forecast {
             role: r.into(),
             predictions: BTreeMap::new(),
@@ -185,6 +219,11 @@ pub fn coverage(
                             .values()
                             .filter_map(|a| a.file_sha256().map(str::to_owned)),
                     );
+                    if let Some(search) = &mut result.suggestions
+                        && let Some(summary) = &report.audit_summary
+                    {
+                        search.record(program, name, summary, &report.findings);
+                    }
                     if let Some(f) = &mut result.forecast
                         && let Some(summary) = &report.audit_summary
                     {
@@ -271,6 +310,15 @@ pub fn coverage(
                     .map(|d| format!("{} {}", d.code.as_str(), d.message))
                     .collect(),
             },
+        );
+    }
+    if let Some(search) = &mut result.suggestions {
+        search.finish(
+            result
+                .theories
+                .iter()
+                .map(|(name, trial)| (name, &trial.body.findings))
+                .collect(),
         );
     }
     if let Some(f) = &mut result.forecast {
