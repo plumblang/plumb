@@ -395,7 +395,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "plumb"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "num-bigint",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "plumb-check"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "plumb-domain",
  "plumb-evaluate",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "plumb-domain"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "plumb-evaluate"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "plumb-io"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-traits",
  "plumb-check",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "plumb-report"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-rational",
  "num-traits",
@@ -486,11 +486,11 @@ dependencies = [
 
 [[package]]
 name = "plumb-stdlib"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "plumb-syntax"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-bigint",
  "num-rational",

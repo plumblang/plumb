@@ -6,16 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
-- Save a forecast with both prior audits, verify its commitment, and score a separate CSV against the fixed test and each prediction region.
-- Verify proposed study weights and exact minimum-variance certificates under declared linear equalities, including worst-case Gaussian correlation.
-- Verify the power, precision, tolerable row bias, repeat count and declared data overlap of a one-sided Gaussian experiment with `plumb forecast` and a `forecast` block in a study.
-- Compare prospective scalar predictions on surviving domains with `coverage --forecast ROLE`, including bounded systematics and explicit overlap witnesses.
-- Use `plumb coverage` or the `coverage` service request to trace observations to audited theories, joint conflicts and open goals on the same evidence.
-- Trace missing physics or a missing measurement response with `open name: physical (inputs) -> output "question"` or `open name: measurement (inputs) -> output "question"` in a scope. Inspect `missing_response` goals with `plumb goals`.
-- Find candidate observations and missing predictions across installed libraries with `plumb discover`, including the `discover` request in `plumb serve`.
-- Export the bundled Plumb agent skill with `plumb doc --skill`. The skill
-  includes a runnable comparison and guidance on shared errors, missing
-  evidence and the limits of a verdict.
+## [0.5.0] - 2026-12-20
+
+### Find observations and design an experiment
+
+Start with `plumb init timing --template laboratory` for an [offline example](guide/02-quickstart.md#find-an-experiment-offline). Two timing models fit the same observations. Plumb finds a pair of readings whose difference cancels a shared clock offset, then checks a proposed test on synthetic data.
+
+- Use `plumb discover` to find related observations across installed libraries, matching scopes and alternative ways to supply the missing predictions. Mark an unanswered question as `physical` or `measurement` in an `open` declaration. Inspect the resulting `missing_response` goal with `plumb goals`.
+- Use `plumb coverage` to compare theories on the same inputs. Trace a conflicting group of observations to the predictions you could revisit and see which other checks depend on them.
+- Run `plumb coverage --suggest` to find individual measurements or paired controls that could distinguish surviving theories on common evidence. Inspect a specific prediction with `--forecast ROLE` and an optional `--minus CONTROL`. Plumb reports a certified separation, a verified overlap or an unresolved comparison.
+- Write a `forecast` block in a study and run `plumb forecast` to check Gaussian power, precision, bias limits, repeat counts and declared sample overlap. Plumb can also verify proposed weights and exact minimum-variance certificates under linear equality constraints.
+- Save the forecast with both audits, record the commitment independently before seeing outcomes, then verify it and score a separate CSV. Sample independence and instrument feasibility still require external evidence.
+- The `discover`, `coverage` and `forecast` requests are also available through `plumb serve`.
+
+### Write and review a study
+
+- Export the bundled agent instructions with `plumb doc --skill` for a new analysis or `plumb doc --skill study` for an existing locked study. Use `plumb requirements --scope NAME --template` to print a candidate for a scalar scope without changing the referee.
+- Reuse named Boolean predicates in exact claims. Audit output shows each block's limit alongside its score and distinguishes a bound from an attained minimum.
+- VS Code and Tree-sitter recognize open response questions and scalar or paired forecasts.
+
+### Updating existing work
+
+Keep the original executable, sources, lockfile and receipts together for strict replay. To check a study with 0.5.0, work on a copy and compare the new findings. Readers of machine-readable output should handle the new `missing_response` goal and `define_response` action. The standard-library lock now records `axis_roles` for offline discovery. The pinned measurement files are unchanged.
 
 ## [0.4.0] - 2026-12-12
 
